@@ -1,7 +1,8 @@
 -- Trading Aggregation V2: incremental news-ingestion schema (DRAFT)
 -- Review before production use. This file has NOT been executed against Supabase.
 -- Safe scope: adds new tables and indexes only; does not alter or delete existing rows.
--- Sources default to disabled. No feeds, schedules, or automatic publication are enabled.
+-- Sources default to disabled except the individually verified SEC feed seeded below.
+-- The Cloudflare collector and auto-publish feature flags default to false.
 
 begin;
 
