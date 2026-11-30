@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 type Comment = { id: string; body: string; created_at: string };
@@ -12,7 +12,7 @@ export function NewsEngagement({ newsId }: { newsId: string }) {
   const [body, setBody] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const db = createClient();
+  const db = useMemo(() => createClient(), []);
 
   const refresh = useCallback(async () => {
     const [{ data: auth }, { data: counts }, { data: rows }] = await Promise.all([
@@ -22,7 +22,7 @@ export function NewsEngagement({ newsId }: { newsId: string }) {
     ]);
     const uid = auth.user?.id ?? null;
     setUserId(uid);
-    setLikes(counts?.[0]?.reaction_count ?? 0);
+    setLikes(Number(counts?.[0]?.reaction_count ?? 0));
     setComments(rows ?? []);
     if (uid) {
       const { data: reaction } = await db.from("news_reactions").select("id").eq("news_item_id", newsId).eq("user_id", uid).maybeSingle();
