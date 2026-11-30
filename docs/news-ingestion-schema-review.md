@@ -18,7 +18,7 @@
 - News items default to `pending`; only `approved` items are readable publicly. `filtered` records remain private to staff.
 - Every screening event is staff-readable only; the service-role collector writes events, and browser clients receive no write policy.
 - Public news rows contain only publication-safe fields. Reviewer identity, internal review notes, and ingestion metadata are not exposed through the public news table. Record moderation actions in the existing staff-only `admin_audit_logs`.
-- Staff can manage sources and review news. Ingestion-run writes are reserved for a future server-side service-role collector.
+- Only admins can manage source registry and trust scores; staff can inspect sources and review news. Staff can update moderation status but cannot insert or delete news rows through browser policies. Ingestion-run writes are reserved for a future server-side service-role collector.
 - Summary length is capped at 500 characters. Store provenance and link to the publisher; do not copy full articles.
 - Existing forum, profiles, platform, academy, and moderation tables are not altered.
 
