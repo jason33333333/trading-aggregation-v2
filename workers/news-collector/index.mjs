@@ -73,7 +73,7 @@ async function collectSource(env, source, now) {
     if (!runId) throw new Error("Could not create ingestion run lock");
 
     const userAgent = String(env.NEWS_USER_AGENT || "").trim();
-    if (!userAgent || !/[^\\s@]+@[^\\s@]+\\.[^\\s@]+/.test(userAgent)) {
+    if (!userAgent || !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(userAgent)) {
       throw new Error("Set NEWS_USER_AGENT to a declared product name and monitored contact email before collecting SEC feeds");
     }
     const items = await fetchFeed(source.feed_url, {
