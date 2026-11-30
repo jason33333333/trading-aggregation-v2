@@ -1,0 +1,25 @@
+name: Ingestion tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+      - feature/news-ingestion-schema-draft
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check scheduled Worker syntax
+        run: node --check workers/news-collector/index.mjs
+      - name: Run dependency-free ingestion tests
+        run: node --test test/ingestion/*.test.mjs
