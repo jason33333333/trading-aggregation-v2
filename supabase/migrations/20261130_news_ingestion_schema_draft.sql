@@ -25,6 +25,7 @@ create table if not exists public.information_sources (
   status text not null default 'disabled'
     check (status in ('disabled','pending_review','active','paused')),
   poll_interval_minutes integer,
+  source_trust_score integer not null default 50 check (source_trust_score between 0 and 100),
   last_checked_at timestamptz,
   last_success_at timestamptz,
   created_by uuid references auth.users(id) on delete set null,
@@ -54,7 +55,7 @@ create table if not exists public.news_items (
   published_at timestamptz,
   fetched_at timestamptz not null default now(),
   status text not null default 'pending'
-    check (status in ('pending','approved','rejected','hidden')),
+    check (status in ('pending','approved','rejected','hidden','filtered')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint news_items_canonical_https check (canonical_url ~* '^https://')
@@ -97,10 +98,33 @@ create index if not exists ingestion_runs_source_started_idx
   on public.ingestion_runs(source_id, started_at desc);
 create index if not exists ingestion_runs_status_started_idx
   on public.ingestion_runs(status, started_at desc);
+-- Prevent overlapping scheduled runs for the same source.
+create unique index if not exists ingestion_runs_one_running_per_source_uidx
+  on public.ingestion_runs(source_id)
+  where source_id is not null and status='running';
+
+create table if not exists public.news_screening_events (
+  id uuid primary key default gen_random_uuid(),
+  news_item_id uuid not null references public.news_items(id) on delete cascade,
+  engine_version text not null,
+  rule_version text not null,
+  source_score integer not null check (source_score between 0 and 100),
+  quality_score integer not null check (quality_score between 0 and 100),
+  relevance_score integer not null check (relevance_score between 0 and 100),
+  risk_score integer not null check (risk_score between 0 and 100),
+  risk_level text not null check (risk_level in ('low','medium','high')),
+  decision text not null check (decision in ('auto_approved','manual_review','filtered')),
+  corroboration_count integer not null default 0 check (corroboration_count >= 0),
+  matched_signals text[] not null default '{}'::text[],
+  reasons jsonb not null default '[]'::jsonb,
+  content_sha256 text not null,
+  created_at timestamptz not null default now()
+);
 
 alter table public.information_sources enable row level security;
 alter table public.news_items enable row level security;
 alter table public.ingestion_runs enable row level security;
+alter table public.news_screening_events enable row level security;
 
 -- Idempotently create only the policies introduced by this migration.
 do $$
@@ -125,12 +149,43 @@ begin
     create policy ingestion_runs_staff_select on public.ingestion_runs
       for select using (public.is_staff());
   end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='news_screening_events' and policyname='news_screening_events_staff_select') then
+    create policy news_screening_events_staff_select on public.news_screening_events
+      for select using (public.is_staff());
+  end if;
 end $$;
 
 -- news_items deliberately contains only fields safe to return for approved rows.
 -- Store moderation decisions in the existing admin_audit_logs table.
 -- No client write policy is created for ingestion_runs. A future collector must
 -- write through a server-side service-role client; never expose that key to browsers.
--- No source is activated here. Human review is required before a news item is public.
+-- Seed one verified official SEC press-release feed. The feed URL is linked
+-- from SEC's official RSS directory. Poll every 30 minutes; never crawl article pages.
+-- The scheduled collector remains separately disabled by its Cloudflare feature flag.
+insert into public.information_sources (
+  source_key, name, name_en, source_type, country_code, website_url, feed_url,
+  collection_method, allowed_hosts, terms_url, access_notes,
+  verification_status, status, poll_interval_minutes, source_trust_score
+) values (
+  'SEC_PRESS_RELEASES',
+  '美国证券交易委员会新闻稿',
+  'U.S. Securities and Exchange Commission — Press Releases',
+  'regulator',
+  'US',
+  'https://www.sec.gov/newsroom/press-releases',
+  'https://www.sec.gov/rss/news/press.xml',
+  'rss',
+  array['www.sec.gov']::text[],
+  'https://www.sec.gov/files/about/secrss.shtml',
+  'Official RSS feed listed by SEC. Poll every 30 minutes; use a declared User-Agent; store headlines and short summaries only.',
+  'verified',
+  'active',
+  30,
+  95
+) on conflict (source_key) do nothing;
+
+-- The screening event table is append-only from application policy perspective.
+-- No browser insert/update/delete policy is created. Only staff can inspect it.
+-- No source beyond the SEC feed above is activated by this draft.
 
 commit;
