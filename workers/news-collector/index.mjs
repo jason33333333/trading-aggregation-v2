@@ -72,7 +72,10 @@ async function collectSource(env, source, now) {
     runId = run?.[0]?.id;
     if (!runId) throw new Error("Could not create ingestion run lock");
 
-    const userAgent = env.NEWS_USER_AGENT || "TradingAggregationResearchBot/0.1 (+https://github.com/jason33333333/trading-aggregation-v2)";
+    const userAgent = String(env.NEWS_USER_AGENT || "").trim();
+    if (!userAgent || !/[^\\s@]+@[^\\s@]+\\.[^\\s@]+/.test(userAgent)) {
+      throw new Error("Set NEWS_USER_AGENT to a declared product name and monitored contact email before collecting SEC feeds");
+    }
     const items = await fetchFeed(source.feed_url, {
       allowedHosts: source.allowed_hosts,
       sourceId: source.id,
@@ -85,7 +88,7 @@ async function collectSource(env, source, now) {
       }),
     });
     counts.fetched = Math.min(items.length, MAX_ITEMS_PER_SOURCE);
-    const selected = items.slice(0, MAX_ITEMS_PER_SOURCE);
+    const selected = items.filter((item) => item.url && item.url.startsWith("https://")).slice(0, MAX_ITEMS_PER_SOURCE);
     const urls = selected.map((item) => item.url);
     const externalIds = selected.map((item) => item.guid).filter(Boolean);
     const existingUrls = new Set();
