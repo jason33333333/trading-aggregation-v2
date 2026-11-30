@@ -38,7 +38,7 @@ create table if not exists public.information_sources (
   constraint information_sources_poll_interval
     check (poll_interval_minutes is null or poll_interval_minutes >= 15),
   constraint information_sources_active_verified
-    check (status <> 'active' or (verification_status = 'verified' and collection_method <> 'manual' and feed_url is not null))
+    check (status <> 'active' or (verification_status = 'verified' and collection_method <> 'manual' and feed_url is not null and cardinality(allowed_hosts) > 0))
 );
 
 create table if not exists public.news_items (
