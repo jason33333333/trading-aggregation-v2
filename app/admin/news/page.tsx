@@ -20,29 +20,20 @@ async function moderateNews(formData: FormData) {
     redirect("/forum");
   }
 
-  const { data: updated, error } = await db.from("news_items")
-    .update({ status: decision })
-    .eq("id", newsId)
-    .in("status", ["pending", "filtered"])
-    .select("id")
-    .maybeSingle();
-
+  const { data: moderated, error } = await db.rpc("moderate_news_item", {
+    p_news_item_id: newsId,
+    p_decision: decision,
+    p_reason: note,
+  });
   if (error) {
-    console.error("[news moderation] update failed", { newsId, code: error.code, message: error.message });
+    console.error("[news moderation] RPC failed", { newsId, code: error.code, message: error.message });
     redirect("/admin/news?result=update_error");
   }
-  if (!updated) redirect("/admin/news?result=not_pending");
+  if (!moderated) redirect("/admin/news?result=not_pending");
 
-  const { error: auditError } = await db.from("moderation_actions").insert({
-    moderator_id: user.id,
-    target_type: "news",
-    target_id: newsId,
-    action: decision === "approved" ? "approve" : decision === "rejected" ? "reject" : "hide",
-    reason: note,
-  });
   revalidatePath("/admin/news");
   revalidatePath("/news");
-  redirect("/admin/news?result=" + (auditError ? "audit_warning" : "success"));
+  redirect("/admin/news?result=success");
 }
 
 type Screening = {
