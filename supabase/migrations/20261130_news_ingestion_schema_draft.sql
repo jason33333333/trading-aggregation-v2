@@ -122,7 +122,7 @@ create table if not exists public.news_screening_events (
   created_at timestamptz not null default now()
 );
 
-do $
+do $body$
 begin
   if not exists (select 1 from pg_trigger where tgname='information_sources_set_updated_at' and tgrelid='public.information_sources'::regclass) then
     create trigger information_sources_set_updated_at
@@ -134,7 +134,7 @@ begin
       before update on public.news_items
       for each row execute procedure public.set_updated_at();
   end if;
-end $;
+end $body$;
 
 create index if not exists news_screening_events_item_created_idx
   on public.news_screening_events(news_item_id, created_at desc);
