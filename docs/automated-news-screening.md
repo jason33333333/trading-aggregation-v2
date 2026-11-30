@@ -46,7 +46,7 @@ The rule engine is deterministic and explainable, not an AI fact-checker. Scores
 3. In Cloudflare, deploy this separate Worker using `wrangler.news-collector.jsonc`.
 4. Add Worker secrets `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (service role key only in Cloudflare secret storage).
 5. Check `/health`; it should report both switches false.
-6. Enable `NEWS_INGESTION_ENABLED=true`; observe at least one or two collection cycles and inspect run logs, item records and screening events.
+6. After the User-Agent and secrets are set, enable `NEWS_INGESTION_ENABLED=true`; observe at least one or two collection cycles and inspect run logs, item records and screening events.
 7. Only after inspecting results, enable `NEWS_AUTO_PUBLISH_ENABLED=true`. Keep allegations and risk claims on manual review regardless.
 
 Do not run the main site's Wrangler config for this collector. It is a separate Worker with a separate config and does not alter the existing website Worker.
