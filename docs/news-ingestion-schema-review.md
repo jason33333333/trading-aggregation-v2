@@ -18,7 +18,7 @@
 - News items default to `pending`; only `approved` items are readable publicly. `filtered` records remain private to staff.
 - Every screening event is staff-readable only; the service-role collector writes events, and browser clients receive no write policy.
 - Public news rows contain only publication-safe fields. Reviewer identity, internal review notes, and ingestion metadata are not exposed through the public news table. Record moderation actions in the existing staff-only `admin_audit_logs`.
-- Only admins can manage source registry and trust scores; staff can inspect sources and review news. Staff can update moderation status but cannot insert or delete news rows through browser policies. Ingestion-run writes are reserved for a future server-side service-role collector.
+- Only admins can manage source registry and trust scores; staff can inspect sources and review news. Human moderation uses a security-definer RPC that updates only status and inserts the moderation action atomically; browser roles have no direct news write policy. Ingestion-run writes are reserved for a future server-side service-role collector.
 - Summary length is capped at 500 characters. Store provenance and link to the publisher; do not copy full articles.
 - Existing forum, profiles, platform, academy, and moderation tables are not altered.
 
@@ -33,7 +33,7 @@
 1. Collector inserts a news item as `pending`.
 2. Staff verifies publisher, date, headline, URL, summary accuracy, rights/terms, and any allegation wording.
 3. Staff approves or rejects; public queries return only approved records.
-4. Record moderation actions in `admin_audit_logs`. Risk allegations, complaints, or claims about a named firm/person must not be automatically published. Require evidence and human editorial review.
+4. Record moderation actions in `moderation_actions` through the audited `moderate_news_item` database function. Risk allegations, complaints, or claims about a named firm/person must not be automatically published. Require evidence and human editorial review.
 
 ## Important implementation note
 
