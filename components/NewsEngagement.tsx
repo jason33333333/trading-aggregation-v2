@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 type Comment = { id: string; body: string; created_at: string };
@@ -12,25 +12,25 @@ export function NewsEngagement({ newsId }: { newsId: string }) {
   const [body, setBody] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const db = createClient();
+  const db = useMemo(() => createClient(), []);
 
-  async function refresh() {
-    const [{ data: auth }, { count }, { data: rows }] = await Promise.all([
+  const refresh = useCallback(async () => {
+    const [{ data: auth }, { data: counts }, { data: rows }] = await Promise.all([
       db.auth.getUser(),
-      db.from("news_reactions").select("id", { count: "exact", head: true }).eq("news_item_id", newsId),
+      db.rpc("get_news_reaction_counts", { p_news_item_ids: [newsId] }),
       db.from("news_comments").select("id,body,created_at").eq("news_item_id", newsId).eq("status", "approved").order("created_at", { ascending: true }).limit(50),
     ]);
     const uid = auth.user?.id ?? null;
     setUserId(uid);
-    setLikes(count ?? 0);
+    setLikes(Number(counts?.[0]?.reaction_count ?? 0));
     setComments(rows ?? []);
     if (uid) {
       const { data: reaction } = await db.from("news_reactions").select("id").eq("news_item_id", newsId).eq("user_id", uid).maybeSingle();
       setLiked(!!reaction);
     } else setLiked(false);
-  }
+  }, [db, newsId]);
 
-  useEffect(() => { void refresh(); }, [newsId]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   async function toggleLike() {
     if (!userId) { setNotice("请先登录后点赞。"); return; }
@@ -39,11 +39,11 @@ export function NewsEngagement({ newsId }: { newsId: string }) {
       ? await db.from("news_reactions").delete().eq("news_item_id", newsId).eq("user_id", userId)
       : await db.from("news_reactions").insert({ news_item_id: newsId, user_id: userId });
     setBusy(false);
-    if (result.error) setNotice(result.error.message.includes("row-level") ? "请登录并完成邮箱验证后点赞。" : "操作未成功，请稍后重试。");
+    if (result.error) setNotice("点赞操作未成功，请确认已登录并完成邮箱验证后重试。");
     else await refresh();
   }
 
-  async function submitComment(event: React.FormEvent<HTMLFormElement>) {
+  async function submitComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!userId) { setNotice("请先登录并完成邮箱验证后评论。"); return; }
     const value = body.trim();
