@@ -11,7 +11,7 @@ The initial seed is one official feed: SEC Press Releases RSS (`https://www.sec.
 - `NEWS_INGESTION_ENABLED=false` by default. Enable only after applying and validating the reviewed database migration and setting the Cloudflare service-role secret.
 - `NEWS_AUTO_PUBLISH_ENABLED=false` by default. Enable only after reviewing screening test results and the first collected sample. If false, eligible items are still screened but remain pending.
 
-These flags are independent. A scheduled worker can be deployed and health-checked without collecting or publishing anything.
+These flags are independent. A scheduled worker can be deployed and health-checked without collecting or publishing anything. Keep auto-publish off for the first live sample; enable it only after checking score quality and false positives.
 
 ## Deterministic screening (no paid AI/API)
 
@@ -27,6 +27,13 @@ Decisions:
 - **Filtered:** clearly off-topic or obvious promotional content. It remains stored and staff-visible; it is not public.
 
 The rule engine is deterministic and explainable, not an AI fact-checker. Scores are triage signals, not proof that a statement is true. It does not count copied syndication as independent corroboration; `corroboration_count` remains zero until a separate entity-aware cross-source system is built.
+
+## Review and publication surfaces
+
+- `/news` displays only approved records and links directly to the publisher.
+- `/admin/news` shows pending and filtered items with all four scores, risk level, matched signals, rule version and reasons.
+- Human decisions go through a security-definer RPC that checks active staff status, changes only the news status, and writes a `moderation_actions` record in the same database transaction.
+- Source registry and trust-score changes are admin-only; moderators can review content but cannot edit source trust scores.
 
 ## Safety and data handling
 
