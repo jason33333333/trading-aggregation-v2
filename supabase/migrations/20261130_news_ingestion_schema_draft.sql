@@ -156,6 +156,7 @@ create index if not exists news_screening_events_decision_created_idx
 -- Remove broader policies from the initial draft if it was applied previously.
 drop policy if exists information_sources_staff_manage on public.information_sources;
 drop policy if exists news_items_staff_manage on public.news_items;
+drop policy if exists news_items_staff_update on public.news_items;
 
 alter table public.information_sources enable row level security;
 alter table public.news_items enable row level security;
@@ -241,7 +242,7 @@ begin
   if v_actor is null or not public.is_staff() then
     raise exception 'staff permission required' using errcode = '42501';
   end if;
-  if p_decision not in ('approved','rejected','hidden') then
+  if p_decision is null or p_decision not in ('approved','rejected','hidden') then
     raise exception 'invalid moderation decision' using errcode = '22023';
   end if;
   v_action := case p_decision
