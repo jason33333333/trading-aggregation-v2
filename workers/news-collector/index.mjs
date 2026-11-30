@@ -1,0 +1,265 @@
+import { fetchFeed } from "../../lib/ingestion/feed-parser.mjs";
+import { screenNewsItem } from "../../lib/ingestion/screening.mjs";
+
+const MAX_SOURCES_PER_RUN = 10;
+const MAX_ITEMS_PER_SOURCE = 50;
+const ENGINE_VERSION = "0.1.0";
+
+function requireConfig(env) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error("Collector requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY secrets");
+  }
+}
+
+async function supabase(env, path, { method = "GET", body, prefer } = {}) {
+  const url = new URL("/rest/v1/" + path, env.SUPABASE_URL);
+  const headers = {
+    apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+    Authorization: "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY,
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (prefer) headers.Prefer = prefer;
+  const response = await fetch(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const raw = await response.text();
+  if (!response.ok) {
+    // Never include request headers or secrets in logs/errors.
+    throw new Error("Supabase REST request failed (" + response.status + "): " + raw.slice(0, 300));
+  }
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return raw; }
+}
+
+function inFilter(values) {
+  return "in.(" + values.map((value) => '"' + String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"').join(",") + ")";
+}
+
+function languageCode(item) {
+  const text = (item.title || "") + " " + (item.summary || "");
+  return /[\u3400-\u9fff]/.test(text) ? "zh" : text.trim() ? "en" : "und";
+}
+
+async function sha256(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function updateRun(env, runId, values) {
+  await supabase(env, "ingestion_runs?id=eq." + encodeURIComponent(runId), {
+    method: "PATCH", body: values, prefer: "return=minimal",
+  });
+}
+
+async function collectSource(env, source, now) {
+  let runId = null;
+  const counts = { fetched: 0, inserted: 0, duplicates: 0, filtered: 0, reviewed: 0, autoApproved: 0, errors: 0 };
+  try {
+    const run = await supabase(env, "ingestion_runs", {
+      method: "POST",
+      body: {
+        source_id: source.id,
+        source_key_snapshot: source.source_key,
+        status: "running",
+        started_at: now.toISOString(),
+      },
+      prefer: "return=representation",
+    });
+    runId = run?.[0]?.id;
+    if (!runId) throw new Error("Could not create ingestion run lock");
+
+    const userAgent = env.NEWS_USER_AGENT || "TradingAggregationResearchBot/0.1 (+https://github.com/jason33333333/trading-aggregation-v2)";
+    const items = await fetchFeed(source.feed_url, {
+      allowedHosts: source.allowed_hosts,
+      sourceId: source.id,
+      sourceName: source.name,
+      timeoutMs: 10000,
+      maxBytes: 1024 * 1024,
+      fetchImpl: (url, options) => fetch(url, {
+        ...options,
+        headers: { ...options.headers, "User-Agent": userAgent },
+      }),
+    });
+    counts.fetched = Math.min(items.length, MAX_ITEMS_PER_SOURCE);
+    const selected = items.slice(0, MAX_ITEMS_PER_SOURCE);
+    const urls = selected.map((item) => item.url);
+    const externalIds = selected.map((item) => item.guid).filter(Boolean);
+    const existingUrls = new Set();
+    const existingIds = new Set();
+
+    if (urls.length) {
+      const q = new URLSearchParams({
+        select: "canonical_url",
+        source_id: "eq." + source.id,
+        canonical_url: inFilter(urls),
+      });
+      const rows = await supabase(env, "news_items?" + q.toString());
+      for (const row of rows || []) existingUrls.add(row.canonical_url);
+    }
+    if (externalIds.length) {
+      const q = new URLSearchParams({
+        select: "external_id",
+        source_id: "eq." + source.id,
+        external_id: inFilter(externalIds),
+      });
+      const rows = await supabase(env, "news_items?" + q.toString());
+      for (const row of rows || []) if (row.external_id) existingIds.add(row.external_id);
+    }
+
+    for (const item of selected) {
+      if (existingUrls.has(item.url) || (item.guid && existingIds.has(item.guid))) {
+        counts.duplicates++;
+        continue;
+      }
+      const published = item.publishedAt && Number.isFinite(Date.parse(item.publishedAt))
+        ? new Date(item.publishedAt).toISOString() : null;
+      const inserted = await supabase(env, "news_items", {
+        method: "POST",
+        body: {
+          source_id: source.id,
+          source_name_snapshot: source.name,
+          source_website_url_snapshot: source.website_url,
+          external_id: item.guid,
+          canonical_url: item.url,
+          title: item.title,
+          summary: item.summary || "",
+          language_code: languageCode(item),
+          published_at: published,
+          fetched_at: now.toISOString(),
+          status: "pending",
+        },
+        prefer: "return=representation",
+      });
+      const newsId = inserted?.[0]?.id;
+      if (!newsId) {
+        counts.errors++;
+        continue;
+      }
+      counts.inserted++;
+      existingUrls.add(item.url);
+      if (item.guid) existingIds.add(item.guid);
+
+      const assessment = screenNewsItem(item, source, {
+        autoPublish: env.NEWS_AUTO_PUBLISH_ENABLED === "true",
+      });
+      const event = {
+        news_item_id: newsId,
+        engine_version: ENGINE_VERSION,
+        rule_version: assessment.ruleVersion,
+        source_score: assessment.sourceScore,
+        quality_score: assessment.qualityScore,
+        relevance_score: assessment.relevanceScore,
+        risk_score: assessment.riskScore,
+        risk_level: assessment.riskLevel,
+        decision: assessment.decision,
+        corroboration_count: 0,
+        matched_signals: assessment.matchedSignals,
+        reasons: assessment.reasons,
+        content_sha256: await sha256([item.title, item.summary, item.url].join("\n")),
+      };
+
+      try {
+        await supabase(env, "news_screening_events", {
+          method: "POST", body: event, prefer: "return=minimal",
+        });
+        const nextStatus = assessment.decision === "auto_approved" ? "approved"
+          : assessment.decision === "filtered" ? "filtered" : "pending";
+        await supabase(env, "news_items?id=eq." + encodeURIComponent(newsId), {
+          method: "PATCH", body: { status: nextStatus }, prefer: "return=minimal",
+        });
+        if (nextStatus === "approved") counts.autoApproved++;
+        else if (nextStatus === "filtered") counts.filtered++;
+        else counts.reviewed++;
+      } catch {
+        // If the screening record cannot be persisted, the item remains pending.
+        counts.errors++;
+      }
+    }
+
+    const finishedAt = new Date().toISOString();
+    await supabase(env, "information_sources?id=eq." + encodeURIComponent(source.id), {
+      method: "PATCH",
+      body: { last_checked_at: finishedAt, last_success_at: finishedAt },
+      prefer: "return=minimal",
+    });
+    await updateRun(env, runId, {
+      status: counts.errors ? "partial" : "succeeded",
+      finished_at: finishedAt,
+      fetched_count: counts.fetched,
+      inserted_count: counts.inserted,
+      duplicate_count: counts.duplicates,
+      skipped_count: counts.filtered,
+      error_summary: counts.errors ? "Some items could not be inserted or screened; they were not auto-published." : "",
+      details: counts,
+    });
+    return counts;
+  } catch (error) {
+    const finishedAt = new Date().toISOString();
+    if (runId) {
+      try {
+        await updateRun(env, runId, {
+          status: "failed",
+          finished_at: finishedAt,
+          fetched_count: counts.fetched,
+          inserted_count: counts.inserted,
+          duplicate_count: counts.duplicates,
+          skipped_count: counts.filtered,
+          error_summary: String(error?.message || "Unknown collector error").slice(0, 500),
+          details: counts,
+        });
+      } catch { /* keep original source failure */ }
+    }
+    throw error;
+  }
+}
+
+export async function runScheduledCollection(env, now = new Date()) {
+  if (env.NEWS_INGESTION_ENABLED !== "true") {
+    return { skipped: true, reason: "NEWS_INGESTION_ENABLED is not true" };
+  }
+  requireConfig(env);
+  const sources = await supabase(
+    env,
+    "information_sources?select=id,source_key,name,source_type,website_url,feed_url,allowed_hosts,verification_status,source_trust_score,poll_interval_minutes,last_checked_at&status=eq.active&verification_status=eq.verified&collection_method=in.(rss,atom)&order=source_key.asc&limit=" + MAX_SOURCES_PER_RUN,
+  );
+  const results = [];
+  for (const source of sources || []) {
+    const interval = Math.max(15, Number(source.poll_interval_minutes || 30));
+    const lastChecked = source.last_checked_at ? Date.parse(source.last_checked_at) : 0;
+    if (lastChecked && now.getTime() - lastChecked < interval * 60000) {
+      results.push({ source: source.source_key, skipped: "poll interval not reached" });
+      continue;
+    }
+    try {
+      results.push({ source: source.source_key, ...(await collectSource(env, source, now)) });
+    } catch (error) {
+      results.push({ source: source.source_key, error: String(error?.message || "failed").slice(0, 300) });
+    }
+  }
+  return { skipped: false, sources: results.length, results };
+}
+
+export default {
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(runScheduledCollection(env).then((result) => {
+      console.log("[news-collector] scheduled run", JSON.stringify(result));
+    }).catch((error) => {
+      console.error("[news-collector] scheduled run failed", String(error?.message || error));
+    }));
+  },
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/health") {
+      return Response.json({
+        service: "trading-aggregation-news-collector",
+        enabled: env.NEWS_INGESTION_ENABLED === "true",
+        autoPublishEnabled: env.NEWS_AUTO_PUBLISH_ENABLED === "true",
+      });
+    }
+    return new Response("Not found", { status: 404 });
+  },
+};
