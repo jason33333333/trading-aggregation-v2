@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trading-aggregation-news-collector",
+  "main": "workers/news-collector/index.mjs",
+  "compatibility_date": "2025-10-01",
+  "triggers": {
+    "crons": ["*/30 * * * *"]
+  },
+  "vars": {
+    "NEWS_INGESTION_ENABLED": "false",
+    "NEWS_AUTO_PUBLISH_ENABLED": "false",
+    "NEWS_USER_AGENT": "TradingAggregationResearchBot/0.1 (+https://github.com/jason33333333/trading-aggregation-v2)"
+  }
+}
