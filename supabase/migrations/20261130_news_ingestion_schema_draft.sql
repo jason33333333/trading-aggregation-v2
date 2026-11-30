@@ -181,10 +181,6 @@ begin
     create policy news_items_staff_select on public.news_items
       for select using (public.is_staff());
   end if;
-  if not exists (select 1 from pg_policies where schemaname='public' and tablename='news_items' and policyname='news_items_staff_update') then
-    create policy news_items_staff_update on public.news_items
-      for update using (public.is_staff()) with check (public.is_staff());
-  end if;
   if not exists (select 1 from pg_policies where schemaname='public' and tablename='ingestion_runs' and policyname='ingestion_runs_staff_select') then
     create policy ingestion_runs_staff_select on public.ingestion_runs
       for select using (public.is_staff());
@@ -227,5 +223,51 @@ insert into public.information_sources (
 -- The screening event table is append-only from application policy perspective.
 -- No browser insert/update/delete policy is created. Only staff can inspect it.
 -- No source beyond the SEC feed above is activated by this draft.
+
+create or replace function public.moderate_news_item(
+  p_news_item_id uuid,
+  p_decision text,
+  p_reason text default ''
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $function$
+declare
+  v_actor uuid := auth.uid();
+  v_action text;
+begin
+  if v_actor is null or not public.is_staff() then
+    raise exception 'staff permission required' using errcode = '42501';
+  end if;
+  if p_decision not in ('approved','rejected','hidden') then
+    raise exception 'invalid moderation decision' using errcode = '22023';
+  end if;
+  v_action := case p_decision
+    when 'approved' then 'approve'
+    when 'rejected' then 'reject'
+    else 'hide'
+  end;
+
+  update public.news_items
+    set status = p_decision
+    where id = p_news_item_id
+      and status in ('pending','filtered');
+  if not found then
+    return false;
+  end if;
+
+  insert into public.moderation_actions(
+    moderator_id, target_type, target_id, action, reason
+  ) values (
+    v_actor, 'news', p_news_item_id::text, v_action, left(coalesce(p_reason,''),2000)
+  );
+  return true;
+end;
+$function$;
+
+revoke all on function public.moderate_news_item(uuid,text,text) from public, anon;
+grant execute on function public.moderate_news_item(uuid,text,text) to authenticated;
 
 commit;
