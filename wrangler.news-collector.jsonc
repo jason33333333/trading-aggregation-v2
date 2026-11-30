@@ -7,7 +7,7 @@
     "crons": ["*/30 * * * *"]
   },
   "vars": {
-    "NEWS_INGESTION_ENABLED": "false",
-    "NEWS_AUTO_PUBLISH_ENABLED": "false"
+    "NEWS_INGESTION_ENABLED": "true",
+    "NEWS_AUTO_PUBLISH_ENABLED": "true"
   }
 }

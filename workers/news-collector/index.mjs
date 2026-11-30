@@ -2,7 +2,7 @@ import { fetchFeed } from "../../lib/ingestion/feed-parser.mjs";
 import { screenNewsItem } from "../../lib/ingestion/screening.mjs";
 
 const MAX_SOURCES_PER_RUN = 10;
-const MAX_ITEMS_PER_SOURCE = 50;
+const MAX_ITEMS_PER_SOURCE = 5;
 const ENGINE_VERSION = "0.1.0";
 
 function requireConfig(env) {
@@ -112,8 +112,9 @@ async function collectSource(env, source, now) {
         headers: { ...options.headers, "User-Agent": userAgent },
       }),
     });
-    counts.fetched = Math.min(items.length, MAX_ITEMS_PER_SOURCE);
+    // Cap each individual source to five valid feed entries per scheduled run.
     const selected = items.filter((item) => item.url && item.url.startsWith("https://")).slice(0, MAX_ITEMS_PER_SOURCE);
+    counts.fetched = selected.length;
     const urls = selected.map((item) => item.url);
     const externalIds = selected.map((item) => item.guid).filter(Boolean);
     const existingUrls = new Set();
@@ -122,7 +123,7 @@ async function collectSource(env, source, now) {
     if (urls.length) {
       const q = new URLSearchParams({
         select: "canonical_url",
-        source_id: "eq." + source.id,
+        // URL dedupe is global across sources so syndicated copies are not re-ingested.
         canonical_url: inFilter(urls),
       });
       const rows = await supabase(env, "news_items?" + q.toString());
