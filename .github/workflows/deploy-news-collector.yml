@@ -67,6 +67,6 @@ jobs:
 
       - name: Confirm deployment safety defaults
         run: |
-          echo "Worker deployed with NEWS_INGESTION_ENABLED=false"
-          echo "Worker deployed with NEWS_AUTO_PUBLISH_ENABLED=false"
-          echo "No collection or publication is started by this workflow."
+          echo "Worker deployed with NEWS_INGESTION_ENABLED=true"
+          echo "Worker deployed with NEWS_AUTO_PUBLISH_ENABLED=true"
+          echo "Only verified regulator/exchange items passing all screening thresholds may auto-publish; high-risk items remain manual-review only."
