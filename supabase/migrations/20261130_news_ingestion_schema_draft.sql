@@ -44,6 +44,8 @@ create table if not exists public.information_sources (
 create table if not exists public.news_items (
   id uuid primary key default gen_random_uuid(),
   source_id uuid not null references public.information_sources(id) on delete restrict,
+  source_name_snapshot text not null,
+  source_website_url_snapshot text not null,
   external_id text,
   canonical_url text not null,
   title text not null check (length(title) between 1 and 500),
@@ -53,17 +55,9 @@ create table if not exists public.news_items (
   fetched_at timestamptz not null default now(),
   status text not null default 'pending'
     check (status in ('pending','approved','rejected','hidden')),
-  reviewed_by uuid references auth.users(id) on delete set null,
-  reviewed_at timestamptz,
-  review_note text not null default '',
-  metadata jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint news_items_canonical_https check (canonical_url ~* '^https://'),
-  constraint news_items_review_consistency check (
-    (status = 'pending' and reviewed_at is null)
-    or (status <> 'pending' and reviewed_at is not null)
-  )
+  constraint news_items_canonical_https check (canonical_url ~* '^https://')
 );
 
 create table if not exists public.ingestion_runs (
@@ -133,6 +127,8 @@ begin
   end if;
 end $$;
 
+-- news_items deliberately contains only fields safe to return for approved rows.
+-- Store moderation decisions in the existing admin_audit_logs table.
 -- No client write policy is created for ingestion_runs. A future collector must
 -- write through a server-side service-role client; never expose that key to browsers.
 -- No source is activated here. Human review is required before a news item is public.
