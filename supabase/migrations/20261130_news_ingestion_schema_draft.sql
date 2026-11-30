@@ -134,17 +134,21 @@ begin
     create policy information_sources_staff_select on public.information_sources
       for select using (public.is_staff());
   end if;
-  if not exists (select 1 from pg_policies where schemaname='public' and tablename='information_sources' and policyname='information_sources_staff_manage') then
-    create policy information_sources_staff_manage on public.information_sources
-      for all using (public.is_staff()) with check (public.is_staff());
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='information_sources' and policyname='information_sources_admin_manage') then
+    create policy information_sources_admin_manage on public.information_sources
+      for all using (public.is_admin()) with check (public.is_admin());
   end if;
   if not exists (select 1 from pg_policies where schemaname='public' and tablename='news_items' and policyname='news_items_public_approved') then
     create policy news_items_public_approved on public.news_items
       for select using (status='approved');
   end if;
-  if not exists (select 1 from pg_policies where schemaname='public' and tablename='news_items' and policyname='news_items_staff_manage') then
-    create policy news_items_staff_manage on public.news_items
-      for all using (public.is_staff()) with check (public.is_staff());
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='news_items' and policyname='news_items_staff_select') then
+    create policy news_items_staff_select on public.news_items
+      for select using (public.is_staff());
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='news_items' and policyname='news_items_staff_update') then
+    create policy news_items_staff_update on public.news_items
+      for update using (public.is_staff()) with check (public.is_staff());
   end if;
   if not exists (select 1 from pg_policies where schemaname='public' and tablename='ingestion_runs' and policyname='ingestion_runs_staff_select') then
     create policy ingestion_runs_staff_select on public.ingestion_runs
