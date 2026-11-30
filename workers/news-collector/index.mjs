@@ -55,10 +55,35 @@ async function updateRun(env, runId, values) {
   });
 }
 
+async function recoverStaleRun(env, source, now) {
+  const q = new URLSearchParams({
+    select: "id,started_at",
+    source_id: "eq." + source.id,
+    status: "eq.running",
+    order: "started_at.desc",
+    limit: "1",
+  });
+  const rows = await supabase(env, "ingestion_runs?" + q.toString());
+  const stale = rows?.[0];
+  if (!stale) return;
+  const started = Date.parse(stale.started_at);
+  if (!Number.isFinite(started) || now.getTime() - started < 45 * 60000) return;
+  await supabase(env, "ingestion_runs?id=eq." + encodeURIComponent(stale.id) + "&status=eq.running", {
+    method: "PATCH",
+    body: {
+      status: "failed",
+      finished_at: now.toISOString(),
+      error_summary: "Stale run lock recovered after 45 minutes without completion.",
+    },
+    prefer: "return=minimal",
+  });
+}
+
 async function collectSource(env, source, now) {
   let runId = null;
   const counts = { fetched: 0, inserted: 0, duplicates: 0, filtered: 0, reviewed: 0, autoApproved: 0, errors: 0 };
   try {
+    await recoverStaleRun(env, source, now);
     const run = await supabase(env, "ingestion_runs", {
       method: "POST",
       body: {
@@ -240,7 +265,9 @@ export async function runScheduledCollection(env, now = new Date()) {
     try {
       results.push({ source: source.source_key, ...(await collectSource(env, source, now)) });
     } catch (error) {
-      results.push({ source: source.source_key, error: String(error?.message || "failed").slice(0, 300) });
+      const message = String(error?.message || "failed");
+      if (message.includes("(409)")) results.push({ source: source.source_key, skipped: "another scheduled run is active" });
+      else results.push({ source: source.source_key, error: message.slice(0, 300) });
     }
   }
   return { skipped: false, sources: results.length, results };
