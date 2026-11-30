@@ -193,9 +193,9 @@ begin
 end $$;
 
 -- news_items deliberately contains only fields safe to return for approved rows.
--- Store moderation decisions in the existing admin_audit_logs table.
+-- Human moderation decisions are written to moderation_actions by the audited RPC.
 -- No client write policy is created for ingestion_runs. A future collector must
--- write through a server-side service-role client; never expose that key to browsers.
+-- write through the separate server-side Worker using a service-role secret; never expose it to browsers.
 -- Seed one verified official SEC press-release feed. The feed URL is linked
 -- from SEC's official RSS directory. Poll every 30 minutes; never crawl article pages.
 -- The scheduled collector remains separately disabled by its Cloudflare feature flag.
