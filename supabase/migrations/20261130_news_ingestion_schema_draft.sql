@@ -1,6 +1,7 @@
 -- Trading Aggregation V2: incremental news-ingestion schema (DRAFT)
 -- Review before production use. This file has NOT been executed against Supabase.
--- Safe scope: adds new tables and indexes only; does not alter or delete existing rows.
+-- Safe scope: creates the new ingestion tables and incrementally hardens their columns/policies.
+-- Does not alter or delete forum, profile, platform, academy, or moderation records.
 -- Sources default to disabled except the individually verified SEC feed seeded below.
 -- The Cloudflare collector and auto-publish feature flags default to false.
 
@@ -61,6 +62,17 @@ create table if not exists public.news_items (
   updated_at timestamptz not null default now(),
   constraint news_items_canonical_https check (canonical_url ~* '^https://')
 );
+
+-- Also supports an earlier run of the initial PR #7 draft: add new columns
+-- and update only constraints/policies on these new ingestion tables.
+alter table public.information_sources
+  add column if not exists source_trust_score integer not null default 50
+  check (source_trust_score between 0 and 100);
+alter table public.news_items
+  drop constraint if exists news_items_status_check;
+alter table public.news_items
+  add constraint news_items_status_check
+  check (status in ('pending','approved','rejected','hidden','filtered'));
 
 create table if not exists public.ingestion_runs (
   id uuid primary key default gen_random_uuid(),
@@ -140,6 +152,10 @@ create index if not exists news_screening_events_item_created_idx
   on public.news_screening_events(news_item_id, created_at desc);
 create index if not exists news_screening_events_decision_created_idx
   on public.news_screening_events(decision, created_at desc);
+
+-- Remove broader policies from the initial draft if it was applied previously.
+drop policy if exists information_sources_staff_manage on public.information_sources;
+drop policy if exists news_items_staff_manage on public.news_items;
 
 alter table public.information_sources enable row level security;
 alter table public.news_items enable row level security;
