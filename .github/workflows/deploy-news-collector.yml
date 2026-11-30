@@ -2,6 +2,17 @@ name: Deploy news collector
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "workers/news-collector/**"
+      - "lib/ingestion/**"
+      - "wrangler.news-collector.jsonc"
+      - "package.json"
+      - "package-lock.json"
+      - "test/ingestion/**"
+      - ".github/workflows/deploy-news-collector.yml"
 
 permissions:
   contents: read
