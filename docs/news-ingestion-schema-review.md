@@ -7,13 +7,16 @@
 1. `information_sources`: source registry, provenance, access/terms notes, explicit hostname allowlist, verification and activation state.
 2. `news_items`: short headline/summary records linked to a source, source-name and publisher-URL snapshots, canonical URL and optional external GUID, with mandatory human-review status.
 3. `ingestion_runs`: operational run counters and error summaries. Client-side writes are intentionally not permitted.
+4. `news_screening_events`: append-only screening decisions with engine/rule versions, source/quality/relevance/risk scores, matched signals, reasons and content hash.
 
 ## Safety defaults
 
 - Every new source defaults to `status='disabled'`; feed URL and polling interval are nullable.
 - A source cannot be set active unless it is verified and has an HTTPS feed URL and a non-manual collection method.
-- No source rows, live feed URLs, schedules, cron jobs, or collector credentials are created by this migration.
-- News items default to `pending`; only `approved` items are readable publicly.
+- The migration seeds only the verified SEC Press Releases RSS source (`https://www.sec.gov/rss/news/press.xml`) as active, with a 30-minute interval and exact `www.sec.gov` hostname allowlist. The separate Cloudflare collector remains disabled until its feature flag is enabled.
+- No other source is activated; CFTC remains disabled.
+- News items default to `pending`; only `approved` items are readable publicly. `filtered` records remain private to staff.
+- Every screening event is staff-readable only; the service-role collector writes events, and browser clients receive no write policy.
 - Public news rows contain only publication-safe fields. Reviewer identity, internal review notes, and ingestion metadata are not exposed through the public news table. Record moderation actions in the existing staff-only `admin_audit_logs`.
 - Staff can manage sources and review news. Ingestion-run writes are reserved for a future server-side service-role collector.
 - Summary length is capped at 500 characters. Store provenance and link to the publisher; do not copy full articles.
