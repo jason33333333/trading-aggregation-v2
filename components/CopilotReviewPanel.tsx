@@ -46,7 +46,8 @@ export function CopilotReviewPanel() {
       setGithubResult(e instanceof Error ? e.message : "发送失败");
     } finally { setGithubBusy(false); }
   }
-\n  async function generate() {
+
+  async function generate() {
     if (busy) return;
     setBusy(true);
     setError("");
