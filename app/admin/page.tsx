@@ -167,7 +167,7 @@ export default async function AdminPage({
         <a className="admin-console-card" href="/admin/copilot"><span className="admin-console-icon">✦</span><span><b>AI 协作工作台</b><small>网站质量报告与改进任务</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/news"><span className="admin-console-icon">◉</span><span><b>资讯审核</b><small>新闻筛选、风险评分与人工复核</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/news-comments"><span className="admin-console-icon">▤</span><span><b>评论审核</b><small>会员评论队列与发布管理</small></span><i>↗</i></a>
-        <a className="admin-console-card" href="/admin"><span className="admin-console-icon">◎</span><span><b>论坛内容审核</b><small>帖子、曝光材料与社区秩序</small></span><i>↗</i></a>
+        <a className="admin-console-card" href="#forum-moderation-queue"><span className="admin-console-icon">◎</span><span><b>论坛内容审核</b><small>帖子、曝光材料与社区秩序</small></span><i>↗</i></a>
       </section>
       {feedback && <div className={feedback.className} role="status">{feedback.text}</div>}
       <p className="muted">
