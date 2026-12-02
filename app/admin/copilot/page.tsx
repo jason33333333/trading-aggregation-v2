@@ -1,0 +1,64 @@
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+
+export default async function AdminCopilotPage() {
+  const db = await createClient();
+  const { data: { user }, error: authError } = await db.auth.getUser();
+  if (authError || !user) redirect("/login");
+
+  const { data: profile } = await db.from("profiles")
+    .select("role,account_status").eq("id", user.id).maybeSingle();
+  if (!profile || !["admin", "moderator"].includes(profile.role) || profile.account_status !== "active") {
+    redirect("/forum");
+  }
+
+  const [news, pendingPosts, activeProfiles] = await Promise.all([
+    db.from("news_items").select("id", { count: "exact", head: true }),
+    db.from("forum_posts").select("id", { count: "exact", head: true }).eq("status", "pending"),
+    db.from("profiles").select("id", { count: "exact", head: true }).eq("account_status", "active"),
+  ]);
+
+  const metrics = [
+    { label: "资讯库记录", value: news.count, error: news.error?.message },
+    { label: "待审核论坛帖子", value: pendingPosts.count, error: pendingPosts.error?.message },
+    { label: "活跃账户", value: activeProfiles.count, error: activeProfiles.error?.message },
+  ];
+
+  const tasks = [
+    { priority: "高", title: "核验资讯采集与发布质量", detail: "抽查来源、原文链接、重复内容及自动发布资格。高风险指控必须人工审核。", href: "/admin/news", action: "打开资讯审查台" },
+    { priority: "高", title: "清理论坛待审核队列", detail: "重点核对曝光类帖子的证据、隐私保护和措辞，不将未经证实的指控当作事实。", href: "/admin", action: "打开内容审核" },
+    { priority: "中", title: "完善平台档案证据标准", detail: "每项监管、点差、滑点和用户投诉信息应标注来源、核验时间及证据状态；缺失数据明确标为未知。", href: "/platforms", action: "查看平台目录" },
+    { priority: "中", title: "完善交易知识学院", detail: "按基础概念、风险管理、市场机制、分析方法和策略研究建立循序渐进的课程结构。", href: "/academy", action: "查看学习学院" },
+  ];
+
+  return (
+    <main className="container">
+      <h1>AI 协作工作台</h1>
+      <p className="muted">管理员专用的质量检查入口。当前版本读取网站现有数据并提供审查任务；AI 模型尚未获得数据库或 GitHub 写入权限。</p>
+      <section className="grid">
+        {metrics.map((item) => (
+          <article className="card" key={item.label}>
+            <p className="muted">{item.label}</p>
+            <h2>{item.error ? "暂不可读" : item.value ?? "—"}</h2>
+            {item.error && <small className="muted">读取失败：{item.error}</small>}
+          </article>
+        ))}
+      </section>
+      <h2>本轮改进任务</h2>
+      <section className="grid">
+        {tasks.map((task) => (
+          <article className="card" key={task.title}>
+            <span className="tag">优先级：{task.priority}</span>
+            <h3>{task.title}</h3>
+            <p>{task.detail}</p>
+            <a className="btn secondary" href={task.href}>{task.action} →</a>
+          </article>
+        ))}
+      </section>
+      <div className="notice">
+        <strong>安全边界</strong>
+        <p>AI 建议不能直接改变生产数据。公开发布、平台风险定性、审核结论、数据库变更和代码部署仍需授权人员确认，并保留来源与操作记录。</p>
+      </div>
+    </main>
+  );
+}
