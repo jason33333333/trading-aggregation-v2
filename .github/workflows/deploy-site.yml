@@ -69,4 +69,4 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://goojbyvuxbhuoibrgpet.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
 
-# GitHub Issues handoff secret is synchronized on every site deployment when configured.
+# GitHub Issues handoff reads GH_ISSUES_TOKEN and synchronizes it to the Worker secret when configured.
