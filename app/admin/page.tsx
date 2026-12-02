@@ -160,6 +160,7 @@ export default async function AdminPage({
   return (
     <main className="container">
       <h1>内容审核后台</h1>
+      <p><a href="/admin/copilot">打开 AI 协作工作台 →</a></p>
       <p><a href="/admin/news">进入自动资讯审查台 →</a></p>
       {feedback && <div className={feedback.className} role="status">{feedback.text}</div>}
       <p className="muted">
