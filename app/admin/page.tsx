@@ -174,7 +174,7 @@ export default async function AdminPage({
         待审核帖子：{posts?.length ?? 0}。曝光类内容必须核对证据、隐私与措辞后再决定是否公开。
       </p>
       {!posts?.length && <div className="notice">当前没有待审核帖子。</div>}
-      <section className="grid">
+      <section className="grid" id="forum-moderation-queue">
         {(posts ?? []).map((post) => (
           <article className="card" key={post.id}>
             <span className="tag">
