@@ -4,6 +4,34 @@ import { createClient } from "@/lib/supabase/server";
 
 type ReviewRow = Record<string, unknown>;
 
+
+export async function GET() {
+  try {
+    const db = await createClient();
+    const { data: { user }, error: authError } = await db.auth.getUser();
+    if (authError || !user) return NextResponse.json({ error: "请先登录。" }, { status: 401 });
+    const { data: profile } = await db.from("profiles")
+      .select("role,account_status").eq("id", user.id).maybeSingle();
+    if (!profile || profile.role !== "admin" || profile.account_status !== "active") {
+      return NextResponse.json({ error: "仅限有效管理员查看报告历史。" }, { status: 403 });
+    }
+    const { data, error } = await db.from("admin_audit_logs")
+      .select("id,created_at,details")
+      .eq("action", "ai_site_quality_review")
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (error) return NextResponse.json({ error: "读取报告历史失败。" }, { status: 500 });
+    return NextResponse.json({ history: (data || []).map((row) => ({
+      id: row.id, createdAt: row.created_at,
+      report: typeof row.details?.report === "string" ? row.details.report : "",
+      scope: typeof row.details?.scope === "string" ? row.details.scope : ""
+    })) });
+  } catch (error) {
+    console.error("[admin-copilot] history read failed", error);
+    return NextResponse.json({ error: "读取报告历史失败。" }, { status: 500 });
+  }
+}
+
 export async function POST() {
   try {
     const db = await createClient();
@@ -60,8 +88,29 @@ export async function POST() {
       temperature: 0.1
     });
     const report = typeof result?.response === "string" ? result.response.trim() : "";
+
     if (!report) return NextResponse.json({ error: "AI 未生成有效审查报告，请稍后重试。" }, { status: 502 });
-    return NextResponse.json({ report, generatedAt: new Date().toISOString(), scope: "只读快照；最多读取资讯20条、待审帖子20条、平台30条、课程30条" });
+    const generatedAt = new Date().toISOString();
+    const scope = "只读快照；最多读取资讯20条、待审帖子20条、平台30条、课程30条";
+    let historySaved = false;
+    let historyWarning: string | null = null;
+    if (profile.role === "admin") {
+      const { error: auditError } = await db.from("admin_audit_logs").insert({
+        actor_id: user.id,
+        action: "ai_site_quality_review",
+        target_type: "website_quality_report",
+        target_id: generatedAt,
+        details: { report, scope, generated_at: generatedAt, model: "@cf/meta/llama-3.1-8b-instruct-fast" }
+      });
+      historySaved = !auditError;
+      if (auditError) {
+        console.error("[admin-copilot] report history save failed", { code: auditError.code, message: auditError.message });
+        historyWarning = "报告已生成，但历史记录保存失败。";
+      }
+    } else {
+      historyWarning = "版主可以生成报告，但历史记录仅由管理员保存和查看。";
+    }
+    return NextResponse.json({ report, generatedAt, scope, historySaved, historyWarning });
   } catch (error) {
     console.error("[admin-copilot] review failed", error);
     return NextResponse.json({ error: "生成审查报告失败，请稍后重试。" }, { status: 500 });
