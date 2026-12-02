@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { CopilotReviewPanel } from "@/components/CopilotReviewPanel";
 
 export default async function AdminCopilotPage() {
   const db = await createClient();
@@ -34,7 +35,7 @@ export default async function AdminCopilotPage() {
   return (
     <main className="container">
       <h1>AI 协作工作台</h1>
-      <p className="muted">管理员专用的质量检查入口。当前版本读取网站现有数据并提供审查任务；AI 模型尚未获得数据库或 GitHub 写入权限。</p>
+      <p className="muted">管理员专用的质量检查入口。AI 可基于有限的只读数据快照生成质量报告；不会直接修改数据或发布内容，也没有 GitHub 写入权限。</p>
       <section className="grid">
         {metrics.map((item) => (
           <article className="card" key={item.label}>
@@ -44,6 +45,7 @@ export default async function AdminCopilotPage() {
           </article>
         ))}
       </section>
+      <CopilotReviewPanel />
       <h2>本轮改进任务</h2>
       <section className="grid">
         {tasks.map((task) => (
