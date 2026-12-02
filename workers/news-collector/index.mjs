@@ -275,12 +275,29 @@ export async function runScheduledCollection(env, now = new Date()) {
 }
 
 export default {
-  async scheduled(_controller, env, ctx) {
-    ctx.waitUntil(runScheduledCollection(env).then((result) => {
-      console.log("[news-collector] scheduled run", JSON.stringify(result));
-    }).catch((error) => {
-      console.error("[news-collector] scheduled run failed", String(error?.message || error));
+  async scheduled(controller, env, ctx) {
+    const startedAt = Date.now();
+    const scheduledTime = Number.isFinite(controller?.scheduledTime)
+      ? new Date(controller.scheduledTime).toISOString()
+      : null;
+    console.log("[news-collector] cron invocation started", JSON.stringify({
+      cron: controller?.cron || null,
+      scheduledTime,
+      startedAt: new Date(startedAt).toISOString(),
     }));
+
+    const execution = runScheduledCollection(env).then((result) => {
+      console.log("[news-collector] scheduled run completed", JSON.stringify({
+        elapsedMs: Date.now() - startedAt,
+        ...result,
+      }));
+    }).catch((error) => {
+      console.error("[news-collector] scheduled run failed", JSON.stringify({
+        elapsedMs: Date.now() - startedAt,
+        message: String(error?.message || error),
+      }));
+    });
+    ctx.waitUntil(execution);
   },
   async fetch(request, env) {
     const url = new URL(request.url);
