@@ -27,8 +27,6 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    env:
-      GITHUB_ISSUES_TOKEN: ${{ secrets.GITHUB_ISSUES_TOKEN }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -52,11 +50,16 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Configure optional GitHub Issues integration secret
-        if: env.GITHUB_ISSUES_TOKEN != ''
         env:
+          GITHUB_ISSUES_TOKEN: ${{ secrets.GITHUB_ISSUES_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: printf '%s' "$GITHUB_ISSUES_TOKEN" | npx wrangler secret put GITHUB_ISSUES_TOKEN --name trading-aggregation-v2
+        run: |
+          if [ -n "$GITHUB_ISSUES_TOKEN" ]; then
+            printf '%s' "$GITHUB_ISSUES_TOKEN" | npx wrangler secret put GITHUB_ISSUES_TOKEN --name trading-aggregation-v2
+          else
+            echo "GitHub Issues integration token not configured; handoff endpoint will remain disabled."
+          fi
 
       - name: Build and deploy main site
         run: npx opennextjs-cloudflare build && npx opennextjs-cloudflare deploy
