@@ -1,6 +1,66 @@
 "use client";
-import {useState} from "react";
-import {createClient} from "@/lib/supabase/client";
-export default function Login(){const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [mode,setMode]=useState<"login"|"signup">("signup");const [message,setMessage]=useState("");const [busy,setBusy]=useState(false);
-async function submit(e:React.FormEvent){e.preventDefault();setBusy(true);setMessage("");try{const supabase=createClient();if(mode==="signup"){const {error}=await supabase.auth.signUp({email,password,options:{emailRedirectTo:window.location.origin+"/auth/callback"}});if(error)throw error;setMessage("注册请求已提交。请检查邮箱并完成验证；未验证邮箱前不能发帖。");}else{const {error}=await supabase.auth.signInWithPassword({email,password});if(error)throw error;setMessage("登录成功。页面刷新后可继续访问社区功能。");}}catch(err){setMessage(err instanceof Error?err.message:"操作失败，请检查 Supabase 配置。");}finally{setBusy(false)}}
-return <main className="container"><h1>账户注册 / 登录</h1><p className="muted">注册需邮箱验证。邮箱未验证的账户不能发布论坛帖子。</p><form className="form card" onSubmit={submit}><div className="actions"><button type="button" className={mode==="signup"?"btn":"btn secondary"} onClick={()=>setMode("signup")}>注册</button><button type="button" className={mode==="login"?"btn":"btn secondary"} onClick={()=>setMode("login")}>登录</button></div><label>邮箱<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} /></label><label>密码<input type="password" required minLength={8} value={password} onChange={e=>setPassword(e.target.value)} /></label><button className="btn" disabled={busy}>{busy?"处理中…":mode==="signup"?"创建账户":"登录"}</button>{message&&<p role="status">{message}</p>}</form><p className="muted">请勿在任何公开帖子中发布密码、验证码或账户密钥。</p></main>}
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+
+export default function Login() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      const supabase = createClient();
+      if (mode === "signup") {
+        const { error } = await supabase.auth.signUp({
+          email, password,
+          options: { emailRedirectTo: window.location.origin + "/auth/callback" }
+        });
+        if (error) throw error;
+        setMessage("注册申请已提交。请检查邮箱并完成验证；邮箱验证完成后即可参与社区发帖。");
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        setMessage("登录成功，正在进入交易聚合…");
+        router.push("/");
+        router.refresh();
+      }
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "操作失败，请检查账户信息后重试。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-intro">
+        <span className="section-kicker">YOUR RESEARCH DESK</span>
+        <h1>让每一次判断，<br /><em>都有可靠依据。</em></h1>
+        <p>登录交易聚合，参与交易者社区，持续关注平台资料、官方资讯与学习内容。</p>
+        <div className="auth-points"><span>✓ 独立平台信息</span><span>✓ 来源可追溯</span><span>✓ 风险意识优先</span></div>
+      </section>
+      <section className="auth-card">
+        <div className="auth-card-heading"><span className="brand-mark">交</span><div><b>{mode === "login" ? "欢迎回来" : "创建账户"}</b><small>TRADING AGGREGATION ACCOUNT</small></div></div>
+        <div className="auth-tabs">
+          <button type="button" className={mode === "login" ? "active" : ""} onClick={() => { setMode("login"); setMessage(""); }}>登录</button>
+          <button type="button" className={mode === "signup" ? "active" : ""} onClick={() => { setMode("signup"); setMessage(""); }}>注册</button>
+        </div>
+        <form className="auth-form" onSubmit={submit}>
+          <label>邮箱地址<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" /></label>
+          <label>密码<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={8} value={password} onChange={e => setPassword(e.target.value)} placeholder="至少 8 位字符" /></label>
+          <button className="auth-submit" disabled={busy}>{busy ? "正在处理…" : mode === "login" ? "登录账户" : "创建账户"} <span>→</span></button>
+          {message && <p className="auth-message" role="status">{message}</p>}
+        </form>
+        <div className="auth-note"><b>账户安全提示</b><p>注册后需完成邮箱验证。请勿在论坛、评论或任何公开内容中发布密码、验证码及账户密钥。</p></div>
+      </section>
+    </main>
+  );
+}
