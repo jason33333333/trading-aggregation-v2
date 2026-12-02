@@ -37,7 +37,7 @@ function safeCounts(value: unknown): Record<string, number> {
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
       .slice(0, 20)
-      .map(([key, count]) => [clipText(key, 60), Number.isFinite(Number(count)) ? Number(count) : 0])
+      .map(([key, count]): [string, number] => [clipText(key, 60), Number.isFinite(Number(count)) ? Number(count) : 0])
   );
 }
 
