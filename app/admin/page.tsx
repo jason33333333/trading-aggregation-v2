@@ -159,9 +159,16 @@ export default async function AdminPage({
 
   return (
     <main className="container">
-      <h1>内容审核后台</h1>
-      <p><a href="/admin/copilot">打开 AI 协作工作台 →</a></p>
-      <p><a href="/admin/news">进入自动资讯审查台 →</a></p>
+      <div className="admin-heading">
+        <div><span className="section-kicker">ADMINISTRATION</span><h1>管理控制台</h1><p className="muted">内容审核、资讯质量、社区管理与 AI 运营工作台。</p></div>
+        <span className="tag">授权人员专用</span>
+      </div>
+      <section className="admin-console-grid">
+        <a className="admin-console-card" href="/admin/copilot"><span className="admin-console-icon">✦</span><span><b>AI 协作工作台</b><small>网站质量报告与改进任务</small></span><i>↗</i></a>
+        <a className="admin-console-card" href="/admin/news"><span className="admin-console-icon">◉</span><span><b>资讯审核</b><small>新闻筛选、风险评分与人工复核</small></span><i>↗</i></a>
+        <a className="admin-console-card" href="/admin/news-comments"><span className="admin-console-icon">▤</span><span><b>评论审核</b><small>会员评论队列与发布管理</small></span><i>↗</i></a>
+        <a className="admin-console-card" href="/admin"><span className="admin-console-icon">◎</span><span><b>论坛内容审核</b><small>帖子、曝光材料与社区秩序</small></span><i>↗</i></a>
+      </section>
       {feedback && <div className={feedback.className} role="status">{feedback.text}</div>}
       <p className="muted">
         待审核帖子：{posts?.length ?? 0}。曝光类内容必须核对证据、隐私与措辞后再决定是否公开。
