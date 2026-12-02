@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
     const { env } = await getCloudflareContext({ async: true });
     const token = (env as unknown as { GITHUB_ISSUES_TOKEN?: string }).GITHUB_ISSUES_TOKEN;
     if (!token) return NextResponse.json({
-      error: "GitHub 协作通道尚未配置。管理员需要在 GitHub 仓库 Secrets 中添加仅有 Issues 读写权限的 GITHUB_ISSUES_TOKEN，并重新部署网站。"
+      error: "GitHub 协作通道尚未配置。请确认 GitHub 仓库 Actions Secret GH_ISSUES_TOKEN 已配置；部署工作流会将其安全同步为 Cloudflare Worker Secret GITHUB_ISSUES_TOKEN。不要把 token 粘贴到聊天或代码中。"
     }, { status: 503 });
 
     const body = await request.json() as {

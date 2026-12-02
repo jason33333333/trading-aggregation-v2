@@ -2,8 +2,31 @@
 
 import { useEffect, useState } from "react";
 
-type Coverage = { news?: { returned: number; limit: number; error: boolean }; pendingForumPosts?: { returned: number; limit: number; error: boolean }; platforms?: { returned: number; limit: number; error: boolean }; academyArticles?: { returned: number; limit: number; error: boolean } };
+type ModuleCoverage = {
+  total: number | null;
+  returned: number;
+  limit: number;
+  statusCounts?: Record<string, number>;
+  error: boolean;
+};
+type Coverage = {
+  news?: ModuleCoverage;
+  forum?: ModuleCoverage;
+  platforms?: ModuleCoverage;
+  academyArticles?: ModuleCoverage;
+};
 type HistoryItem = { id: number; createdAt: string; report: string; scope: string; coverage?: Coverage | null };
+
+function countSummary(item?: ModuleCoverage) {
+  if (!item) return "尚无覆盖数据";
+  const total = item.total === null ? "未知" : String(item.total);
+  return `总量 ${total} · 本次读取 ${item.returned}/${item.limit}${item.error ? " · 读取异常" : ""}`;
+}
+
+function statusSummary(counts?: Record<string, number>) {
+  if (!counts || !Object.keys(counts).length) return "无状态记录";
+  return Object.entries(counts).map(([status, count]) => `${status}: ${count}`).join(" · ");
+}
 
 export function CopilotReviewPanel() {
   const [report, setReport] = useState("");
@@ -72,15 +95,40 @@ export function CopilotReviewPanel() {
   return (
     <section className="card" aria-live="polite">
       <h2>生成本轮 AI 网站质量报告</h2>
-      <p className="muted">从网站数据库读取有限字段，交由 AI 生成审查建议。此操作只读，不会发布内容、修改业务数据或部署代码；管理员生成的报告会写入审计历史。</p>
+      <p className="muted">读取数据库总量、状态分布和有限样本，由 AI 生成审查建议。此操作只读，不会发布内容、修改业务数据或部署代码。</p>
       <button className="btn" type="button" onClick={() => void generate()} disabled={busy}>
         {busy ? "正在读取并分析…" : "立即生成审查报告"}
       </button>
       {error && <p className="notice" role="alert">{error}</p>}
       {historyNotice && <p className="muted" role="status">{historyNotice}</p>}
       {generatedAt && <p className="muted">生成时间：{new Date(generatedAt).toLocaleString("zh-CN")}</p>}
-      {coverage && <div className="card" aria-label="本次审查数据覆盖范围"><strong>本次数据覆盖范围</strong><ul><li>资讯：{coverage.news?.returned ?? "—"}/{coverage.news?.limit ?? "—"} 条{coverage.news?.error ? "（读取异常）" : ""}</li><li>待审论坛帖子：{coverage.pendingForumPosts?.returned ?? "—"}/{coverage.pendingForumPosts?.limit ?? "—"} 条{coverage.pendingForumPosts?.error ? "（读取异常）" : ""}</li><li>平台档案：{coverage.platforms?.returned ?? "—"}/{coverage.platforms?.limit ?? "—"} 条{coverage.platforms?.error ? "（读取异常）" : ""}</li><li>学院课程：{coverage.academyArticles?.returned ?? "—"}/{coverage.academyArticles?.limit ?? "—"} 条{coverage.academyArticles?.error ? "（读取异常）" : ""}</li></ul><p className="muted">以上为本次实际返回记录数，不代表数据库总量；达到上限时仅审查有限样本。</p></div>}
-      {report && <><article className="notice" style={{ whiteSpace: "pre-wrap" }}>{report}</article><div className="actions"><button className="btn secondary" type="button" onClick={() => void sendToGitHub()} disabled={githubBusy}>{githubBusy ? "正在发送到 GitHub…" : "发送给 ChatGPT 工程协作者（GitHub）"}</button></div>{githubResult && <p className="muted" role="status">{githubResult}</p>}</>}
+      {coverage && (
+        <div className="card" aria-label="本次审查数据覆盖范围">
+          <strong>本次数据覆盖范围</strong>
+          <ul>
+            <li>资讯：{countSummary(coverage.news)}</li>
+            <li>论坛：{countSummary(coverage.forum)}</li>
+            <li>平台档案：{countSummary(coverage.platforms)}</li>
+            <li>学院课程：{countSummary(coverage.academyArticles)}</li>
+          </ul>
+          <p className="muted">论坛状态分布：{statusSummary(coverage.forum?.statusCounts)}</p>
+          <p className="muted">资讯状态分布：{statusSummary(coverage.news?.statusCounts)}</p>
+          <p className="muted">平台发布状态：{statusSummary(coverage.platforms?.statusCounts)}</p>
+          <p className="muted">学院发布状态：{statusSummary(coverage.academyArticles?.statusCounts)}</p>
+          <p className="muted">总量是数据库计数；读取数是本次提供给 AI 的有限样本，二者不可混为一谈。</p>
+        </div>
+      )}
+      {report && (
+        <>
+          <article className="notice" style={{ whiteSpace: "pre-wrap" }}>{report}</article>
+          <div className="actions">
+            <button className="btn secondary" type="button" onClick={() => void sendToGitHub()} disabled={githubBusy}>
+              {githubBusy ? "正在发送到 GitHub…" : "发送给 ChatGPT 工程协作者（GitHub）"}
+            </button>
+          </div>
+          {githubResult && <p className="muted" role="status">{githubResult}</p>}
+        </>
+      )}
       <h3>最近报告历史</h3>
       {!history.length && <p className="muted">{historyNotice || "暂无已保存的报告。"}</p>}
       <div className="grid">
@@ -88,7 +136,12 @@ export function CopilotReviewPanel() {
           <details className="card" key={item.id}>
             <summary>{new Date(item.createdAt).toLocaleString("zh-CN")} · AI 网站质量报告</summary>
             {item.scope && <p className="muted">{item.scope}</p>}
-            {item.coverage && <p className="muted">数据覆盖：资讯 {item.coverage.news?.returned ?? "—"}、待审帖子 {item.coverage.pendingForumPosts?.returned ?? "—"}、平台 {item.coverage.platforms?.returned ?? "—"}、课程 {item.coverage.academyArticles?.returned ?? "—"}</p>}
+            {item.coverage && (
+              <p className="muted">
+                数据覆盖：资讯（{countSummary(item.coverage.news)}）；论坛（{countSummary(item.coverage.forum)}）；
+                平台（{countSummary(item.coverage.platforms)}）；学院（{countSummary(item.coverage.academyArticles)}）
+              </p>
+            )}
             <div style={{ whiteSpace: "pre-wrap" }}>{item.report}</div>
           </details>
         ))}
