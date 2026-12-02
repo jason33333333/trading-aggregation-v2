@@ -13,6 +13,8 @@ export function CopilotReviewPanel() {
   const [coverage, setCoverage] = useState<Coverage | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyNotice, setHistoryNotice] = useState("");
+  const [githubBusy, setGithubBusy] = useState(false);
+  const [githubResult, setGithubResult] = useState("");
 
   async function loadHistory() {
     try {
@@ -28,7 +30,7 @@ export function CopilotReviewPanel() {
 
   useEffect(() => { void loadHistory(); }, []);
 
-  async function generate() {
+  async function sendToGitHub() {\n    if (!report || githubBusy) return;\n    setGithubBusy(true);\n    setGithubResult("");\n    try {\n      const response = await fetch("/api/admin/copilot/github-issue", {\n        method: "POST", headers: { "Content-Type": "application/json" },\n        body: JSON.stringify({ report, generatedAt, coverage })\n      });\n      const data = await response.json();\n      if (!response.ok) throw new Error(data.error || "发送失败");\n      setGithubResult("已创建 GitHub 协作任务 #" + data.issueNumber + "：" + data.issueUrl);\n    } catch (e) {\n      setGithubResult(e instanceof Error ? e.message : "发送失败");\n    } finally { setGithubBusy(false); }\n  }\n\n  async function generate() {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -61,7 +63,7 @@ export function CopilotReviewPanel() {
       {historyNotice && <p className="muted" role="status">{historyNotice}</p>}
       {generatedAt && <p className="muted">生成时间：{new Date(generatedAt).toLocaleString("zh-CN")}</p>}
       {coverage && <div className="card" aria-label="本次审查数据覆盖范围"><strong>本次数据覆盖范围</strong><ul><li>资讯：{coverage.news?.returned ?? "—"}/{coverage.news?.limit ?? "—"} 条{coverage.news?.error ? "（读取异常）" : ""}</li><li>待审论坛帖子：{coverage.pendingForumPosts?.returned ?? "—"}/{coverage.pendingForumPosts?.limit ?? "—"} 条{coverage.pendingForumPosts?.error ? "（读取异常）" : ""}</li><li>平台档案：{coverage.platforms?.returned ?? "—"}/{coverage.platforms?.limit ?? "—"} 条{coverage.platforms?.error ? "（读取异常）" : ""}</li><li>学院课程：{coverage.academyArticles?.returned ?? "—"}/{coverage.academyArticles?.limit ?? "—"} 条{coverage.academyArticles?.error ? "（读取异常）" : ""}</li></ul><p className="muted">以上为本次实际返回记录数，不代表数据库总量；达到上限时仅审查有限样本。</p></div>}
-      {report && <article className="notice" style={{ whiteSpace: "pre-wrap" }}>{report}</article>}
+      {report && <><article className="notice" style={{ whiteSpace: "pre-wrap" }}>{report}</article><div className="actions"><button className="btn secondary" type="button" onClick={() => void sendToGitHub()} disabled={githubBusy}>{githubBusy ? "正在发送到 GitHub…" : "发送给 ChatGPT 工程协作者（GitHub）"}</button></div>{githubResult && <p className="muted" role="status">{githubResult}</p>}</>}
       <h3>最近报告历史</h3>
       {!history.length && <p className="muted">{historyNotice || "暂无已保存的报告。"}</p>}
       <div className="grid">
