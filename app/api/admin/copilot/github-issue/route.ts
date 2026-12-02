@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { createClient } from "@/lib/supabase/server";
 
 const REPOSITORY = "jason33333333/trading-aggregation-v2";
@@ -15,7 +16,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "仅限有效管理员将报告发送到 GitHub 协作队列。" }, { status: 403 });
     }
 
-    const token = process.env.GITHUB_ISSUES_TOKEN;
+    const { env } = await getCloudflareContext({ async: true });
+    const token = (env as unknown as { GITHUB_ISSUES_TOKEN?: string }).GITHUB_ISSUES_TOKEN;
     if (!token) return NextResponse.json({
       error: "GitHub 协作通道尚未配置。管理员需要在 GitHub 仓库 Secrets 中添加仅有 Issues 读写权限的 GITHUB_ISSUES_TOKEN，并重新部署网站。"
     }, { status: 503 });
