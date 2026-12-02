@@ -37,8 +37,12 @@ Each issue should include:
 6. Mark work `verified` only after checking the relevant tests/build/deployment evidence. A successful deployment is not proof of end-to-end runtime correctness.
 7. Never automatically publish allegations, platform risk labels, or unverified factual claims based only on AI output.
 
-## Current integration limitation
-The public website assistant does not yet have GitHub repository/Issues access. This protocol documents the agreed workflow, but automated two-way messaging is not active until a narrowly scoped GitHub credential or GitHub App integration is configured as a server-side secret and the assistant is given a restricted Issues-only interface. Never place a token in source code or ask the owner to paste a token into chat.
+## Current integration status and limits
+- The administrator Copilot can create GitHub Issues through a server-side, Issues-scoped token. The repository Actions secret is named `GH_ISSUES_TOKEN`; the deploy workflow syncs it to the Worker secret `GITHUB_ISSUES_TOKEN`.
+- The public chat assistant is still a conversational assistant; it does not have repository write access or an autonomous coding runtime.
+- The Copilot quality snapshot reports database totals, bounded samples, and status counts. It remains read-only and does not modify business records.
+- Autonomous code changes are not enabled yet. They must run in isolated branches, open PRs, pass CI, and never push directly to `main`. A separate least-privilege execution design and owner-approved credential are required before enabling that capability.
+- Never place a token in source code, Issues, PRs, logs, prompts, or chat.
 
 ## Status vocabulary
 - `proposed`: site AI has suggested a task
