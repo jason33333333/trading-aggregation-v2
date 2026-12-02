@@ -2,13 +2,15 @@
 
 import { useEffect, useState } from "react";
 
-type HistoryItem = { id: number; createdAt: string; report: string; scope: string };
+type Coverage = { news?: { returned: number; limit: number; error: boolean }; pendingForumPosts?: { returned: number; limit: number; error: boolean }; platforms?: { returned: number; limit: number; error: boolean }; academyArticles?: { returned: number; limit: number; error: boolean } };
+type HistoryItem = { id: number; createdAt: string; report: string; scope: string; coverage?: Coverage | null };
 
 export function CopilotReviewPanel() {
   const [report, setReport] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [generatedAt, setGeneratedAt] = useState("");
+  const [coverage, setCoverage] = useState<Coverage | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyNotice, setHistoryNotice] = useState("");
 
@@ -37,6 +39,7 @@ export function CopilotReviewPanel() {
       if (!response.ok) throw new Error(data.error || "审查请求失败");
       setReport(data.report || "");
       setGeneratedAt(data.generatedAt || "");
+      setCoverage(data.coverage || null);
       if (data.historyWarning) setHistoryNotice(data.historyWarning);
       else if (data.historySaved) setHistoryNotice("报告已保存到管理员审计历史。");
       await loadHistory();
@@ -57,6 +60,7 @@ export function CopilotReviewPanel() {
       {error && <p className="notice" role="alert">{error}</p>}
       {historyNotice && <p className="muted" role="status">{historyNotice}</p>}
       {generatedAt && <p className="muted">生成时间：{new Date(generatedAt).toLocaleString("zh-CN")}</p>}
+      {coverage && <div className="card" aria-label="本次审查数据覆盖范围"><strong>本次数据覆盖范围</strong><ul><li>资讯：{coverage.news?.returned ?? "—"}/{coverage.news?.limit ?? "—"} 条{coverage.news?.error ? "（读取异常）" : ""}</li><li>待审论坛帖子：{coverage.pendingForumPosts?.returned ?? "—"}/{coverage.pendingForumPosts?.limit ?? "—"} 条{coverage.pendingForumPosts?.error ? "（读取异常）" : ""}</li><li>平台档案：{coverage.platforms?.returned ?? "—"}/{coverage.platforms?.limit ?? "—"} 条{coverage.platforms?.error ? "（读取异常）" : ""}</li><li>学院课程：{coverage.academyArticles?.returned ?? "—"}/{coverage.academyArticles?.limit ?? "—"} 条{coverage.academyArticles?.error ? "（读取异常）" : ""}</li></ul><p className="muted">以上为本次实际返回记录数，不代表数据库总量；达到上限时仅审查有限样本。</p></div>}
       {report && <article className="notice" style={{ whiteSpace: "pre-wrap" }}>{report}</article>}
       <h3>最近报告历史</h3>
       {!history.length && <p className="muted">{historyNotice || "暂无已保存的报告。"}</p>}
@@ -65,6 +69,7 @@ export function CopilotReviewPanel() {
           <details className="card" key={item.id}>
             <summary>{new Date(item.createdAt).toLocaleString("zh-CN")} · AI 网站质量报告</summary>
             {item.scope && <p className="muted">{item.scope}</p>}
+            {item.coverage && <p className="muted">数据覆盖：资讯 {item.coverage.news?.returned ?? "—"}、待审帖子 {item.coverage.pendingForumPosts?.returned ?? "—"}、平台 {item.coverage.platforms?.returned ?? "—"}、课程 {item.coverage.academyArticles?.returned ?? "—"}</p>}
             <div style={{ whiteSpace: "pre-wrap" }}>{item.report}</div>
           </details>
         ))}
