@@ -1,13 +1,132 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 
-export default async function Home(){
- let featured:any[]=[];let ready=false;
- try{const db=await createClient();const {data,error}=await db.from("platforms").select("id,name,category,region,description_zh,verification_status").eq("published",true).order("updated_at",{ascending:false}).limit(3);if(error)throw error;featured=data??[];ready=true;}catch{}
- const labels:Record<string,string>={forex:"外汇",gold:"黄金",stocks:"股票",futures:"期货",crypto:"加密货币",other:"其他"};
- return <main className="container"><section className="hero"><span className="tag">GLOBAL TRADING DIRECTORY</span><h1>让交易信息更透明，<br/>让选择建立在核验之上。</h1><p>汇集全球外汇、黄金、股票、期货及数字资产相关平台资料，提供交易知识学习与交易者交流空间。所有平台信息标注来源、核验状态与更新时间。</p><div className="actions"><Link className="btn" href="/platforms">浏览平台目录</Link><Link className="btn secondary" href="/academy">进入知识学院</Link></div></section>
- <h2 className="section-title">核心功能</h2><section className="grid"><article className="card"><h3>金融监管资讯</h3><p className="muted">自动采集官方监管与交易所公告，按来源可信度、相关性和风险分级筛选。</p><Link href="/news">查看资讯 →</Link></article><article className="card"><h3>全球平台档案</h3><p className="muted">监管实体、交易品种、点差佣金、隔夜费、滑点执行及风险记录。</p><Link href="/platforms">查看目录 →</Link></article><article className="card"><h3>交易知识学院</h3><p className="muted">从交易基础到平台尽职调查的六阶段学习路径。</p><Link href="/academy">开始学习 →</Link></article><article className="card"><h3>交易者论坛</h3><p className="muted">注册用户交流经验；完成邮箱验证后可提交帖子，曝光类内容进入人工审核。</p><Link href="/forum">进入论坛 →</Link></article></section>
- <div className="notice">资料原则：不接受交易平台付费广告。未完成独立核验的信息将明确标注“待核验”，并展示来源与更新时间。</div>
- <h2 className="section-title">最新平台档案</h2>{!ready&&<p className="muted">平台数据库尚未连接或初始化。请完成数据库配置后查看正式档案。</p>}{ready&&featured.length===0&&<p className="muted">平台资料库已连接，等待管理员录入并发布首批真实平台档案。</p>}<section className="grid">{featured.map(p=><article className="card" key={p.id}><span className="tag">{labels[p.category]??p.category}</span><h3>{p.name}</h3><p className="muted">{p.description_zh||"平台介绍待补充。"}</p><small>核验状态：{p.verification_status}</small></article>)}</section>
- </main>;
+const marketTypes = [
+  { icon: "FX", title: "外汇市场", detail: "主要货币对、交易成本与监管实体", href: "/platforms?category=forex" },
+  { icon: "Au", title: "黄金与贵金属", detail: "黄金交易平台、合约规格与风险提示", href: "/platforms?category=gold" },
+  { icon: "ST", title: "全球股票", detail: "市场接入、产品类型与服务信息", href: "/platforms?category=stocks" },
+  { icon: "FU", title: "期货市场", detail: "合约制度、交易所与经纪服务", href: "/platforms?category=futures" },
+  { icon: "₿", title: "数字资产", detail: "平台背景、产品范围与风险披露", href: "/platforms?category=crypto" },
+];
+
+const services = [
+  { number: "01", icon: "⌕", title: "平台尽职调查", text: "从监管实体、牌照来源、交易品种到费用与风险记录，按证据逐项了解平台。", href: "/platforms", action: "探索平台目录" },
+  { number: "02", icon: "◉", title: "监管与市场资讯", text: "聚焦监管机构、交易所和官方公告，标注信息来源、发布时间与审核状态。", href: "/news", action: "阅读金融资讯" },
+  { number: "03", icon: "▤", title: "循序渐进学习", text: "从市场基础、交易机制、风险管理到分析方法，建立系统化知识框架。", href: "/academy", action: "进入知识学院" },
+  { number: "04", icon: "◎", title: "交易者社区", text: "交流经验与问题；涉及平台曝光或风险指控的内容执行证据审核。", href: "/forum", action: "加入交易者社区" },
+];
+
+export default async function Home() {
+  let featured: any[] = [];
+  let platformReadError = false;
+  try {
+    const db = await createClient();
+    const { data, error } = await db.from("platforms")
+      .select("id,name,category,region,description_zh,verification_status")
+      .eq("published", true).order("updated_at", { ascending: false }).limit(3);
+    if (error) throw error;
+    featured = data ?? [];
+  } catch {
+    platformReadError = true;
+  }
+
+  const labels: Record<string, string> = {
+    forex: "外汇", gold: "黄金", stocks: "股票", futures: "期货", crypto: "数字资产", other: "其他",
+  };
+
+  return (
+    <main>
+      <section className="home-hero">
+        <div className="hero-glow hero-glow-one"></div>
+        <div className="hero-glow hero-glow-two"></div>
+        <div className="hero-inner">
+          <div className="hero-copy">
+            <div className="eyebrow"><span className="eyebrow-dot"></span> INDEPENDENT TRADING INTELLIGENCE</div>
+            <h1>看清交易世界，<br /><em>再做重要选择。</em></h1>
+            <p>一个以证据和透明为基础的独立交易信息平台。了解全球交易服务商，追踪官方监管资讯，系统学习交易知识，与交易者理性交流。</p>
+            <div className="hero-actions">
+              <Link className="button-primary" href="/platforms">探索全球平台 <span>↗</span></Link>
+              <Link className="button-ghost" href="/academy">开始系统学习 <span>→</span></Link>
+            </div>
+            <div className="hero-trust">
+              <span><b>✓</b> 不接受平台付费排名</span>
+              <span><b>✓</b> 重要信息标注来源</span>
+              <span><b>✓</b> 未知信息明确说明</span>
+            </div>
+          </div>
+          <div className="hero-visual" aria-label="交易信息数据图形装饰">
+            <div className="visual-topline"><span>MARKET RESEARCH</span><span className="live-indicator">● RESEARCH DESK</span></div>
+            <div className="visual-title">交易决策的第一步</div>
+            <div className="visual-subtitle">先核验信息，再理解风险</div>
+            <div className="visual-chart">
+              <div className="chart-gridline gridline-one"></div><div className="chart-gridline gridline-two"></div><div className="chart-gridline gridline-three"></div>
+              <svg viewBox="0 0 460 170" role="img" aria-label="非实时数据的抽象趋势线" preserveAspectRatio="none">
+                <defs><linearGradient id="areaFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#59d6bd" stopOpacity=".24"/><stop offset="100%" stopColor="#59d6bd" stopOpacity="0"/></linearGradient></defs>
+                <path d="M0 132 C22 125 27 95 51 108 S88 124 106 89 S139 103 159 75 S194 91 211 65 S241 86 265 53 S295 70 315 45 S346 66 365 33 S400 57 420 24 L460 18 L460 170 L0 170Z" fill="url(#areaFill)"/>
+                <path d="M0 132 C22 125 27 95 51 108 S88 124 106 89 S139 103 159 75 S194 91 211 65 S241 86 265 53 S295 70 315 45 S346 66 365 33 S400 57 420 24 L460 18" fill="none" stroke="#63d8c1" strokeWidth="3" strokeLinecap="round"/>
+                <circle cx="420" cy="24" r="5" fill="#d6fff5" stroke="#5bd5bd" strokeWidth="3"/>
+              </svg>
+              <div className="chart-caption"><span>资料核验</span><span>风险识别</span><span>独立判断</span></div>
+            </div>
+            <div className="visual-bottom">
+              <div><span className="visual-icon">⌕</span><span><b>核对来源</b><small>监管与官方披露</small></span></div>
+              <div><span className="visual-icon">◇</span><span><b>理解风险</b><small>费用、执行与规则</small></span></div>
+            </div>
+            <div className="visual-footnote">示意图形 · 非实时行情或投资信号</div>
+          </div>
+        </div>
+        <div className="hero-bottom-line"><span>GLOBAL MARKETS</span><span>INDEPENDENT RESEARCH</span><span>EDUCATION & COMMUNITY</span></div>
+      </section>
+
+      <section className="market-strip">
+        <div className="section-shell market-shell">
+          <div className="strip-heading"><span className="section-kicker">MARKET COVERAGE</span><h2>覆盖主要交易市场</h2><p>按市场类别查找平台信息与研究资料</p></div>
+          <div className="market-grid">
+            {marketTypes.map((market) => <Link href={market.href} className="market-item" key={market.title}>
+              <span className="market-symbol">{market.icon}</span><span className="market-copy"><b>{market.title}</b><small>{market.detail}</small></span><span className="market-arrow">↗</span>
+            </Link>)}
+          </div>
+        </div>
+      </section>
+
+      <section className="section-shell service-section">
+        <div className="section-heading-row">
+          <div><span className="section-kicker">WHAT YOU CAN DO</span><h2>不止于查找，更帮助你理解</h2><p>从信息发现到知识学习，建立自己的判断框架。</p></div>
+          <span className="heading-aside">01 / 04</span>
+        </div>
+        <div className="service-grid">
+          {services.map((service) => <article className="service-card" key={service.number}>
+            <div className="service-card-top"><span className="service-number">{service.number}</span><span className="service-icon">{service.icon}</span></div>
+            <h3>{service.title}</h3><p>{service.text}</p><Link href={service.href}>{service.action} <span>↗</span></Link>
+          </article>)}
+        </div>
+      </section>
+
+      <section className="principle-section">
+        <div className="section-shell principle-inner">
+          <div><span className="section-kicker">OUR PRINCIPLES</span><h2>信息透明，<br />立场独立。</h2><p>交易聚合不接受交易平台付费广告、付费排名或隐性推广。资料缺失时标注未知，未经证实的风险指控不作为事实传播。</p><Link className="principle-link" href="/forum">了解社区规则 <span>→</span></Link></div>
+          <div className="principle-list">
+            <div><span>01</span><section><b>来源可追溯</b><p>尽可能链接监管机构、交易所及服务商原始披露。</p></section><span className="principle-check">✓</span></div>
+            <div><span>02</span><section><b>事实与观点分开</b><p>清楚区分已核验事实、用户反馈与待核实信息。</p></section><span className="principle-check">✓</span></div>
+            <div><span>03</span><section><b>风险优先</b><p>不承诺收益，不以营销内容替代风险说明。</p></section><span className="principle-check">✓</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-shell featured-section">
+        <div className="section-heading-row"><div><span className="section-kicker">DIRECTORY UPDATE</span><h2>最新平台档案</h2><p>仅展示已发布的档案；具体信息请查看来源与核验状态。</p></div><Link className="text-link" href="/platforms">查看全部平台 ↗</Link></div>
+        {platformReadError ? <div className="empty-state"><span>!</span><b>平台档案暂时无法读取</b><p>数据库连接或读取权限需要检查。当前不展示未经确认的平台数据。</p></div> :
+          featured.length === 0 ? <div className="empty-state"><span>⌕</span><b>平台目录正在建立中</b><p>当前没有可展示的已发布平台档案。资料完成来源核验后才会在这里出现。</p><Link href="/platforms">浏览目录说明 →</Link></div> :
+          <div className="featured-grid">{featured.map((platform) => <article className="featured-card" key={platform.id}>
+            <div className="featured-card-top"><span className="market-symbol small">{labels[platform.category] ?? platform.category}</span><span className="verification-pill">{platform.verification_status}</span></div>
+            <h3>{platform.name}</h3><p>{platform.description_zh || "平台介绍待补充。"}</p><div className="featured-card-bottom"><span>{platform.region || "服务地区待核实"}</span><Link href="/platforms">查看档案 ↗</Link></div>
+          </article>)}</div>}
+      </section>
+
+      <section className="join-banner section-shell">
+        <div><span className="section-kicker">JOIN THE COMMUNITY</span><h2>让每一次判断，<br />都更有依据。</h2><p>注册后参与讨论、收藏关注内容，与其他交易者分享经验。</p></div>
+        <div className="join-actions"><Link className="button-primary" href="/login">加入交易者社区 <span>↗</span></Link><Link className="button-ghost-dark" href="/news">浏览公开资讯 →</Link></div>
+      </section>
+    </main>
+  );
 }
