@@ -21,11 +21,14 @@ export async function GET() {
       .order("created_at", { ascending: false })
       .limit(10);
     if (error) return NextResponse.json({ error: "读取报告历史失败。" }, { status: 500 });
-    return NextResponse.json({ history: (data || []).map((row) => ({
-      id: row.id, createdAt: row.created_at,
-      report: typeof row.details?.report === "string" ? row.details.report : "",
-      scope: typeof row.details?.scope === "string" ? row.details.scope : ""
-    })) });
+    return NextResponse.json({ history: (data || []).map((row) => {
+      const details = row.details as Record<string, unknown> | null;
+      return {
+        id: row.id, createdAt: row.created_at,
+        report: typeof details?.report === "string" ? details.report : "",
+        scope: typeof details?.scope === "string" ? details.scope : ""
+      };
+    }) });
   } catch (error) {
     console.error("[admin-copilot] history read failed", error);
     return NextResponse.json({ error: "读取报告历史失败。" }, { status: 500 });
