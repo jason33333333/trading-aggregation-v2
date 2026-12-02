@@ -30,7 +30,23 @@ export function CopilotReviewPanel() {
 
   useEffect(() => { void loadHistory(); }, []);
 
-  async function sendToGitHub() {\n    if (!report || githubBusy) return;\n    setGithubBusy(true);\n    setGithubResult("");\n    try {\n      const response = await fetch("/api/admin/copilot/github-issue", {\n        method: "POST", headers: { "Content-Type": "application/json" },\n        body: JSON.stringify({ report, generatedAt, coverage })\n      });\n      const data = await response.json();\n      if (!response.ok) throw new Error(data.error || "发送失败");\n      setGithubResult("已创建 GitHub 协作任务 #" + data.issueNumber + "：" + data.issueUrl);\n    } catch (e) {\n      setGithubResult(e instanceof Error ? e.message : "发送失败");\n    } finally { setGithubBusy(false); }\n  }\n\n  async function generate() {
+  async function sendToGitHub() {
+    if (!report || githubBusy) return;
+    setGithubBusy(true);
+    setGithubResult("");
+    try {
+      const response = await fetch("/api/admin/copilot/github-issue", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ report, generatedAt, coverage })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "发送失败");
+      setGithubResult("已创建 GitHub 协作任务 #" + data.issueNumber + "：" + data.issueUrl);
+    } catch (e) {
+      setGithubResult(e instanceof Error ? e.message : "发送失败");
+    } finally { setGithubBusy(false); }
+  }
+\n  async function generate() {
     if (busy) return;
     setBusy(true);
     setError("");
