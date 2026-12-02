@@ -61,7 +61,9 @@ export function Header() {
 
     void syncAccount();
     const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
-      void syncAccount();
+      // Defer the profile refresh outside the auth callback to avoid holding
+      // Supabase's internal auth lock while performing another auth request.
+      Promise.resolve().then(() => { void syncAccount(); });
     });
     return () => {
       alive = false;
