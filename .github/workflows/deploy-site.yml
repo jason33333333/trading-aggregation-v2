@@ -47,7 +47,7 @@ jobs:
           test -n "$SUPABASE_ANON_KEY" || { echo "::error::Missing GitHub secret NEXT_PUBLIC_SUPABASE_ANON_KEY"; exit 1; }
 
       - name: Install dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Build and deploy main site
         run: npx opennextjs-cloudflare build && npx opennextjs-cloudflare deploy
