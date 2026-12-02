@@ -37,7 +37,8 @@ export async function GET() {
       return {
         id: row.id, createdAt: row.created_at,
         report: typeof details?.report === "string" ? details.report : "",
-        scope: typeof details?.scope === "string" ? details.scope : ""
+        scope: typeof details?.scope === "string" ? details.scope : "",
+        coverage: details?.coverage && typeof details.coverage === "object" ? details.coverage : null
       };
     }) });
   } catch (error) {
@@ -137,6 +138,12 @@ export async function POST() {
     if (!report) return NextResponse.json({ error: "AI 未生成有效审查报告，请稍后重试。" }, { status: 502 });
     const generatedAt = new Date().toISOString();
     const scope = "只读快照；最多读取资讯20条、待审帖子20条、平台30条、课程30条";
+    const coverage = {
+      news: { returned: snapshot.news.records.length, limit: 20, error: Boolean(news.error) },
+      pendingForumPosts: { returned: snapshot.forum.records.length, limit: 20, error: Boolean(posts.error) },
+      platforms: { returned: snapshot.platforms.records.length, limit: 30, error: Boolean(platforms.error) },
+      academyArticles: { returned: snapshot.academy.records.length, limit: 30, error: Boolean(academy.error) },
+    };
     let historySaved = false;
     let historyWarning: string | null = null;
     if (profile.role === "admin") {
@@ -145,7 +152,7 @@ export async function POST() {
         action: "ai_site_quality_review",
         target_type: "website_quality_report",
         target_id: generatedAt,
-        details: { report, scope, generated_at: generatedAt, model: "@cf/meta/llama-3.1-8b-instruct-fast" }
+        details: { report, scope, coverage, generated_at: generatedAt, model: "@cf/meta/llama-3.1-8b-instruct-fast" }
       });
       historySaved = !auditError;
       if (auditError) {
@@ -155,7 +162,7 @@ export async function POST() {
     } else {
       historyWarning = "版主可以生成报告，但历史记录仅由管理员保存和查看。";
     }
-    return NextResponse.json({ report, generatedAt, scope, historySaved, historyWarning });
+    return NextResponse.json({ report, generatedAt, scope, coverage, historySaved, historyWarning });
   } catch (error) {
     console.error("[admin-copilot] review failed", error);
     return NextResponse.json({ error: "生成审查报告失败，请稍后重试。" }, { status: 500 });
