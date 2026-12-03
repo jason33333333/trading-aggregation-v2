@@ -197,14 +197,30 @@ export async function POST() {
       return "- " + label + "：数据库总量 " + item.total + "，本轮样本 " + item.returned + "/" + item.limit + status + issue + partial + empty;
     }).join("\n");
     const hasReadError = sections.some(([, item]) => item.error);
+    const forumTypeCounts = snapshot.forum.records.reduce<Record<string, number>>((acc, row) => {
+      const type = row.type || "未分类";
+      acc[type] = (acc[type] || 0) + 1;
+      return acc;
+    }, {});
+    const forumEvidenceCount = snapshot.forum.records.filter((row) => Number(row.evidenceLinkCount) > 0).length;
+    const forumSampleFacts = snapshot.forum.readError
+      ? "论坛样本读取异常，无法统计。"
+      : snapshot.forum.records.length === 0
+        ? "本轮没有论坛样本，无法统计帖子类型与证据链接情况。"
+        : "本轮样本类型分布：" + Object.entries(forumTypeCounts).map(([type, value]) => type + " " + value).join("、")
+          + "；填写至少一个证据链接的帖子 " + forumEvidenceCount + " 条。此项只统计链接字段是否填写，不代表链接可访问、证据真实或指控成立。";
+
     const report = [
       "## 一、数据库事实（以只读统计为准）",
       facts,
       "",
-      "## 二、AI 质量观察与建议（辅助意见，需人工核验）",
+      "## 二、论坛样本补充统计（服务端字段统计）",
+      forumSampleFacts,
+      "",
+      "## 三、AI 质量观察与建议（辅助意见，需人工核验）",
       aiDraft,
       "",
-      "## 三、审查完整性",
+      "## 四、审查完整性",
       hasReadError
         ? "至少一个模块存在读取异常，本次审查不完整；请按上方标记逐项排查。"
         : sections.some(([, item]) => item.total > item.returned)
