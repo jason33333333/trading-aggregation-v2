@@ -195,7 +195,7 @@ export async function POST() {
       const partial = !item.error && item.total > item.returned ? "；本轮仅抽查部分记录" : "";
       const empty = !item.error && item.total === 0 ? "；当前表为空" : "";
       return "- " + label + "：数据库总量 " + item.total + "，本轮样本 " + item.returned + "/" + item.limit + status + issue + partial + empty;
-    }).join("\\n");
+    }).join("\n");
     const hasReadError = sections.some(([, item]) => item.error);
     const report = [
       "## 一、数据库事实（以只读统计为准）",
@@ -210,7 +210,7 @@ export async function POST() {
         : sections.some(([, item]) => item.total > item.returned)
           ? "数据库统计已读取成功，但部分模块只抽查了有限样本，不能代表全部记录。"
           : "四个模块的总量统计和本轮样本读取均成功；本轮未发现数据库读取异常。"
-    ].join("\\n");
+    ].join("\n");
 
     let historySaved = false;
     let historyWarning: string | null = null;
