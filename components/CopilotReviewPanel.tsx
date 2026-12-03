@@ -30,13 +30,13 @@ function coverageText(label: string, item?: ModuleCoverage) {
 function ReportMarkdown({ content }: { content: string }) {
   return (
     <div className="report-markdown">
-      {content.split(/\\r?\\n/).map((rawLine, index) => {
-        const line = rawLine.replace(/^\\\\(?=[#* -])/, "");
+      {content.split(/\r?\n/).map((rawLine, index) => {
+        const line = rawLine.replace(/^\\(?=[#* -])/, "");
         if (!line.trim()) return <div key={index} aria-hidden="true" className="report-spacer" />;
         if (line.startsWith("## ")) return <h3 key={index}>{line.slice(3)}</h3>;
         if (line.startsWith("# ")) return <h2 key={index}>{line.slice(2)}</h2>;
-        if (/^[-*]\\s/.test(line)) return <p key={index} className="report-list-item">• {line.slice(2)}</p>;
-        if (/^\\d+\\.\\s/.test(line)) return <p key={index} className="report-list-item">{line}</p>;
+        if (/^[-*]\s/.test(line)) return <p key={index} className="report-list-item">• {line.slice(2)}</p>;
+        if (/^\d+\.\s/.test(line)) return <p key={index} className="report-list-item">{line}</p>;
         return <p key={index}>{line}</p>;
       })}
     </div>
