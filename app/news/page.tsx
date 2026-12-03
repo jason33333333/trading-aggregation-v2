@@ -23,7 +23,7 @@ export default async function NewsPage() {
   }
 
   return (
-    <main className="container">
+    <main className="container content-page content-news">
       <h1>金融监管与市场资讯</h1>
       <p className="muted">仅展示通过系统筛选并获准公开的资讯。每条新闻均标注来源机构并链接原文；摘要仅用于导航，不替代原文。</p>
       {unavailable ? (
