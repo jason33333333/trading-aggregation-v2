@@ -26,8 +26,12 @@ export default async function AdminCopilotPage() {
   ];
 
   const tasks = [
-    { priority: "高", title: "核验资讯采集与发布质量", detail: "抽查来源、原文链接、重复内容及自动发布资格。高风险指控必须人工审核。", href: "/admin/news", action: "打开资讯审查台" },
-    { priority: "高", title: "清理论坛待审核队列", detail: "重点核对曝光类帖子的证据、隐私保护和措辞，不将未经证实的指控当作事实。", href: "/admin", action: "打开内容审核" },
+    ...(news.error ? [] : news.count === 0
+      ? [{ priority: "高", title: "检查资讯采集链路", detail: "资讯库当前为 0 条。检查采集任务运行记录、来源启用状态和入库结果；空表本身不代表数据库连接故障。", href: "/admin/news", action: "查看资讯审查台" }]
+      : [{ priority: "高", title: "核验资讯采集与发布质量", detail: "抽查来源、原文链接、重复内容及自动发布资格。高风险指控必须人工审核。", href: "/admin/news", action: "打开资讯审查台" }]),
+    ...(pendingPosts.error || !pendingPosts.count ? [] : [
+      { priority: "高", title: "清理论坛待审核队列", detail: "重点核对曝光类帖子的证据、隐私保护和措辞，不将未经证实的指控当作事实。", href: "/admin", action: "打开内容审核" }
+    ]),
     { priority: "中", title: "完善平台档案证据标准", detail: "每项监管、点差、滑点和用户投诉信息应标注来源、核验时间及证据状态；缺失数据明确标为未知。", href: "/platforms", action: "查看平台目录" },
     { priority: "中", title: "完善交易知识学院", detail: "按基础概念、风险管理、市场机制、分析方法和策略研究建立循序渐进的课程结构。", href: "/academy", action: "查看学习学院" },
   ];
@@ -47,6 +51,8 @@ export default async function AdminCopilotPage() {
       </section>
       <CopilotReviewPanel />
       <h2>本轮改进任务</h2>
+      {!pendingPosts.error && !pendingPosts.count && <p className="notice">论坛待审核队列当前为 0 条，无需清理待审核帖子。</p>}
+      {tasks.length === 0 && <p className="muted">当前没有需要处理的改进任务。</p>}
       <section className="grid">
         {tasks.map((task) => (
           <article className="card" key={task.title}>
