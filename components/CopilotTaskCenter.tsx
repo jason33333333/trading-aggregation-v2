@@ -179,9 +179,23 @@ export function CopilotTaskCenter() {
                       <button className="btn secondary" type="button" onClick={() => void toggleDetails(task.number)}>
                         {isExpanded ? "收起任务详情" : "查看任务说明与处理记录"}
                       </button>
+                      <button className="btn" type="button" onClick={() => void generatePlan(task.number)} disabled={planBusy !== null}>
+                        {planBusy === task.number ? "正在生成计划…" : plans[task.number] ? "重新生成执行计划" : "AI 生成执行计划"}
+                      </button>
                       <a href={task.url} target="_blank" rel="noreferrer">在 GitHub 打开 ↗</a>
                     </div>
-                    {planErrors[task.number] && <p className="notice" role="alert">{planErrors[task.number]}</p>}\n                    {plans[task.number] && (\n                      <div className="card">\n                        <div className="admin-heading">\n                          <h4>AI 工程执行计划（仅规划）</h4>\n                          <small className="muted">{dateLabel(plans[task.number].generatedAt)}</small>\n                        </div>\n                        <div className="task-body">{plans[task.number].plan}</div>\n                        <p className="notice">{plans[task.number].notice} 计划基于 Issue 文本生成，未读取仓库代码，也未执行任何操作。</p>\n                      </div>\n                    )}\n                    {isExpanded && (
+                    {planErrors[task.number] && <p className="notice" role="alert">{planErrors[task.number]}</p>}
+                    {plans[task.number] && (
+                      <div className="card">
+                        <div className="admin-heading">
+                          <h4>AI 工程执行计划（仅规划）</h4>
+                          <small className="muted">{dateLabel(plans[task.number].generatedAt)}</small>
+                        </div>
+                        <div className="task-body">{plans[task.number].plan}</div>
+                        <p className="notice">{plans[task.number].notice} 计划基于 Issue 文本生成，未读取仓库代码，也未执行任何操作。</p>
+                      </div>
+                    )}
+                    {isExpanded && (
                       <div className="card">
                         {detailBusy === task.number && <p className="muted">正在读取任务详情…</p>}
                         {detailError && <p className="notice" role="alert">{detailError}</p>}
