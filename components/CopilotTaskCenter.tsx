@@ -35,6 +35,9 @@ export function CopilotTaskCenter() {
   const [details, setDetails] = useState<Record<number, TaskDetail>>({});
   const [detailBusy, setDetailBusy] = useState<number | null>(null);
   const [detailError, setDetailError] = useState("");
+  const [plans, setPlans] = useState<Record<number, { plan: string; generatedAt: string; notice: string }>>({});
+  const [planBusy, setPlanBusy] = useState<number | null>(null);
+  const [planErrors, setPlanErrors] = useState<Record<number, string>>({});
 
   async function refresh() {
     if (busy) return;
@@ -70,6 +73,36 @@ export function CopilotTaskCenter() {
       setDetailError(reason instanceof Error ? reason.message : "读取任务详情失败");
     } finally {
       setDetailBusy(null);
+    }
+  }
+
+  async function generatePlan(issueNumber: number) {
+    if (planBusy !== null) return;
+    setPlanBusy(issueNumber);
+    setPlanErrors((current) => ({ ...current, [issueNumber]: "" }));
+    try {
+      const response = await fetch("/api/admin/copilot/tasks/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ issueNumber })
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "生成执行计划失败");
+      setPlans((current) => ({
+        ...current,
+        [issueNumber]: {
+          plan: String(payload.plan || ""),
+          generatedAt: String(payload.generatedAt || ""),
+          notice: String(payload.notice || "仅供审阅，尚未执行。")
+        }
+      }));
+    } catch (reason) {
+      setPlanErrors((current) => ({
+        ...current,
+        [issueNumber]: reason instanceof Error ? reason.message : "生成执行计划失败"
+      }));
+    } finally {
+      setPlanBusy(null);
     }
   }
 
@@ -148,7 +181,7 @@ export function CopilotTaskCenter() {
                       </button>
                       <a href={task.url} target="_blank" rel="noreferrer">在 GitHub 打开 ↗</a>
                     </div>
-                    {isExpanded && (
+                    {planErrors[task.number] && <p className="notice" role="alert">{planErrors[task.number]}</p>}\n                    {plans[task.number] && (\n                      <div className="card">\n                        <div className="admin-heading">\n                          <h4>AI 工程执行计划（仅规划）</h4>\n                          <small className="muted">{dateLabel(plans[task.number].generatedAt)}</small>\n                        </div>\n                        <div className="task-body">{plans[task.number].plan}</div>\n                        <p className="notice">{plans[task.number].notice} 计划基于 Issue 文本生成，未读取仓库代码，也未执行任何操作。</p>\n                      </div>\n                    )}\n                    {isExpanded && (
                       <div className="card">
                         {detailBusy === task.number && <p className="muted">正在读取任务详情…</p>}
                         {detailError && <p className="notice" role="alert">{detailError}</p>}
