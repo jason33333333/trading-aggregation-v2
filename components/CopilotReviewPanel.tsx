@@ -27,6 +27,22 @@ function coverageText(label: string, item?: ModuleCoverage) {
     + (item.error ? "（读取异常）" : item.total === 0 ? "（当前为空）" : "") + statusText;
 }
 
+function ReportMarkdown({ content }: { content: string }) {
+  return (
+    <div className="report-markdown">
+      {content.split(/\r?\n/).map((rawLine, index) => {
+        const line = rawLine.replace(/^\\(?=[#* -])/, "");
+        if (!line.trim()) return <div key={index} aria-hidden="true" className="report-spacer" />;
+        if (line.startsWith("## ")) return <h3 key={index}>{line.slice(3)}</h3>;
+        if (line.startsWith("# ")) return <h2 key={index}>{line.slice(2)}</h2>;
+        if (/^[-*]\s/.test(line)) return <p key={index} className="report-list-item">• {line.slice(2)}</p>;
+        if (/^\d+\.\s/.test(line)) return <p key={index} className="report-list-item">{line}</p>;
+        return <p key={index}>{line}</p>;
+      })}
+    </div>
+  );
+}
+
 export function CopilotReviewPanel() {
   const [report, setReport] = useState("");
   const [error, setError] = useState("");
@@ -117,7 +133,7 @@ export function CopilotReviewPanel() {
       )}
       {report && (
         <>
-          <article className="notice" style={{ whiteSpace: "pre-wrap" }}>{report}</article>
+          <article className="notice"><ReportMarkdown content={report} /></article>
           <div className="actions">
             <button className="btn secondary" type="button" onClick={() => void sendToGitHub()} disabled={githubBusy}>
               {githubBusy ? "正在发送到 GitHub…" : "发送给 ChatGPT 工程协作者（GitHub）"}
@@ -141,7 +157,7 @@ export function CopilotReviewPanel() {
                 <li>{coverageText("学院课程", item.coverage.academy)}</li>
               </ul>
             )}
-            <div style={{ whiteSpace: "pre-wrap" }}>{item.report}</div>
+            <ReportMarkdown content={item.report} />
           </details>
         ))}
       </div>

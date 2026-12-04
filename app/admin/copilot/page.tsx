@@ -27,7 +27,7 @@ export default async function AdminCopilotPage() {
 
   const tasks = [
     ...(news.error ? [] : news.count === 0
-      ? [{ priority: "高", title: "检查资讯采集链路", detail: "资讯库当前为 0 条。检查采集任务运行记录、来源启用状态和入库结果；空表本身不代表数据库连接故障。", href: "/admin/news", action: "查看资讯审查台" }]
+      ? [{ priority: "高", title: "建立资讯内容与来源计划", detail: "资讯库当前为空且未发现读取异常。先确认目标资讯来源、采集范围、去重规则与审核标准，再逐步建立可追溯的内容库。", href: "/admin/news", action: "查看资讯审查台" }]
       : [{ priority: "高", title: "核验资讯采集与发布质量", detail: "抽查来源、原文链接、重复内容及自动发布资格。高风险指控必须人工审核。", href: "/admin/news", action: "打开资讯审查台" }]),
     ...(pendingPosts.error || !pendingPosts.count ? [] : [
       { priority: "高", title: "清理论坛待审核队列", detail: "重点核对曝光类帖子的证据、隐私保护和措辞，不将未经证实的指控当作事实。", href: "/admin", action: "打开内容审核" }
