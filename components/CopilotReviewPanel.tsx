@@ -52,7 +52,7 @@ export function CopilotReviewPanel() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyNotice, setHistoryNotice] = useState("");
   const [githubBusy, setGithubBusy] = useState(false);
-  const [githubResult, setGithubResult] = useState("");
+  const [githubResult, setGithubResult] = useState<{ message: string; url?: string } | null>(null);
 
   async function loadHistory() {
     try {
@@ -71,7 +71,7 @@ export function CopilotReviewPanel() {
   async function sendToGitHub() {
     if (!report || githubBusy) return;
     setGithubBusy(true);
-    setGithubResult("");
+    setGithubResult(null);
     try {
       const response = await fetch("/api/admin/copilot/github-issue", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -79,9 +79,14 @@ export function CopilotReviewPanel() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "发送失败");
-      setGithubResult("已创建 GitHub 协作任务 #" + data.issueNumber + "：" + data.issueUrl);
+      setGithubResult({
+        message: data.reusedExisting
+          ? "已更新现有 GitHub 协作任务 #" + data.issueNumber
+          : "已创建 GitHub 协作任务 #" + data.issueNumber,
+        url: data.issueUrl
+      });
     } catch (e) {
-      setGithubResult(e instanceof Error ? e.message : "发送失败");
+      setGithubResult({ message: e instanceof Error ? e.message : "发送失败" });
     } finally { setGithubBusy(false); }
   }
 
@@ -91,7 +96,7 @@ export function CopilotReviewPanel() {
     setError("");
     setReport("");
     setCoverage(null);
-    setGithubResult("");
+    setGithubResult(null);
     try {
       const response = await fetch("/api/admin/copilot", { method: "POST" });
       const data = await response.json();
@@ -139,7 +144,12 @@ export function CopilotReviewPanel() {
               {githubBusy ? "正在发送到 GitHub…" : "发送给 ChatGPT 工程协作者（GitHub）"}
             </button>
           </div>
-          {githubResult && <p className="muted" role="status">{githubResult}</p>}
+          {githubResult && (
+            <p className="muted" role="status">
+              {githubResult.message}
+              {githubResult.url && <>：<a href={githubResult.url} target="_blank" rel="noreferrer">打开 GitHub 任务</a></>}
+            </p>
+          )}
         </>
       )}
       <h3>最近报告历史</h3>
