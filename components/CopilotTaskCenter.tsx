@@ -15,7 +15,10 @@ type Task = {
   assignees: string[];
 };
 type TaskResponse = { checkedAt: string; tasks: Task[] };
-
+type TaskDetail = {
+  issue: { number: number; title: string; body: string; state: "open" | "closed"; url: string };
+  comments: Array<{ id: number; author: string; createdAt: string; body: string }>;
+};
 type Filter = "all" | "open" | "closed";
 
 function dateLabel(value: string) {
@@ -28,6 +31,10 @@ export function CopilotTaskCenter() {
   const [filter, setFilter] = useState<Filter>("all");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [details, setDetails] = useState<Record<number, TaskDetail>>({});
+  const [detailBusy, setDetailBusy] = useState<number | null>(null);
+  const [detailError, setDetailError] = useState("");
 
   async function refresh() {
     if (busy) return;
@@ -45,6 +52,27 @@ export function CopilotTaskCenter() {
     }
   }
 
+  async function toggleDetails(issueNumber: number) {
+    if (expanded === issueNumber) {
+      setExpanded(null);
+      return;
+    }
+    setExpanded(issueNumber);
+    setDetailError("");
+    if (details[issueNumber]) return;
+    setDetailBusy(issueNumber);
+    try {
+      const response = await fetch(`/api/admin/copilot/tasks?issue=${issueNumber}`, { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "读取任务详情失败");
+      setDetails((current) => ({ ...current, [issueNumber]: payload as TaskDetail }));
+    } catch (reason) {
+      setDetailError(reason instanceof Error ? reason.message : "读取任务详情失败");
+    } finally {
+      setDetailBusy(null);
+    }
+  }
+
   useEffect(() => { void refresh(); }, []);
 
   const tasks = useMemo(() => (data?.tasks || []).filter((task) =>
@@ -58,7 +86,7 @@ export function CopilotTaskCenter() {
       <div className="admin-heading">
         <div>
           <h2>AI 工程任务中心</h2>
-          <p className="muted">以 GitHub Issues 作为任务记录来源，集中查看任务状态、负责人、标签和最近更新时间。此面板只读，不会自动分派、关闭或修改任务。</p>
+          <p className="muted">以 GitHub Issues 作为任务记录来源，查看任务状态、负责人、标签、任务说明及处理评论。任务详情按需读取；本面板不自动分派、关闭或修改任务。</p>
         </div>
         <button className="btn secondary" type="button" onClick={() => void refresh()} disabled={busy}>
           {busy ? "正在同步…" : "刷新任务"}
@@ -95,30 +123,66 @@ export function CopilotTaskCenter() {
             <p className="muted">当前筛选条件下没有工程任务。可先在上方 AI 质量报告中生成报告，再提交到 GitHub 协作队列。</p>
           ) : (
             <div className="grid">
-              {tasks.map((task) => (
-                <article className="card" key={task.number}>
-                  <div className="admin-heading">
-                    <strong>#{task.number} · {task.title}</strong>
-                    <span className={task.state === "open" ? "tag" : "tag muted"}>
-                      {task.state === "open" ? "开放" : task.stateReason === "completed" ? "已完成" : "已关闭"}
-                    </span>
-                  </div>
-                  <p className="muted">负责人：{task.assignees.length ? task.assignees.join("、") : "尚未分配"}</p>
-                  {task.labels.length > 0 && (
-                    <div className="actions">
-                      {task.labels.map((label) => <span className="tag muted" key={label}>{label}</span>)}
+              {tasks.map((task) => {
+                const detail = details[task.number];
+                const isExpanded = expanded === task.number;
+                return (
+                  <article className="card" key={task.number}>
+                    <div className="admin-heading">
+                      <strong>#{task.number} · {task.title}</strong>
+                      <span className={task.state === "open" ? "tag" : "tag muted"}>
+                        {task.state === "open" ? "开放" : task.stateReason === "completed" ? "已完成" : "已关闭"}
+                      </span>
                     </div>
-                  )}
-                  <small className="muted">创建：{dateLabel(task.createdAt)}</small>
-                  <small className="muted">最近更新：{dateLabel(task.updatedAt)}</small>
-                  <a href={task.url} target="_blank" rel="noreferrer">查看任务与处理记录 ↗</a>
-                </article>
-              ))}
+                    <p className="muted">负责人：{task.assignees.length ? task.assignees.join("、") : "尚未分配"}</p>
+                    {task.labels.length > 0 && (
+                      <div className="actions">
+                        {task.labels.map((label) => <span className="tag muted" key={label}>{label}</span>)}
+                      </div>
+                    )}
+                    <small className="muted">创建：{dateLabel(task.createdAt)}</small>
+                    <small className="muted">最近更新：{dateLabel(task.updatedAt)}</small>
+                    <div className="actions">
+                      <button className="btn secondary" type="button" onClick={() => void toggleDetails(task.number)}>
+                        {isExpanded ? "收起任务详情" : "查看任务说明与处理记录"}
+                      </button>
+                      <a href={task.url} target="_blank" rel="noreferrer">在 GitHub 打开 ↗</a>
+                    </div>
+                    {isExpanded && (
+                      <div className="card">
+                        {detailBusy === task.number && <p className="muted">正在读取任务详情…</p>}
+                        {detailError && <p className="notice" role="alert">{detailError}</p>}
+                        {detail && (
+                          <>
+                            <h4>任务说明</h4>
+                            <div className="task-body">{detail.issue.body || "任务没有填写说明。"}</div>
+                            <h4>处理记录（最近 20 条评论）</h4>
+                            {!detail.comments.length ? (
+                              <p className="muted">暂时没有评论记录。</p>
+                            ) : detail.comments.map((comment) => (
+                              <div className="card" key={comment.id}>
+                                <div className="admin-heading">
+                                  <strong>{comment.author}</strong>
+                                  <small className="muted">{dateLabel(comment.createdAt)}</small>
+                                </div>
+                                <div className="task-body">{comment.body || "（空评论）"}</div>
+                              </div>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )}
-          <p className="muted">同步时间：{dateLabel(data.checkedAt)}。当前读取最近 30 条 Issue；Pull Request 不计入任务。Open 表示尚未关闭，不代表已有人接手；是否完成以 GitHub Issue 的关闭状态和记录为准。</p>
+          <p className="muted">同步时间：{dateLabel(data.checkedAt)}。当前读取最近 30 条 Issue；Pull Request 不计入任务。Open 表示尚未关闭，不代表已有人接手；任务说明和评论按需从 GitHub 读取。</p>
         </>
       )}
+      <style jsx>{`
+        .task-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; max-height: 420px; overflow: auto; }
+      `}</style>
     </section>
   );
 }

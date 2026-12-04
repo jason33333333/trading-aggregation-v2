@@ -3,6 +3,23 @@ import { createClient } from "@/lib/supabase/server";
 
 const REPOSITORY = "jason33333333/trading-aggregation-v2";
 
+
+type GitHubComment = {
+  id: number;
+  body?: string | null;
+  created_at: string;
+  updated_at?: string;
+  user?: { login?: string | null };
+};
+
+function githubHeaders() {
+  return {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "Trading-Aggregation-Admin-Task-Center"
+  };
+}
+
 type GitHubIssue = {
   number: number;
   title: string;
@@ -17,7 +34,7 @@ type GitHubIssue = {
   pull_request?: unknown;
 };
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const db = await createClient();
     const { data: { user }, error: authError } = await db.auth.getUser();
@@ -31,14 +48,54 @@ export async function GET() {
       return NextResponse.json({ error: "仅限有效管理员查看工程任务。" }, { status: 403 });
     }
 
+    const url = new URL(request.url);
+    const issueParam = url.searchParams.get("issue");
+    if (issueParam !== null) {
+      const issueNumber = Number(issueParam);
+      if (!Number.isSafeInteger(issueNumber) || issueNumber < 1) {
+        return NextResponse.json({ error: "任务编号无效。" }, { status: 400 });
+      }
+      const options = {
+        headers: githubHeaders(),
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store" as RequestCache
+      };
+      const [issueResponse, commentsResponse] = await Promise.all([
+        fetch(`https://api.github.com/repos/${REPOSITORY}/issues/${issueNumber}`, options),
+        fetch(`https://api.github.com/repos/${REPOSITORY}/issues/${issueNumber}/comments?per_page=20&sort=created&direction=desc`, options)
+      ]);
+      if (issueResponse.status === 404) {
+        return NextResponse.json({ error: "找不到该工程任务。" }, { status: 404 });
+      }
+      if (!issueResponse.ok || !commentsResponse.ok) {
+        return NextResponse.json({ error: "暂时无法读取任务详情或处理记录。" }, { status: 502 });
+      }
+      const issue = await issueResponse.json() as GitHubIssue & { body?: string | null };
+      if (issue.pull_request) {
+        return NextResponse.json({ error: "该编号是 Pull Request，不是工程任务。" }, { status: 400 });
+      }
+      const comments = await commentsResponse.json() as GitHubComment[];
+      return NextResponse.json({
+        issue: {
+          number: issue.number,
+          title: String(issue.title || "未命名任务").slice(0, 240),
+          body: String(issue.body || "").slice(0, 12000),
+          state: issue.state === "closed" ? "closed" : "open",
+          url: String(issue.html_url || "")
+        },
+        comments: Array.isArray(comments) ? comments.slice(-20).reverse().map((comment) => ({
+          id: comment.id,
+          author: String(comment.user?.login || "未知用户").slice(0, 80),
+          createdAt: comment.created_at,
+          body: String(comment.body || "").slice(0, 4000)
+        })) : []
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+
     const response = await fetch(
       `https://api.github.com/repos/${REPOSITORY}/issues?state=all&per_page=30&sort=updated&direction=desc`,
       {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "Trading-Aggregation-Admin-Task-Center"
-        },
+        headers: githubHeaders(),
         signal: AbortSignal.timeout(8000),
         cache: "no-store"
       }
