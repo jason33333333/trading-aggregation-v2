@@ -71,7 +71,7 @@ export function CopilotReviewPanel() {
   async function sendToGitHub() {
     if (!report || githubBusy) return;
     setGithubBusy(true);
-    setGithubResult("");
+    setGithubResult(null);
     try {
       const response = await fetch("/api/admin/copilot/github-issue", {
         method: "POST", headers: { "Content-Type": "application/json" },
