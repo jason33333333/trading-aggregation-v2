@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { CopilotReviewPanel } from "@/components/CopilotReviewPanel";
+import { OperationsStatusPanel } from "@/components/OperationsStatusPanel";
 
 export default async function AdminCopilotPage() {
   const db = await createClient();
@@ -49,6 +50,7 @@ export default async function AdminCopilotPage() {
           </article>
         ))}
       </section>
+      <OperationsStatusPanel />
       <CopilotReviewPanel />
       <h2>本轮改进任务</h2>
       {!pendingPosts.error && !pendingPosts.count && <p className="notice">论坛待审核队列当前为 0 条，无需清理待审核帖子。</p>}
