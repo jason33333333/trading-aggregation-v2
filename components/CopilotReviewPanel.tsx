@@ -52,7 +52,7 @@ export function CopilotReviewPanel() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyNotice, setHistoryNotice] = useState("");
   const [githubBusy, setGithubBusy] = useState(false);
-  const [githubResult, setGithubResult] = useState("");
+  const [githubResult, setGithubResult] = useState<{ message: string; url?: string } | null>(null);
 
   async function loadHistory() {
     try {
@@ -79,9 +79,9 @@ export function CopilotReviewPanel() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "发送失败");
-      setGithubResult("已创建 GitHub 协作任务 #" + data.issueNumber + "：" + data.issueUrl);
+      setGithubResult({\n        message: data.reusedExisting\n          ? "已更新现有 GitHub 协作任务 #" + data.issueNumber\n          : "已创建 GitHub 协作任务 #" + data.issueNumber,\n        url: data.issueUrl\n      });
     } catch (e) {
-      setGithubResult(e instanceof Error ? e.message : "发送失败");
+      setGithubResult({ message: e instanceof Error ? e.message : "发送失败" });
     } finally { setGithubBusy(false); }
   }
 
@@ -139,7 +139,7 @@ export function CopilotReviewPanel() {
               {githubBusy ? "正在发送到 GitHub…" : "发送给 ChatGPT 工程协作者（GitHub）"}
             </button>
           </div>
-          {githubResult && <p className="muted" role="status">{githubResult}</p>}
+          {githubResult && (\n            <p className="muted" role="status">\n              {githubResult.message}\n              {githubResult.url && <>：<a href={githubResult.url} target="_blank" rel="noreferrer">打开 GitHub 任务</a></>}\n            </p>\n          )}
         </>
       )}
       <h3>最近报告历史</h3>
