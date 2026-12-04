@@ -79,7 +79,12 @@ export function CopilotReviewPanel() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "发送失败");
-      setGithubResult({\n        message: data.reusedExisting\n          ? "已更新现有 GitHub 协作任务 #" + data.issueNumber\n          : "已创建 GitHub 协作任务 #" + data.issueNumber,\n        url: data.issueUrl\n      });
+      setGithubResult({
+        message: data.reusedExisting
+          ? "已更新现有 GitHub 协作任务 #" + data.issueNumber
+          : "已创建 GitHub 协作任务 #" + data.issueNumber,
+        url: data.issueUrl
+      });
     } catch (e) {
       setGithubResult({ message: e instanceof Error ? e.message : "发送失败" });
     } finally { setGithubBusy(false); }
@@ -139,7 +144,12 @@ export function CopilotReviewPanel() {
               {githubBusy ? "正在发送到 GitHub…" : "发送给 ChatGPT 工程协作者（GitHub）"}
             </button>
           </div>
-          {githubResult && (\n            <p className="muted" role="status">\n              {githubResult.message}\n              {githubResult.url && <>：<a href={githubResult.url} target="_blank" rel="noreferrer">打开 GitHub 任务</a></>}\n            </p>\n          )}
+          {githubResult && (
+            <p className="muted" role="status">
+              {githubResult.message}
+              {githubResult.url && <>：<a href={githubResult.url} target="_blank" rel="noreferrer">打开 GitHub 任务</a></>}
+            </p>
+          )}
         </>
       )}
       <h3>最近报告历史</h3>
