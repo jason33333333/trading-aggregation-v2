@@ -1,0 +1,29 @@
+name: Scheduled public site smoke check
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-site-smoke-check
+  cancel-in-progress: true
+
+jobs:
+  smoke-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check public site routes
+        run: node scripts/public-site-smoke-check.mjs
+        env:
+          SITE_BASE_URL: https://trading-aggregation-v2.bruno19353883732.workers.dev
