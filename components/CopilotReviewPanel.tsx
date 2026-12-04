@@ -96,7 +96,7 @@ export function CopilotReviewPanel() {
     setError("");
     setReport("");
     setCoverage(null);
-    setGithubResult("");
+    setGithubResult(null);
     try {
       const response = await fetch("/api/admin/copilot", { method: "POST" });
       const data = await response.json();
