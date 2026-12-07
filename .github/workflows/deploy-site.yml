@@ -76,10 +76,16 @@ jobs:
           TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
         run: |
           set -eu
-          if grep -RIlF --exclude='*.map' "$TURNSTILE_SITE_KEY" .next/static .open-next 2>/dev/null | head -n 1 | grep -q .; then
-            echo "Turnstile public site key is present in generated client/build assets."
+          # The key must be present in browser-delivered Next.js chunks.
+          # Searching .open-next alone can produce a false positive from server bundles.
+          if [ ! -d .next/static ]; then
+            echo "::error::Next.js browser asset directory .next/static is missing."
+            exit 1
+          fi
+          if grep -RIlF --include='*.js' --exclude='*.map' "$TURNSTILE_SITE_KEY" .next/static 2>/dev/null | head -n 1 | grep -q .; then
+            echo "Turnstile public site key is embedded in browser-delivered JavaScript."
           else
-            echo "::error::Turnstile site key exists in GitHub Actions but was not found in generated browser/build assets. Deployment stopped."
+            echo "::error::Turnstile key was not found in browser-delivered JavaScript under .next/static. Deployment stopped."
             exit 1
           fi
 
