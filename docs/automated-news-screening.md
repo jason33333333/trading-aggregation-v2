@@ -4,7 +4,7 @@
 
 A separate Cloudflare Worker runs on a 30-minute cron. It reads only sources marked `active` and `verified` in Supabase, uses HTTPS feeds with exact hostname allowlists, and writes normalized headline/link/short-summary records. It does not crawl article pages.
 
-The initial seed is one official feed: SEC Press Releases RSS (`https://www.sec.gov/rss/news/press.xml`). SEC's official RSS directory links to this feed. CFTC remains disabled because its RSS service was previously confirmed unavailable. Other sources must be individually verified before activation.
+The initial seed is one official feed: SEC Press Releases RSS (`https://www.sec.gov/news/pressreleases.rss`). SEC's official RSS directory links to this feed. CFTC remains disabled because its RSS service was previously confirmed unavailable. Other sources must be individually verified before activation.
 
 ## Two independent switches
 

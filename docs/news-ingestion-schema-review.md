@@ -13,7 +13,7 @@
 
 - Every new source defaults to `status='disabled'`; feed URL and polling interval are nullable.
 - A source cannot be set active unless it is verified and has an HTTPS feed URL and a non-manual collection method.
-- The migration seeds only the verified SEC Press Releases RSS source (`https://www.sec.gov/rss/news/press.xml`) as active, with a 30-minute interval and exact `www.sec.gov` hostname allowlist. The separate Cloudflare collector remains disabled until its feature flag is enabled.
+- The migration seeds only the verified SEC Press Releases RSS source (`https://www.sec.gov/news/pressreleases.rss`) as active, with a 30-minute interval and exact `www.sec.gov` hostname allowlist. The separate Cloudflare collector remains disabled until its feature flag is enabled.
 - No other source is activated; CFTC remains disabled.
 - News items default to `pending`; only `approved` items are readable publicly. `filtered` records remain private to staff.
 - Every screening event is staff-readable only; the service-role collector writes events, and browser clients receive no write policy.
