@@ -1,16 +1,38 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+type SavedDraft = { text: string; savedAt: string };
+
+function storageKey(newsId: string) {
+  return `trading-aggregation:news-editorial-draft:${newsId}`;
+}
 
 export function NewsEditorialPreview({ newsId }: { newsId: string }) {
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
+  const [savedAt, setSavedAt] = useState("");
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(storageKey(newsId));
+      if (raw) {
+        const saved = JSON.parse(raw) as SavedDraft;
+        if (typeof saved.text === "string") setDraft(saved.text);
+        if (typeof saved.savedAt === "string") setSavedAt(saved.savedAt);
+      }
+    } catch {
+      setError("无法读取本地草稿；浏览器存储可能已禁用。");
+    } finally {
+      setReady(true);
+    }
+  }, [newsId]);
 
   async function generate() {
     setLoading(true);
     setError("");
-    setDraft("");
     try {
       const response = await fetch("/api/admin/news/editorial-preview", {
         method: "POST",
@@ -19,7 +41,10 @@ export function NewsEditorialPreview({ newsId }: { newsId: string }) {
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "生成失败。");
-      setDraft(String(payload.draft || ""));
+      const nextDraft = String(payload.draft || "");
+      if (!nextDraft) throw new Error("AI 未返回有效编辑稿。");
+      setDraft(nextDraft);
+      setSavedAt("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "生成失败。");
     } finally {
@@ -27,21 +52,69 @@ export function NewsEditorialPreview({ newsId }: { newsId: string }) {
     }
   }
 
+  function saveLocal() {
+    try {
+      const timestamp = new Date().toISOString();
+      window.localStorage.setItem(storageKey(newsId), JSON.stringify({ text: draft, savedAt: timestamp }));
+      setSavedAt(timestamp);
+      setError("");
+    } catch {
+      setError("本地保存失败；请复制或下载草稿备份。");
+    }
+  }
+
+  function downloadDraft() {
+    const blob = new Blob([draft], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `news-editorial-${newsId}.md`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function clearLocal() {
+    try {
+      window.localStorage.removeItem(storageKey(newsId));
+      setSavedAt("");
+      setError("");
+    } catch {
+      setError("无法清除本地草稿。");
+    }
+  }
+
   return (
     <div className="notice" style={{ marginTop: "1rem" }}>
       <div className="actions">
-        <strong>AI 双语编辑预览</strong>
+        <strong>AI 双语编辑工作区</strong>
         <button className="btn secondary" type="button" onClick={generate} disabled={loading}>
-          {loading ? "正在生成…" : "生成中英文编辑稿"}
+          {loading ? "正在生成…" : "重新生成中英文稿"}
         </button>
       </div>
-      <p className="muted">仅依据当前新闻记录的标题、摘要和来源信息生成初稿；不会写入数据库或发布。</p>
+      <p className="muted">仅依据当前新闻记录的标题、摘要和来源信息生成初稿；没有全文证据时不得补写细节。草稿不会写入服务器或发布。</p>
       {error && <p role="alert">{error}</p>}
-      {draft && (
+      {ready && draft && (
         <>
-          <p><strong>AI 初稿 · 待独立核验 · 不可直接发布</strong></p>
-          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{draft}</pre>
-          <button className="btn secondary" type="button" onClick={() => navigator.clipboard?.writeText(draft)}>复制编辑稿</button>
+          <label htmlFor={`news-draft-${newsId}`}>编辑双语稿件</label>
+          <textarea
+            id={`news-draft-${newsId}`}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            rows={18}
+            maxLength={20000}
+            style={{ width: "100%", fontFamily: "inherit", marginTop: ".5rem" }}
+          />
+          <div className="actions">
+            <button className="btn" type="button" onClick={saveLocal}>保存到本机</button>
+            <button className="btn secondary" type="button" onClick={downloadDraft}>下载 Markdown</button>
+            <button className="btn secondary" type="button" onClick={() => navigator.clipboard?.writeText(draft)}>复制全文</button>
+            <button className="btn secondary" type="button" onClick={clearLocal}>清除本机草稿</button>
+          </div>
+          <p className="muted">
+            {savedAt ? `本机保存时间：${new Date(savedAt).toLocaleString()}` : "尚未保存本机草稿。"}
+            {" "}本机草稿仅保存在当前浏览器，不会同步给其他管理员；清除浏览器数据可能导致丢失。
+          </p>
+          <p><strong>编辑状态：AI 初稿 / 人工编辑中 / 待独立核验；不可直接视为事实已核实。</strong></p>
         </>
       )}
     </div>
