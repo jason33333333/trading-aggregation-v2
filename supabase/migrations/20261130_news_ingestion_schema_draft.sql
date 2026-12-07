@@ -210,7 +210,7 @@ insert into public.information_sources (
   'regulator',
   'US',
   'https://www.sec.gov/newsroom/press-releases',
-  'https://www.sec.gov/rss/news/press.xml',
+  'https://www.sec.gov/news/pressreleases.rss',
   'rss',
   array['www.sec.gov']::text[],
   'https://www.sec.gov/files/about/secrss.shtml',
