@@ -64,13 +64,29 @@ jobs:
             echo "GitHub Issues integration token not configured; handoff endpoint will remain disabled."
           fi
 
-      - name: Build and deploy main site
-        run: npx opennextjs-cloudflare build && npx opennextjs-cloudflare deploy
+      - name: Build Next.js application
+        run: npx opennextjs-cloudflare build
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NEXT_PUBLIC_SUPABASE_URL: https://goojbyvuxbhuoibrgpet.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
 
-# GitHub Issues handoff reads GH_ISSUES_TOKEN and synchronizes it to the Worker secret when configured.
+      - name: Verify Turnstile key is embedded in browser assets
+        env:
+          TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+        run: |
+          set -eu
+          if grep -RIlF --exclude='*.map' "$TURNSTILE_SITE_KEY" .next/static .open-next 2>/dev/null | head -n 1 | grep -q .; then
+            echo "Turnstile public site key is present in generated client/build assets."
+          else
+            echo "::error::Turnstile site key exists in GitHub Actions but was not found in generated browser/build assets. Deployment stopped."
+            exit 1
+          fi
+
+      - name: Deploy main site to Cloudflare Workers
+        run: npx opennextjs-cloudflare deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+# The Turnstile secret key stays exclusively in Supabase Auth.
