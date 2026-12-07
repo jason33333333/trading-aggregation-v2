@@ -46,6 +46,16 @@ jobs:
           test -n "$CF_ACCOUNT_ID" || { echo "::error::Missing GitHub secret CLOUDFLARE_ACCOUNT_ID"; exit 1; }
           test -n "$SUPABASE_ANON_KEY" || { echo "::error::Missing GitHub secret NEXT_PUBLIC_SUPABASE_ANON_KEY"; exit 1; }
 
+      - name: Validate Turnstile public site key
+        env:
+          TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+        run: |
+          if [ -n "$TURNSTILE_SITE_KEY" ]; then
+            echo "Turnstile site key is configured."
+          else
+            echo "::warning::Turnstile site key is missing. Login and registration remain disabled until configured."
+          fi
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
@@ -68,5 +78,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NEXT_PUBLIC_SUPABASE_URL: https://goojbyvuxbhuoibrgpet.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
 
 # GitHub Issues handoff reads GH_ISSUES_TOKEN and synchronizes it to the Worker secret when configured.
