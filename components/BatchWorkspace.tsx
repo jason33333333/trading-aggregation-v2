@@ -1,0 +1,204 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+
+type DocumentItem = { id: string; name: string; content: string; characters: number };
+type Message = { role: "user" | "assistant"; content: string };
+
+const ALLOWED = /\.(txt|md|csv|json|html?|xml|log)$/i;
+const MAX_FILES = 12;
+const MAX_FILE_BYTES = 300 * 1024;
+const MAX_TOTAL_BYTES = 1.5 * 1024 * 1024;
+
+function stripHtml(value: string) {
+  return value
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+function formatSize(bytes: number) {
+  return bytes < 1024 ? bytes + " B" : (bytes / 1024).toFixed(1) + " KB";
+}
+
+export function BatchWorkspace() {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [result, setResult] = useState("");
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const totalChars = useMemo(() => documents.reduce((sum, item) => sum + item.characters, 0), [documents]);
+
+  async function addFiles(fileList: FileList | null) {
+    if (!fileList?.length) return;
+    setError("");
+    setNotice("");
+    setUploadBusy(true);
+    try {
+      const incoming = Array.from(fileList);
+      if (documents.length + incoming.length > MAX_FILES) {
+        throw new Error(`每批最多 ${MAX_FILES} 份资料。`);
+      }
+      const currentBytes = documents.reduce((sum, item) => sum + new Blob([item.content]).size, 0);
+      const incomingBytes = incoming.reduce((sum, file) => sum + file.size, 0);
+      if (currentBytes + incomingBytes > MAX_TOTAL_BYTES) {
+        throw new Error("本批文件总大小不能超过 1.5 MB。");
+      }
+      const parsed = await Promise.all(incoming.map(async (file, index) => {
+        if (!ALLOWED.test(file.name)) throw new Error(`暂不支持“${file.name}”。请使用 TXT、MD、CSV、JSON、HTML、XML 或 LOG 文本文件。`);
+        if (file.size > MAX_FILE_BYTES) throw new Error(`“${file.name}”超过单文件 300 KB 上限。`);
+        let content = await file.text();
+        if (/\.html?$/i.test(file.name)) content = stripHtml(content);
+        if (!content.trim()) throw new Error(`“${file.name}”没有可读取的文本。`);
+        return {
+          id: file.name + "-" + file.lastModified + "-" + index,
+          name: file.name,
+          content,
+          characters: content.length
+        };
+      }));
+      setDocuments((current) => [...current, ...parsed]);
+      setResult("");
+      setMessages([]);
+      setNotice(`已加入 ${parsed.length} 份资料。资料暂存在当前页面，尚未上传到网站数据库。`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "读取文件失败。");
+    } finally {
+      setUploadBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  function removeDocument(id: string) {
+    setDocuments((current) => current.filter((item) => item.id !== id));
+    setResult("");
+    setMessages([]);
+  }
+
+  async function callAi(action: "analyze" | "chat", prompt?: string) {
+    if (!documents.length || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/batch-workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          documents: documents.map(({ name, content }) => ({ name, content })),
+          question: prompt || "",
+          history: messages.slice(-8)
+        })
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "AI 处理失败。");
+      const answer = String(payload.response || "");
+      if (action === "analyze") {
+        setResult(answer);
+        setMessages([{ role: "assistant", content: answer }]);
+      } else {
+        setMessages((current) => [...current, { role: "user", content: prompt || "" }, { role: "assistant", content: answer }]);
+      }
+      setNotice(`AI 已处理 ${payload.documentCount} 份资料，共 ${Number(payload.totalCharacters || 0).toLocaleString("zh-CN")} 个字符。结果未自动发布。`);
+      setQuestion("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "AI 处理失败。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadResult() {
+    if (!result) return;
+    const blob = new Blob([result], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "交易聚合-AI批量整理报告.md";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="batch-workspace">
+      <section className="card batch-upload-card">
+        <div className="batch-section-heading">
+          <div><span className="section-kicker">BATCH INTAKE</span><h2>一次加入整批资料</h2></div>
+          <span className="tag">{documents.length}/{MAX_FILES} 份</span>
+        </div>
+        <button className="batch-dropzone" type="button" onClick={() => inputRef.current?.click()} disabled={uploadBusy}>
+          <span className="batch-upload-icon">⇧</span>
+          <strong>{uploadBusy ? "正在读取文件…" : "选择多个文件，一次加入"}</strong>
+          <small>支持 TXT、MD、CSV、JSON、HTML、XML、LOG · 单文件 300 KB · 每批最多 12 份</small>
+        </button>
+        <input ref={inputRef} type="file" multiple accept=".txt,.md,.csv,.json,.html,.htm,.xml,.log" hidden onChange={(event) => void addFiles(event.target.files)} />
+        <div className="batch-stats">
+          <span>资料份数 <b>{documents.length}</b></span>
+          <span>总字符数 <b>{totalChars.toLocaleString("zh-CN")}</b></span>
+          <span>处理模式 <b>AI 综合分析</b></span>
+        </div>
+        {documents.length > 0 && (
+          <div className="batch-file-list">
+            {documents.map((doc) => (
+              <div className="batch-file-row" key={doc.id}>
+                <span className="batch-file-type">TXT</span>
+                <span className="batch-file-name"><b>{doc.name}</b><small>{doc.characters.toLocaleString("zh-CN")} 字符</small></span>
+                <button type="button" className="batch-remove" onClick={() => removeDocument(doc.id)} aria-label={`移除 ${doc.name}`}>移除</button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="batch-actions">
+          <button className="btn" type="button" disabled={!documents.length || busy} onClick={() => void callAi("analyze")}>
+            {busy ? "AI 正在整理…" : "开始批量整理与提取关键点"}
+          </button>
+          <button className="btn secondary" type="button" disabled={!documents.length || busy} onClick={() => { setDocuments([]); setMessages([]); setResult(""); setNotice("当前批次已清空。"); }}>
+            清空本批
+          </button>
+        </div>
+        <p className="muted batch-privacy">目前支持可读取的文本类文件。PDF、Word、Excel 解析将在后续阶段接入。资料在当前页面临时处理，不写入业务数据库、不公开发布；刷新页面后本批资料会清空。</p>
+      </section>
+
+      {error && <p className="notice" role="alert">{error}</p>}
+      {notice && <p className="muted" role="status">{notice}</p>}
+
+      <section className="card batch-result-card">
+        <div className="batch-section-heading">
+          <div><span className="section-kicker">KEY FINDINGS</span><h2>关键点与整理成果</h2></div>
+          {result && <button type="button" className="btn secondary" onClick={downloadResult}>导出 Markdown</button>}
+        </div>
+        {result ? <pre className="batch-result-text">{result}</pre> : <div className="batch-empty"><b>等待 AI 整理</b><p>AI 将提取关键事实、跨文件关联、重复信息、矛盾点、风险与待核实问题。</p></div>}
+      </section>
+
+      <section className="card batch-chat-card">
+        <div className="batch-section-heading"><div><span className="section-kicker">AI DISCUSSION</span><h2>与 AI 沟通解决</h2></div></div>
+        <div className="batch-chat-log">
+          {messages.length === 0 ? <div className="batch-empty"><b>围绕资料持续讨论</b><p>先完成批量整理，再追问某个关键点、要求比较资料或修改草稿。</p></div> : messages.slice(-10).map((message, index) => (
+            <article className={message.role === "user" ? "batch-message user" : "batch-message assistant"} key={index}>
+              <small>{message.role === "user" ? "你的问题" : "AI 助手"}</small><p>{message.content}</p>
+            </article>
+          ))}
+        </div>
+        <form className="batch-question-form" onSubmit={(event) => { event.preventDefault(); void callAi("chat", question.trim()); }}>
+          <textarea value={question} onChange={(event) => setQuestion(event.target.value)} rows={3} maxLength={4000} placeholder="例如：这几份资料的核心矛盾是什么？请找出依据并提出解决方案。" />
+          <button className="btn" type="submit" disabled={!documents.length || !question.trim() || busy}>{busy ? "正在思考…" : "发送给 AI"}</button>
+        </form>
+        <p className="muted batch-privacy">AI 结论会标注资料依据和待核实事项；涉及监管、法律责任、欺诈指控、隐私或重大市场影响的内容必须人工复核。</p>
+      </section>
+    </div>
+  );
+}
