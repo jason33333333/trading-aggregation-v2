@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
-const labels: Record<string,string> = {forex:"外汇",gold:"黄金",stocks:"股票",futures:"期货",crypto:"加密货币",other:"其他"};
+import { createClient } from "@/lib/supabase/server";\nimport { PlatformDirectory } from "@/components/PlatformDirectory";
+
 export default async function Platforms() {
  let rows:any[]=[]; let ready=false;
  try { const db=await createClient(); const {data,error}=await db.from("platforms").select("id,name,name_en,slug,category,region,description_zh,verification_status,last_verified_at,website_url").eq("published",true).order("name"); if(error) throw error; rows=data??[]; ready=true; } catch {}
