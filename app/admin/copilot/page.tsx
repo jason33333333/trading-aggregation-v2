@@ -41,6 +41,7 @@ export default async function AdminCopilotPage() {
   return (
     <main className="container">
       <h1>AI 协作工作台</h1>
+      <p><a className="btn secondary" href="/admin/batch-workspace">打开 AI 批量资料整理中心 →</a></p>
       <p className="muted">管理员专用的质量检查与工程协作入口。AI 基于有限的只读数据快照生成报告；管理员可将报告提交到 GitHub 任务队列，由工程协作者在隔离分支中处理。此功能不会直接修改业务数据、发布内容或绕过代码审查。</p>
       <section className="grid">
         {metrics.map((item) => (
