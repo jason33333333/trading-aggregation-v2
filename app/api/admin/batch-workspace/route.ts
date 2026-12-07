@@ -33,9 +33,10 @@ function normalizeDocuments(raw: unknown) {
   let total = 0;
   const documents = raw.map((entry: DocumentInput, index) => {
     const name = cleanText(entry?.name, 160).trim() || `资料 ${index + 1}`;
-    const content = cleanText(entry?.content, MAX_FILE_CHARS);
+    const rawContent = typeof entry?.content === "string" ? entry.content : "";
+    if (rawContent.length > MAX_FILE_CHARS) throw new Error(`“${name}”超过单份资料长度上限。`);
+    const content = rawContent;
     if (!content.trim()) throw new Error(`“${name}”没有可读取的文本内容。`);
-    if (content.length > MAX_FILE_CHARS) throw new Error(`“${name}”超过单份资料长度上限。`);
     total += content.length;
     return { name, content };
   });
