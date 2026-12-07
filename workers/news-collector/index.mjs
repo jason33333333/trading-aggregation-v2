@@ -367,9 +367,17 @@ export default {
         health.database = "credentials_missing";
       }
 
+      const latestFinishedAt = Date.parse(health.latestRun?.finishedAt || "");
+      const latestRunAgeMs = Number.isFinite(latestFinishedAt) ? Date.now() - latestFinishedAt : Infinity;
+      health.checks.latestRunPresent = Boolean(health.latestRun);
+      health.checks.latestRunFresh = latestRunAgeMs >= 0 && latestRunAgeMs <= 75 * 60 * 1000;
+      health.checks.latestRunSucceeded = health.latestRun?.status === "succeeded";
+
       const ok = health.enabled && health.checks.supabaseCredentialsPresent &&
         health.database === "ok" && health.checks.sourceReady === true &&
-        health.checks.userAgentFormatValid;
+        health.checks.userAgentFormatValid &&
+        health.checks.latestRunPresent && health.checks.latestRunFresh &&
+        health.checks.latestRunSucceeded;
       return Response.json({ ...health, status: ok ? "ready" : "degraded" }, { status: ok ? 200 : 503 });
     }
     return new Response("Not found", { status: 404 });
