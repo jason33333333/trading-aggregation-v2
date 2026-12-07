@@ -1,0 +1,53 @@
+name: Deploy platform download link crawler
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "workers/platform-download-crawler/**"
+      - "wrangler.platform-download-crawler.jsonc"
+      - ".github/workflows/deploy-platform-download-crawler.yml"
+permissions:
+  contents: read
+concurrency:
+  group: platform-download-crawler-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate worker
+        run: |
+          node --check workers/platform-download-crawler/index.mjs
+          npx wrangler deploy --dry-run --outdir /tmp/platform-download-crawler --config wrangler.platform-download-crawler.jsonc
+      - name: Validate deployment secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SB_URL: ${{ secrets.SUPABASE_URL }}
+          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          test -n "$CF_TOKEN"
+          test -n "$CF_ACCOUNT"
+          test -n "$SB_URL"
+          test -n "$SB_KEY"
+      - name: Deploy crawler
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config wrangler.platform-download-crawler.jsonc
+      - name: Configure Supabase secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        shell: bash
+        run: |
+          set +x
+          printf '%s' "$SUPABASE_URL" | npx wrangler secret put SUPABASE_URL --config wrangler.platform-download-crawler.jsonc
+          printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config wrangler.platform-download-crawler.jsonc
