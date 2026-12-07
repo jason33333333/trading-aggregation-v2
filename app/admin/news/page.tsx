@@ -66,11 +66,29 @@ export default async function AdminNewsPage({
     redirect("/forum");
   }
 
-  const { data: items, error } = await db.from("news_items")
-    .select("id,title,summary,canonical_url,source_name_snapshot,published_at,fetched_at,status")
-    .in("status", ["pending", "filtered"])
-    .order("fetched_at", { ascending: false })
-    .limit(100);
+  const [
+    { data: items, error },
+    { data: sources, error: sourcesError },
+    { data: runs, error: runsError },
+  ] = await Promise.all([
+    db.from("news_items")
+      .select("id,title,summary,canonical_url,source_name_snapshot,published_at,fetched_at,status")
+      .in("status", ["pending", "filtered"])
+      .order("fetched_at", { ascending: false })
+      .limit(100),
+    db.from("information_sources")
+      .select("id,name,name_en,source_key,source_type,country_code,website_url,feed_url,allowed_hosts,verification_status,status,poll_interval_minutes,source_trust_score,last_checked_at,last_success_at")
+      .order("name", { ascending: true })
+      .limit(200),
+    db.from("ingestion_runs")
+      .select("id,source_id,source_key_snapshot,status,started_at,finished_at,fetched_count,inserted_count,duplicate_count,skipped_count,error_summary")
+      .order("started_at", { ascending: false })
+      .limit(50),
+  ]);
+  const latestRunBySource = new Map<string, NonNullable<typeof runs>[number]>();
+  for (const run of runs || []) {
+    if (run.source_id && !latestRunBySource.has(run.source_id)) latestRunBySource.set(run.source_id, run);
+  }
 
   let screenings: Screening[] = [];
   if (!error && items?.length) {
@@ -96,6 +114,45 @@ export default async function AdminNewsPage({
       <h1>自动资讯审查台</h1>
       <p className="muted">自动系统负责采集、初筛和风险评分；管理员/版主处理高风险、争议和低置信度内容。自动评分是分流依据，不代表事实认定。</p>
       {result && <div className="notice" role="status">{messages[result] || "操作已处理。"}</div>}
+      <section className="card" style={{ marginBottom: "1.5rem" }}>
+        <h2>新闻来源与采集运行监控</h2>
+        <p className="muted">只读运营视图：展示来源启用状态、核验状态、允许域名和最近采集运行。此页面不会更改来源信任分、启用状态或采集配置。</p>
+        {sourcesError ? (
+          <div className="notice">无法读取来源清单：{sourcesError.message}</div>
+        ) : (
+          <>
+            <p className="muted">登记来源：{sources?.length ?? 0} 个 · 已启用：{(sources || []).filter((source) => source.status === "active").length} 个 · 已核验：{(sources || []).filter((source) => source.verification_status === "verified").length} 个</p>
+            {!(sources || []).length && <p className="muted">当前没有来源记录。</p>}
+            <div className="grid">
+              {(sources || []).map((source) => {
+                const run = latestRunBySource.get(source.id);
+                return (
+                  <article className="card" key={source.id}>
+                    <div className="actions" style={{ marginTop: 0 }}>
+                      <span className="tag">{source.status}</span>
+                      <span className="tag">核验：{source.verification_status}</span>
+                      <span className="tag">信任分：{source.source_trust_score}/100</span>
+                    </div>
+                    <h3>{source.name} {source.name_en ? <span className="muted">/ {source.name_en}</span> : null}</h3>
+                    <p className="muted">{source.source_key} · {source.source_type} · {source.country_code || "国家/地区未注明"}</p>
+                    <p><a href={source.website_url} target="_blank" rel="noreferrer">来源官网</a>{source.feed_url ? <> · <a href={source.feed_url} target="_blank" rel="noreferrer">订阅源</a></> : null}</p>
+                    <p className="muted">允许域名：{(source.allowed_hosts || []).join(", ") || "未配置"} · 轮询间隔：{source.poll_interval_minutes ? `${source.poll_interval_minutes} 分钟` : "未配置"}</p>
+                    <p className="muted">最近检查：{source.last_checked_at ? new Date(source.last_checked_at).toLocaleString("zh-CN") : "无记录"} · 最近成功：{source.last_success_at ? new Date(source.last_success_at).toLocaleString("zh-CN") : "无记录"}</p>
+                    {run ? (
+                      <div className="notice">
+                        <strong>最近一次采集运行：{run.status}</strong>
+                        <p>开始：{new Date(run.started_at).toLocaleString("zh-CN")} · 抓取 {run.fetched_count} · 新增 {run.inserted_count} · 重复 {run.duplicate_count} · 跳过 {run.skipped_count}</p>
+                        {run.error_summary && <p>错误摘要：{run.error_summary}</p>}
+                      </div>
+                    ) : <p className="muted">尚无采集运行记录；来源已登记不等于采集已成功。</p>}
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        )}
+        {runsError && <p className="muted">采集运行记录暂不可用：{runsError.message}</p>}
+      </section>
       {error ? (
         <div className="notice">资讯数据库尚未启用或迁移未完成。请先按已审查的迁移方案建立资讯表，再启用采集器。系统未能读取审核队列：{error.message}</div>
       ) : (
