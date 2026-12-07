@@ -141,7 +141,7 @@ export function BatchWorkspace() {
       const parsed = await Promise.all(incoming.map(async (file, index) => {
         if (!ALLOWED.test(file.name)) throw new Error(`暂不支持“${file.name}”。请使用 TXT、MD、CSV、JSON、HTML、XML、LOG、PDF、DOCX 或 XLSX 文件。`);
         if (file.size > MAX_FILE_BYTES) throw new Error(`“${file.name}”超过单文件 300 KB 上限。`);
-        let content = await file.text();
+        let content = await extractDocumentText(file);
         if (/\.html?$/i.test(file.name)) content = stripHtml(content);
         if (!content.trim()) throw new Error(`“${file.name}”没有可读取的文本。`);
         if (content.length > 120_000) throw new Error(`“${file.name}”文本超过 120,000 字符上限。`);
