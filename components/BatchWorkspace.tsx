@@ -63,6 +63,7 @@ export function BatchWorkspace() {
         let content = await file.text();
         if (/\.html?$/i.test(file.name)) content = stripHtml(content);
         if (!content.trim()) throw new Error(`“${file.name}”没有可读取的文本。`);
+        if (content.length > 120_000) throw new Error(`“${file.name}”文本超过 120,000 字符上限。`);
         return {
           id: file.name + "-" + file.lastModified + "-" + index,
           name: file.name,
