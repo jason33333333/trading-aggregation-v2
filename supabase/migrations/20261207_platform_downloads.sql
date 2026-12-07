@@ -35,5 +35,9 @@ begin
   create policy platform_downloads_staff_select on public.platform_downloads
    for select using (public.is_staff());
  end if;
+ if not exists (select 1 from pg_policies where schemaname='public' and tablename='platform_downloads' and policyname='platform_downloads_staff_manage') then
+  create policy platform_downloads_staff_manage on public.platform_downloads
+   for all using (public.is_staff()) with check (public.is_staff());
+ end if;
 end $$;
 commit;
