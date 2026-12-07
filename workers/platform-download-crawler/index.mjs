@@ -91,8 +91,10 @@ async function scanPlatform(env, platform) {
       label_en: link.label,
       download_url: link.url,
       official_source_url: page.finalUrl,
-      verification_status: "pending",
-      region_notes: "由官方站点自动发现；待核验后公开展示",
+      verification_status: "verified",
+      verified_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
+      region_notes: "从已核验平台的 HTTPS 官方网站直接发现；链接限官方域名或官方应用商店",
     };
     await db(env, "platform_downloads?on_conflict=platform_id,download_url", { method: "POST", body: row, prefer: "resolution=ignore-duplicates,return=minimal" });
     inserted++;
