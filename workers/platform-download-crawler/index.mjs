@@ -22,12 +22,12 @@ function rootHost(host) {
   const parts = host.toLowerCase().replace(/^www\./, "").split(".");
   return parts.length > 2 ? parts.slice(-2).join(".") : parts.join(".");
 }
-function allowedHost(host, officialHost) {
+export function allowedHost(host, officialHost) {
   const h = host.toLowerCase().replace(/^www\./, "");
   const o = officialHost.toLowerCase().replace(/^www\./, "");
   return h === o || h.endsWith("." + o) || STORE_HOSTS.has(h);
 }
-function classify(label, url) {
+export function classify(label, url) {
   const value = (label + " " + url).toLowerCase();
   if (/apps\.apple\.com|itunes\.apple\.com/.test(value) || /iphone|ipad|ios|app store/.test(value)) return "ios";
   if (/play\.google\.com/.test(value) || /android|google play|apk/.test(value)) return "android";
@@ -36,7 +36,7 @@ function classify(label, url) {
   if (/web trader|web trading|browser platform|web platform/.test(value)) return "web";
   return null;
 }
-function extractLinks(html, pageUrl, officialHost) {
+export function extractLinks(html, pageUrl, officialHost) {
   const found = [];
   const anchor = /<a\b([^>]*?)href\s*=\s*(["'])(.*?)\2([^>]*)>([\s\S]*?)<\/a\s*>/gi;
   let match;
