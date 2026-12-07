@@ -46,6 +46,20 @@ jobs:
           test -n "$CF_ACCOUNT_ID" || { echo "::error::Missing GitHub secret CLOUDFLARE_ACCOUNT_ID"; exit 1; }
           test -n "$SUPABASE_ANON_KEY" || { echo "::error::Missing GitHub secret NEXT_PUBLIC_SUPABASE_ANON_KEY"; exit 1; }
 
+      - name: Validate Turnstile configuration
+        env:
+          TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+        run: |
+          if [ -n "$TURNSTILE_SITE_KEY" ] && [ -n "$TURNSTILE_SECRET_KEY" ]; then
+            echo "Turnstile keys are configured."
+          elif [ -z "$TURNSTILE_SITE_KEY" ] && [ -z "$TURNSTILE_SECRET_KEY" ]; then
+            echo "::warning::Turnstile keys are not configured. The auth page will fail closed until both GitHub secrets are added."
+          else
+            echo "::error::Configure BOTH NEXT_PUBLIC_TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY."
+            exit 1
+          fi
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
@@ -61,6 +75,16 @@ jobs:
             echo "GitHub Issues integration token not configured; handoff endpoint will remain disabled."
           fi
 
+      - name: Configure Turnstile server secret
+        if: ${{ secrets.TURNSTILE_SECRET_KEY != '' }}
+        env:
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set +x
+          printf '%s' "$TURNSTILE_SECRET_KEY" | npx wrangler secret put TURNSTILE_SECRET_KEY --name trading-aggregation-v2
+
       - name: Build and deploy main site
         run: npx opennextjs-cloudflare build && npx opennextjs-cloudflare deploy
         env:
@@ -68,5 +92,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NEXT_PUBLIC_SUPABASE_URL: https://goojbyvuxbhuoibrgpet.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
 
 # GitHub Issues handoff reads GH_ISSUES_TOKEN and synchronizes it to the Worker secret when configured.
