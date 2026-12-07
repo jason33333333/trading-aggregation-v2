@@ -2,8 +2,6 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
-export const runtime = "edge";
-
 const MAX_FILES = 12;
 const MAX_FILE_CHARS = 120_000;
 const MAX_BATCH_CHARS = 500_000;
