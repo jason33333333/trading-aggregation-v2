@@ -21,7 +21,7 @@ export default function Login() {
     setBusy(true);
     setMessage("");
     try {
-      if(!humanToken)throw new Error("请先完成人真人验证。");
+      if(!humanToken)throw new Error("请先完成真人验证。");
       const verification=await fetch("/api/auth/verify-human",{
         method:"POST",headers:{"content-type":"application/json"},
         body:JSON.stringify({token:humanToken})
