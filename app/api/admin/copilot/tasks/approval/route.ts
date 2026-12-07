@@ -171,7 +171,7 @@ export async function POST(request: NextRequest) {
       planDigest,
       alreadyRecorded: false,
       recorded: true,
-      notice: "审批已写入 GitHub 任务评论；这只是隔离分支实施授权记录，不会自动执行代码、合并或部署。"
+      notice: "审批已写入 GitHub。专用工作流将核验记录并仅创建隔离分支；不会执行代码、合并或部署。",
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[admin-copilot] plan approval failed", error);
