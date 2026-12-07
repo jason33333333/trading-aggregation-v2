@@ -96,7 +96,13 @@ async function scanPlatform(env, platform) {
       expires_at: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
       region_notes: "从已核验平台的 HTTPS 官方网站直接发现；链接限官方域名或官方应用商店",
     };
-    await db(env, "platform_downloads?on_conflict=platform_id,download_url", { method: "POST", body: row, prefer: "resolution=ignore-duplicates,return=minimal" });
+    const lookup = new URLSearchParams({ select: "id", platform_id: "eq." + platform.id, download_url: "eq." + link.url, limit: "1" });
+    const existing = await db(env, "platform_downloads?" + lookup.toString());
+    if (existing?.length) {
+      await db(env, "platform_downloads?id=eq." + existing[0].id, { method: "PATCH", body: { ...row, updated_at: new Date().toISOString() }, prefer: "return=minimal" });
+    } else {
+      await db(env, "platform_downloads", { method: "POST", body: row, prefer: "return=minimal" });
+    }
     inserted++;
   }
   return { platform: platform.name, found: links.length, saved: inserted };
