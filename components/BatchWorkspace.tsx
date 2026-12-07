@@ -8,7 +8,7 @@ type SavedReport = { id: string; createdAt: string; fileNames: string[]; result:
 const HISTORY_KEY = "trading-aggregation-batch-reports-v1";
 const MAX_HISTORY = 20;
 
-const ALLOWED = /\.(txt|md|csv|json|html?|xml|log)$/i;
+const ALLOWED = /\.(txt|md|csv|json|html?|xml|log|pdf|docx|xlsx|xls)$/i;
 const MAX_FILES = 12;
 const MAX_FILE_BYTES = 300 * 1024;
 const MAX_TOTAL_BYTES = 1.5 * 1024 * 1024;
@@ -26,6 +26,39 @@ function stripHtml(value: string) {
     .replace(/&#39;/gi, "'")
     .replace(/[ \t]+/g, " ")
     .trim();
+}
+
+async function extractDocumentText(file: File): Promise<string> {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".html") || name.endsWith(".htm")) return stripHtml(await file.text());
+  if (name.endsWith(".pdf")) {
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).toString();
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    if (pdf.numPages > 100) throw new Error(`“${file.name}”超过 100 页上限，请拆分后上传。`);
+    const pages: string[] = [];
+    for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
+      const page = await pdf.getPage(pageNo);
+      const content = await page.getTextContent();
+      const text = content.items.map((item) => "str" in item ? item.str : "").join(" ");
+      pages.push(`[第 ${pageNo} 页]\\n${text}`);
+    }
+    return pages.join("\\n\\n");
+  }
+  if (name.endsWith(".docx")) {
+    const mammoth = await import("mammoth/mammoth.browser");
+    const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+    return result.value;
+  }
+  if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
+    const XLSX = await import("xlsx");
+    const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    return workbook.SheetNames.map((sheetName) => {
+      const sheet = workbook.Sheets[sheetName];
+      return `[工作表：${sheetName}]\\n${XLSX.utils.sheet_to_csv(sheet, { blankrows: false })}`;
+    }).join("\\n\\n");
+  }
+  return await file.text();
 }
 
 function formatSize(bytes: number) {
@@ -106,7 +139,7 @@ export function BatchWorkspace() {
         throw new Error("本批文件总大小不能超过 1.5 MB。");
       }
       const parsed = await Promise.all(incoming.map(async (file, index) => {
-        if (!ALLOWED.test(file.name)) throw new Error(`暂不支持“${file.name}”。请使用 TXT、MD、CSV、JSON、HTML、XML 或 LOG 文本文件。`);
+        if (!ALLOWED.test(file.name)) throw new Error(`暂不支持“${file.name}”。请使用 TXT、MD、CSV、JSON、HTML、XML、LOG、PDF、DOCX 或 XLSX 文件。`);
         if (file.size > MAX_FILE_BYTES) throw new Error(`“${file.name}”超过单文件 300 KB 上限。`);
         let content = await file.text();
         if (/\.html?$/i.test(file.name)) content = stripHtml(content);
@@ -192,9 +225,9 @@ export function BatchWorkspace() {
         <button className="batch-dropzone" type="button" onClick={() => inputRef.current?.click()} disabled={uploadBusy}>
           <span className="batch-upload-icon">⇧</span>
           <strong>{uploadBusy ? "正在读取文件…" : "选择多个文件，一次加入"}</strong>
-          <small>支持 TXT、MD、CSV、JSON、HTML、XML、LOG · 单文件 300 KB · 每批最多 12 份</small>
+          <small>支持 TXT、MD、CSV、JSON、HTML、XML、LOG、PDF、DOCX、XLSX · 单文件 300 KB · 每批最多 12 份</small>
         </button>
-        <input ref={inputRef} type="file" multiple accept=".txt,.md,.csv,.json,.html,.htm,.xml,.log" hidden onChange={(event) => void addFiles(event.target.files)} />
+        <input ref={inputRef} type="file" multiple accept=".txt,.md,.csv,.json,.html,.htm,.xml,.log,.pdf,.docx,.xlsx,.xls" hidden onChange={(event) => void addFiles(event.target.files)} />
         <div className="batch-stats">
           <span>资料份数 <b>{documents.length}</b></span>
           <span>总字符数 <b>{totalChars.toLocaleString("zh-CN")}</b></span>
@@ -204,7 +237,7 @@ export function BatchWorkspace() {
           <div className="batch-file-list">
             {documents.map((doc) => (
               <div className="batch-file-row" key={doc.id}>
-                <span className="batch-file-type">TXT</span>
+                <span className="batch-file-type">{doc.name.split(".").pop()?.toUpperCase() || "FILE"}</span>
                 <span className="batch-file-name"><b>{doc.name}</b><small>{doc.characters.toLocaleString("zh-CN")} 字符</small></span>
                 <button type="button" className="batch-remove" onClick={() => removeDocument(doc.id)} aria-label={`移除 ${doc.name}`}>移除</button>
               </div>
@@ -219,7 +252,7 @@ export function BatchWorkspace() {
             清空本批
           </button>
         </div>
-        <p className="muted batch-privacy">目前支持可读取的文本类文件。PDF、Word、Excel 解析将在后续阶段接入。资料在当前页面临时处理，不写入业务数据库、不公开发布；刷新页面后本批资料会清空。</p>
+        <p className="muted batch-privacy">PDF、Word（DOCX）和 Excel（XLSX/XLS）在浏览器本地提取文本；扫描版 PDF 若没有文字层，暂时无法识别，需后续接入 OCR。资料在当前页面临时处理，不写入业务数据库、不公开发布；刷新页面后本批资料会清空。</p>
       </section>
 
       {error && <p className="notice" role="alert">{error}</p>}
