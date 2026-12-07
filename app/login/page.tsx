@@ -22,24 +22,19 @@ export default function Login() {
     setMessage("");
     try {
       if(!humanToken)throw new Error("请先完成真人验证。");
-      const verification=await fetch("/api/auth/verify-human",{
-        method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({token:humanToken})
-      });
-      const verificationResult=await verification.json();
-      if(!verification.ok)throw new Error(verificationResult.error||"真人验证失败，请重试。");
+      const captchaToken=humanToken;
       setHumanToken("");
       setChallengeVersion(v=>v+1);
       const supabase = createClient();
       if (mode === "signup") {
         const { error } = await supabase.auth.signUp({
           email, password,
-          options: { emailRedirectTo: window.location.origin + "/auth/callback" }
+          options: { emailRedirectTo: window.location.origin + "/auth/callback", captchaToken }
         });
         if (error) throw error;
         setMessage("注册申请已提交。请检查邮箱并完成验证；邮箱验证完成后即可参与社区发帖。");
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } });
         if (error) throw error;
         setMessage("登录成功，正在进入交易聚合…");
         router.push("/");
