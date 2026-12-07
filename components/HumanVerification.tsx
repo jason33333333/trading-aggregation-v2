@@ -75,8 +75,15 @@ export function HumanVerification({ onToken, resetSignal = 0 }: { onToken: (toke
     previousResetSignal.current = resetSignal;
     onToken("");
     setError("");
-    if (widgetId.current && window.turnstile) window.turnstile.reset(widgetId.current);
-  }, [resetSignal, onToken]);
+
+    // A mode switch must recreate the challenge, not merely reset a widget
+    // that may have been rendered while its container was hidden.
+    if (widgetId.current && window.turnstile) {
+      window.turnstile.remove(widgetId.current);
+      widgetId.current = null;
+    }
+    renderWidget();
+  }, [resetSignal, onToken, renderWidget]);
 
   function retry() {
     onToken("");
