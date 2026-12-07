@@ -9,7 +9,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: copilot-bootstrap-\${{ github.event.issue.number }}
+  group: copilot-branch-bootstrap
   cancel-in-progress: false
 
 jobs:
