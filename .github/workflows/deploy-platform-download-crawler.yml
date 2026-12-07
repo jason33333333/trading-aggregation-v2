@@ -23,6 +23,7 @@ jobs:
       - name: Validate worker
         run: |
           node --check workers/platform-download-crawler/index.mjs
+          node --test test/platform-download-crawler.test.mjs
           npx wrangler deploy --dry-run --outdir /tmp/platform-download-crawler --config wrangler.platform-download-crawler.jsonc
       - name: Validate deployment secrets
         env:
