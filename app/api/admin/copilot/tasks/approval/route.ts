@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { createClient } from "@/lib/supabase/server";
 
 const REPOSITORY = "jason33333333/trading-aggregation-v2";
@@ -75,7 +76,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "计划生成时间无效，请重新生成计划。" }, { status: 400 });
     }
 
-    const { env } = await import("@opennextjs/cloudflare").then((module) => module.getCloudflareContext({ async: true }));
+    const { env } = await getCloudflareContext({ async: true });
     const token = (env as unknown as { GITHUB_ISSUES_TOKEN?: string }).GITHUB_ISSUES_TOKEN;
     if (!token) {
       return NextResponse.json({ error: "GitHub 审计通道尚未配置，未记录任何批准。" }, { status: 503 });
@@ -99,6 +100,7 @@ export async function POST(request: NextRequest) {
     }
 
     const plan = body.plan.trim();
+    const generatedAt = body.generatedAt;
     const planDigest = await digest(plan);
     const marker = `<!-- trading-aggregation:plan-approval:v1 issue=${issueNumber} sha256=${planDigest} -->`;
     const commentsResponse = await fetch(
@@ -131,7 +133,7 @@ export async function POST(request: NextRequest) {
       "",
       "- 批准人账户 ID：" + user.id,
       "- 批准时间：" + new Date().toISOString(),
-      "- 计划生成时间：" + body.generatedAt,
+      "- 计划生成时间：" + generatedAt,
       "- 计划 SHA-256：" + planDigest,
       "",
       "### 批准范围",
