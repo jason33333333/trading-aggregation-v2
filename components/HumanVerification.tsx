@@ -23,12 +23,13 @@ function explainError(code: string) {
   return "验证服务暂时无法完成检查，请重试或更换网络。";
 }
 
-export function HumanVerification({ onToken }: { onToken: (token: string) => void }) {
+export function HumanVerification({ onToken, resetSignal = 0 }: { onToken: (token: string) => void; resetSignal?: number }) {
   const container = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const previousResetSignal = useRef(resetSignal);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
   const renderWidget = useCallback(() => {
@@ -68,6 +69,14 @@ export function HumanVerification({ onToken }: { onToken: (token: string) => voi
       }
     };
   }, [renderWidget]);
+
+  useEffect(() => {
+    if (previousResetSignal.current === resetSignal) return;
+    previousResetSignal.current = resetSignal;
+    onToken("");
+    setError("");
+    if (widgetId.current && window.turnstile) window.turnstile.reset(widgetId.current);
+  }, [resetSignal, onToken]);
 
   function retry() {
     onToken("");
