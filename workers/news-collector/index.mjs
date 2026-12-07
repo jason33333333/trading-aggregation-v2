@@ -212,7 +212,9 @@ async function collectSource(env, source, now) {
     const finishedAt = new Date().toISOString();
     await supabase(env, "information_sources?id=eq." + encodeURIComponent(source.id), {
       method: "PATCH",
-      body: { last_checked_at: finishedAt, last_success_at: finishedAt },
+      body: counts.errors
+        ? { last_checked_at: finishedAt }
+        : { last_checked_at: finishedAt, last_success_at: finishedAt },
       prefer: "return=minimal",
     });
     await updateRun(env, runId, {
