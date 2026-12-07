@@ -182,7 +182,7 @@ export function BatchWorkspace() {
           <div><span className="section-kicker">KEY FINDINGS</span><h2>关键点与整理成果</h2></div>
           {result && <button type="button" className="btn secondary" onClick={downloadResult}>导出 Markdown</button>}
         </div>
-        {result ? <pre className="batch-result-text">{result}</pre> : <div className="batch-empty"><b>等待 AI 整理</b><p>AI 将提取关键事实、跨文件关联、重复信息、矛盾点、风险与待核实问题。</p></div>}
+        {result ? <div className="batch-result-editor-wrap"><p className="muted batch-editor-hint">AI 初稿可直接在下方修改；导出时将保存你最后编辑的版本。</p><textarea className="batch-result-editor" aria-label="可编辑的 AI 整理成果" value={result} onChange={(event) => setResult(event.target.value)} rows={24} /></div> : <div className="batch-empty"><b>等待 AI 整理</b><p>AI 将提取关键事实、跨文件关联、重复信息、矛盾点、风险与待核实问题。</p></div>}
       </section>
 
       <section className="card batch-chat-card">
