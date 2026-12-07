@@ -82,10 +82,19 @@ jobs:
             echo "::error::Next.js browser asset directory .next/static is missing."
             exit 1
           fi
-          if grep -RIlF --include='*.js' --exclude='*.map' "$TURNSTILE_SITE_KEY" .next/static 2>/dev/null | head -n 1 | grep -q .; then
-            echo "Turnstile public site key is embedded in browser-delivered JavaScript."
+          # Verify the key and the auth component's fail-closed branch occur in
+          # the same emitted client chunk. A match in an unrelated JS chunk is insufficient.
+          found=0
+          while IFS= read -r -d '' asset; do
+            if grep -qF "真人验证尚未配置" "$asset" && grep -qF "$TURNSTILE_SITE_KEY" "$asset"; then
+              found=1
+              break
+            fi
+          done < <(find .next/static -type f -name '*.js' -print0)
+          if [ "$found" -eq 1 ]; then
+            echo "Turnstile key and auth fail-closed component are present in the same browser JavaScript chunk."
           else
-            echo "::error::Turnstile key was not found in browser-delivered JavaScript under .next/static. Deployment stopped."
+            echo "::error::Could not verify the Turnstile key in the same browser chunk as the auth verification component. Deployment stopped."
             exit 1
           fi
 
