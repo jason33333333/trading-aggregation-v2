@@ -1,0 +1,106 @@
+name: Bootstrap approved engineering branch
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: copilot-branch-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    if: >-
+      github.repository == 'jason33333333/trading-aggregation-v2' &&
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.login == 'jason33333333'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create isolated branch only for a verified approval record
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issueNumber = context.issue.number;
+            const comment = context.payload.comment;
+            const body = typeof comment.body === "string" ? comment.body : "";
+            const markerPattern = /<!-- trading-aggregation:plan-approval:v1 issue=(\d+) sha256=([a-f0-9]{64}) -->/;
+            const marker = body.match(markerPattern);
+
+            // Ignore ordinary comments; never interpret issue text as executable instructions.
+            if (!marker) {
+              core.info("No plan-approval marker; no branch action required.");
+              return;
+            }
+
+            if (Number(marker[1]) !== issueNumber) {
+              core.setFailed("Approval marker issue number does not match event issue.");
+              return;
+            }
+
+            if (comment.user.login !== "jason33333333") {
+              core.setFailed("Only the repository owner may trigger approved branch bootstrap.");
+              return;
+            }
+
+            const { data: issue } = await github.rest.issues.get({
+              ...context.repo,
+              issue_number: issueNumber
+            });
+            if (issue.pull_request || issue.state !== "open") {
+              core.setFailed("Only an open GitHub Issue can receive an isolated engineering branch.");
+              return;
+            }
+
+            const planDigest = marker[2];
+            const branch = "agent/issue-" + issueNumber + "-" + planDigest.slice(0, 12);
+            const { data: mainRef } = await github.rest.git.getRef({
+              ...context.repo,
+              ref: "heads/main"
+            });
+
+            let branchSha;
+            let created = false;
+            try {
+              const { data: newRef } = await github.rest.git.createRef({
+                ...context.repo,
+                ref: "refs/heads/" + branch,
+                sha: mainRef.object.sha
+              });
+              branchSha = newRef.object.sha;
+              created = true;
+            } catch (error) {
+              if (error.status !== 422) throw error;
+              const { data: existingRef } = await github.rest.git.getRef({
+                ...context.repo,
+                ref: "heads/" + branch
+              });
+              branchSha = existingRef.object.sha;
+            }
+
+            const branchUrl = "https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/tree/" + branch;
+            const message = [
+              "## 隔离工程分支准备结果",
+              "",
+              created ? "**已创建隔离分支。**" : "**对应隔离分支已存在，未重复创建。**",
+              "",
+              "- 分支：" + branch,
+              "- 起点：main（" + mainRef.object.sha + "）",
+              "- 当前分支提交：" + branchSha,
+              "- 已批准计划摘要：" + planDigest,
+              "- 分支链接：" + branchUrl,
+              "",
+              "**安全边界：** 本工作流只创建隔离分支，不读取/修改代码、不运行命令、不访问密钥、不改数据库、不发布内容、不合并 PR、不部署生产。",
+              "后续代码执行能力必须由单独的受控执行器实现，并继续通过 CI 与 PR 审查。"
+            ].join("\n");
+
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: issueNumber,
+              body: message
+            });
+
+            core.notice("Isolated branch ready: " + branch);
