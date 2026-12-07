@@ -255,3 +255,29 @@ button,a{-webkit-tap-highlight-color:transparent}
  .content-page>.grid>.card{padding:20px}
  .content-page>h2{font-size:20px;margin-top:36px}
 }
+
+
+/* AI batch workspace */
+.batch-workspace{display:grid;gap:1.25rem;margin-top:1.5rem}
+.batch-upload,.batch-result,.batch-chat{padding:1.35rem}
+.batch-section-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1rem}
+.batch-section-heading h2,.batch-chat h2{margin:.25rem 0}
+.batch-dropzone{display:flex;min-height:180px;flex-direction:column;align-items:center;justify-content:center;gap:.55rem;border:1px dashed var(--border,#64748b);border-radius:16px;padding:1.5rem;text-align:center;cursor:pointer;background:var(--surface-soft,rgba(100,116,139,.06))}
+.batch-dropzone input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.batch-dropzone small,.batch-footnote{color:var(--muted,#64748b);font-size:.86rem}
+.batch-upload-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:var(--surface-soft,rgba(100,116,139,.12));font-size:1.7rem}
+.batch-file-list{display:grid;gap:.5rem;margin-top:1rem}
+.batch-file-row{display:flex;align-items:center;gap:.8rem;padding:.7rem;border:1px solid var(--border,#ddd);border-radius:12px}
+.batch-file-name{display:grid;flex:1;min-width:0}
+.batch-file-name b{overflow-wrap:anywhere}
+.batch-file-name small{color:var(--muted,#64748b)}
+.batch-file-icon{font-size:1.25rem}
+.batch-footnote{margin:1rem 0}
+.batch-answer,.batch-message pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.65;margin:.75rem 0 0}
+.batch-answer{max-height:650px;overflow:auto;padding:1rem;border-radius:12px;background:var(--surface-soft,rgba(100,116,139,.07))}
+.batch-chat-history{display:grid;gap:.75rem;margin:1rem 0}
+.batch-message{padding:1rem;border-radius:12px;background:var(--surface-soft,rgba(100,116,139,.07))}
+.batch-message.user{background:var(--surface-alt,rgba(59,130,246,.08))}
+.batch-question-label{display:grid;gap:.5rem;margin:1rem 0}
+.batch-question-label textarea{width:100%;border:1px solid var(--border,#aaa);border-radius:10px;padding:.8rem;background:transparent;color:inherit;font:inherit}
+@media(max-width:640px){.batch-section-heading{align-items:flex-start;flex-direction:column}.batch-file-row{align-items:flex-start;flex-wrap:wrap}.batch-file-name{min-width:60%}}
