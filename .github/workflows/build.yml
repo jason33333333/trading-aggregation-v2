@@ -20,6 +20,10 @@ jobs:
           node-version: 22
       - name: Check scheduled Worker syntax
         run: node --check workers/news-collector/index.mjs
+      - name: Check platform download crawler syntax
+        run: node --check workers/platform-download-crawler/index.mjs
+      - name: Test official download URL discovery
+        run: node --test test/platform-download-crawler.test.mjs
       - name: Run ingestion parser and screening tests
         run: node --test test/ingestion/*.test.mjs
       - name: Install dependencies
