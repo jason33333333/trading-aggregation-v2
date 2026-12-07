@@ -302,11 +302,75 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
-      return Response.json({
+      const health = {
         service: "trading-aggregation-news-collector",
         enabled: env.NEWS_INGESTION_ENABLED === "true",
         autoPublishEnabled: env.NEWS_AUTO_PUBLISH_ENABLED === "true",
-      });
+        database: "not_checked",
+        source: null,
+        latestRun: null,
+        checks: {
+          supabaseCredentialsPresent: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY),
+          userAgentFormatValid: /[^\s@]+@[^\s@]+\.[^\s@]+/.test(String(env.NEWS_USER_AGENT || "").trim()),
+        },
+      };
+
+      if (health.checks.supabaseCredentialsPresent) {
+        try {
+          const sources = await supabase(env,
+            "information_sources?select=source_key,source_type,feed_url,allowed_hosts,verification_status,status,source_trust_score,last_checked_at,last_success_at&source_key=eq.SEC_PRESS_RELEASES&limit=1");
+          const source = sources?.[0] || null;
+          health.database = "ok";
+          if (source) {
+            let feedHostAllowed = false;
+            try {
+              const parsedFeed = new URL(source.feed_url);
+              feedHostAllowed = parsedFeed.protocol === "https:" &&
+                Array.isArray(source.allowed_hosts) &&
+                source.allowed_hosts.includes(parsedFeed.hostname);
+            } catch { /* malformed source URL */ }
+            health.source = {
+              sourceKey: source.source_key,
+              sourceType: source.source_type,
+              active: source.status === "active",
+              verified: source.verification_status === "verified",
+              feedHostAllowed,
+              trustScore: source.source_trust_score,
+              lastCheckedAt: source.last_checked_at,
+              lastSuccessAt: source.last_success_at,
+            };
+            health.checks.sourceReady = health.source.active && health.source.verified && feedHostAllowed;
+          } else {
+            health.checks.sourceReady = false;
+          }
+
+          const runs = await supabase(env,
+            "ingestion_runs?select=status,started_at,finished_at,fetched_count,inserted_count,duplicate_count,skipped_count,error_summary&source_key_snapshot=eq.SEC_PRESS_RELEASES&order=started_at.desc&limit=1");
+          const latest = runs?.[0];
+          if (latest) {
+            health.latestRun = {
+              status: latest.status,
+              startedAt: latest.started_at,
+              finishedAt: latest.finished_at,
+              fetchedCount: latest.fetched_count,
+              insertedCount: latest.inserted_count,
+              duplicateCount: latest.duplicate_count,
+              skippedCount: latest.skipped_count,
+              hasError: Boolean(latest.error_summary),
+            };
+          }
+        } catch {
+          // Public health output intentionally excludes raw database errors and credentials.
+          health.database = "unavailable";
+        }
+      } else {
+        health.database = "credentials_missing";
+      }
+
+      const ok = health.enabled && health.checks.supabaseCredentialsPresent &&
+        health.database === "ok" && health.checks.sourceReady === true &&
+        health.checks.userAgentFormatValid;
+      return Response.json({ ...health, status: ok ? "ready" : "degraded" }, { status: ok ? 200 : 503 });
     }
     return new Response("Not found", { status: 404 });
   },
