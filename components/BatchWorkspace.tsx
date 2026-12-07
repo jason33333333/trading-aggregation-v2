@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type DocumentItem = { id: string; name: string; content: string; characters: number };
 type Message = { role: "user" | "assistant"; content: string };
+type SavedReport = { id: string; createdAt: string; fileNames: string[]; result: string };
+const HISTORY_KEY = "trading-aggregation-batch-reports-v1";
+const MAX_HISTORY = 20;
 
 const ALLOWED = /\.(txt|md|csv|json|html?|xml|log)$/i;
 const MAX_FILES = 12;
@@ -39,6 +42,51 @@ export function BatchWorkspace() {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [history, setHistory] = useState<SavedReport[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(HISTORY_KEY);
+      if (!raw) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        setHistory(parsed.filter((item): item is SavedReport => Boolean(item && typeof item.id === "string" && typeof item.createdAt === "string" && Array.isArray(item.fileNames) && typeof item.result === "string")).slice(0, MAX_HISTORY));
+      }
+    } catch {
+      setNotice("本地历史记录无法读取；当前批次仍可正常使用。");
+    }
+  }, []);
+
+  function persistHistory(next: SavedReport[]) {
+    setHistory(next);
+    try {
+      window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next.slice(0, MAX_HISTORY)));
+    } catch {
+      setError("浏览器本地存储空间不足，历史记录未保存。请先删除旧记录或导出报告。");
+    }
+  }
+
+  function saveCurrentReport() {
+    if (!result) return;
+    const item: SavedReport = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: new Date().toISOString(),
+      fileNames: documents.map((doc) => doc.name),
+      result
+    };
+    persistHistory([item, ...history].slice(0, MAX_HISTORY));
+    setNotice("整理报告已保存到当前浏览器的本地历史记录。原始文件内容不会保存。");
+  }
+
+  function restoreReport(item: SavedReport) {
+    setResult(item.result);
+    setMessages([{ role: "assistant", content: item.result }]);
+    setNotice(`已恢复报告：${item.fileNames.join("、")}。历史记录只包含报告，不包含原始文件。`);
+  }
+
+  function deleteReport(id: string) {
+    persistHistory(history.filter((item) => item.id !== id));
+  }
 
   const totalChars = useMemo(() => documents.reduce((sum, item) => sum + item.characters, 0), [documents]);
 
@@ -180,9 +228,15 @@ export function BatchWorkspace() {
       <section className="card batch-result-card">
         <div className="batch-section-heading">
           <div><span className="section-kicker">KEY FINDINGS</span><h2>关键点与整理成果</h2></div>
-          {result && <button type="button" className="btn secondary" onClick={downloadResult}>导出 Markdown</button>}
+          {result && <div className="batch-result-actions"><button type="button" className="btn secondary" onClick={saveCurrentReport}>保存到本地历史</button><button type="button" className="btn secondary" onClick={downloadResult}>导出 Markdown</button></div>}
         </div>
         {result ? <div className="batch-result-editor-wrap"><p className="muted batch-editor-hint">AI 初稿可直接在下方修改；导出时将保存你最后编辑的版本。</p><textarea className="batch-result-editor" aria-label="可编辑的 AI 整理成果" value={result} onChange={(event) => setResult(event.target.value)} rows={24} /></div> : <div className="batch-empty"><b>等待 AI 整理</b><p>AI 将提取关键事实、跨文件关联、重复信息、矛盾点、风险与待核实问题。</p></div>}
+      </section>
+
+      <section className="card batch-history-card">
+        <div className="batch-section-heading"><div><span className="section-kicker">LOCAL HISTORY</span><h2>本地整理历史</h2></div><span className="tag">{history.length}/{MAX_HISTORY}</span></div>
+        <p className="muted batch-privacy">历史记录仅保存在当前浏览器，不上传服务器；只保存报告正文和文件名，不保存原始文件。清除浏览器数据会删除这些记录。</p>
+        {history.length === 0 ? <div className="batch-empty"><b>暂无已保存报告</b><p>整理完成后点击“保存到本地历史”，即可在以后恢复编辑。</p></div> : <div className="batch-history-list">{history.map((item) => <article className="batch-history-row" key={item.id}><div className="batch-history-info"><b>{item.fileNames.join("、")}</b><small>{new Date(item.createdAt).toLocaleString("zh-CN")}</small></div><button type="button" className="btn secondary" onClick={() => restoreReport(item)}>恢复</button><button type="button" className="batch-remove" onClick={() => deleteReport(item.id)}>删除</button></article>)}</div>}
       </section>
 
       <section className="card batch-chat-card">
