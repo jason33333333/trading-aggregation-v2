@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { NewsEditorialPreview } from "@/components/NewsEditorialPreview";
 
 async function moderateNews(formData: FormData) {
   "use server";
@@ -115,6 +116,7 @@ export default async function AdminNewsPage({
                   <p className="muted">来源：{item.source_name_snapshot}</p>
                   <p className="muted">发布时间：{item.published_at ? new Date(item.published_at).toLocaleString("zh-CN") : "未提供"} · 采集时间：{new Date(item.fetched_at).toLocaleString("zh-CN")}</p>
                   <p><a href={item.canonical_url} target="_blank" rel="noreferrer">打开官方原文核验</a></p>
+                  <NewsEditorialPreview newsId={item.id} />
                   {event ? (
                     <div className="notice">
                       <strong>自动审查评分（规则 {event.rule_version}）</strong>
