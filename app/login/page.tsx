@@ -68,7 +68,7 @@ export default function Login() {
         <form className="auth-form" onSubmit={submit}>
           <label>邮箱地址<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" /></label>
           <label>密码<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={8} value={password} onChange={e => setPassword(e.target.value)} placeholder="至少 8 位字符" /></label>
-          <HumanVerification key={challengeVersion} onToken={receiveToken}/>
+          <HumanVerification resetSignal={challengeVersion} onToken={receiveToken}/>
           <button className="auth-submit" disabled={busy||!humanToken}>{busy ? "正在处理…" : mode === "login" ? "验证并登录" : "验证并创建账户"} <span>→</span></button>
           {message && <p className="auth-message" role="status">{message}</p>}
         </form>
