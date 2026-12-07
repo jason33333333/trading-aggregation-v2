@@ -15,6 +15,7 @@ type Task = {
   assignees: string[];
 };
 type TaskResponse = { checkedAt: string; tasks: Task[] };
+type Plan = { plan: string; generatedAt: string; notice: string; repositoryCommit: string; filesReviewed: Array<{ path: string; truncated: boolean }> };
 type TaskDetail = {
   issue: { number: number; title: string; body: string; state: "open" | "closed"; url: string };
   comments: Array<{ id: number; author: string; createdAt: string; body: string }>;
@@ -35,7 +36,7 @@ export function CopilotTaskCenter() {
   const [details, setDetails] = useState<Record<number, TaskDetail>>({});
   const [detailBusy, setDetailBusy] = useState<number | null>(null);
   const [detailError, setDetailError] = useState("");
-  const [plans, setPlans] = useState<Record<number, { plan: string; generatedAt: string; notice: string }>>({});
+  const [plans, setPlans] = useState<Record<number, Plan>>({});
   const [planBusy, setPlanBusy] = useState<number | null>(null);
   const [planErrors, setPlanErrors] = useState<Record<number, string>>({});
   const [approvalBusy, setApprovalBusy] = useState<number | null>(null);
@@ -126,7 +127,9 @@ export function CopilotTaskCenter() {
         [issueNumber]: {
           plan: String(payload.plan || ""),
           generatedAt: String(payload.generatedAt || ""),
-          notice: String(payload.notice || "仅供审阅，尚未执行。")
+          notice: String(payload.notice || "仅供审阅，尚未执行。"),
+          repositoryCommit: String(payload.repositoryCommit || ""),
+          filesReviewed: Array.isArray(payload.filesReviewed) ? payload.filesReviewed : []
         }
       }));
     } catch (reason) {
@@ -213,7 +216,7 @@ export function CopilotTaskCenter() {
                         {isExpanded ? "收起任务详情" : "查看任务说明与处理记录"}
                       </button>
                       <button className="btn" type="button" onClick={() => void generatePlan(task.number)} disabled={planBusy !== null}>
-                        {planBusy === task.number ? "正在生成计划…" : plans[task.number] ? "重新生成执行计划" : "AI 生成执行计划"}
+                        {planBusy === task.number ? "正在读取代码并分析…" : plans[task.number] ? "重新读取代码并分析" : "AI 读取代码并生成计划"}
                       </button>
                       <a href={task.url} target="_blank" rel="noreferrer">在 GitHub 打开 ↗</a>
                     </div>
@@ -221,11 +224,13 @@ export function CopilotTaskCenter() {
                     {plans[task.number] && (
                       <div className="card">
                         <div className="admin-heading">
-                          <h4>AI 工程执行计划（仅规划）</h4>
+                          <h4>AI 工程执行计划（已读取仓库代码，仅规划）</h4>
                           <small className="muted">{dateLabel(plans[task.number].generatedAt)}</small>
                         </div>
                         <div className="task-body">{plans[task.number].plan}</div>
-                        <p className="notice">{plans[task.number].notice} 计划基于 Issue 文本生成，未读取仓库代码，也未执行任何操作。</p>
+                        <p className="notice">{plans[task.number].notice}</p>
+                        {plans[task.number].repositoryCommit && <p className="muted">代码快照：<code>{plans[task.number].repositoryCommit.slice(0, 12)}</code> · <a href={`https://github.com/jason33333333/trading-aggregation-v2/commit/${plans[task.number].repositoryCommit}`} target="_blank" rel="noreferrer">查看 commit ↗</a></p>}
+                        {plans[task.number].filesReviewed.length > 0 && <div className="muted"><strong>本次读取的文件白名单：</strong><ul>{plans[task.number].filesReviewed.map((file) => <li key={file.path}><code>{file.path}</code>{file.truncated ? "（已截取）" : ""}</li>)}</ul></div>}
                         <div className="actions">
                           <button
                             className="btn"
