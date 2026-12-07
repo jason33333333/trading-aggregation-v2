@@ -38,6 +38,9 @@ export function CopilotTaskCenter() {
   const [plans, setPlans] = useState<Record<number, { plan: string; generatedAt: string; notice: string }>>({});
   const [planBusy, setPlanBusy] = useState<number | null>(null);
   const [planErrors, setPlanErrors] = useState<Record<number, string>>({});
+  const [approvalBusy, setApprovalBusy] = useState<number | null>(null);
+  const [approvals, setApprovals] = useState<Record<number, { notice: string; commentUrl: string }>>({});
+  const [approvalErrors, setApprovalErrors] = useState<Record<number, string>>({});
 
   async function refresh() {
     if (busy) return;
@@ -73,6 +76,36 @@ export function CopilotTaskCenter() {
       setDetailError(reason instanceof Error ? reason.message : "读取任务详情失败");
     } finally {
       setDetailBusy(null);
+    }
+  }
+
+  async function approvePlan(issueNumber: number) {
+    const plan = plans[issueNumber];
+    if (!plan || approvalBusy !== null) return;
+    setApprovalBusy(issueNumber);
+    setApprovalErrors((current) => ({ ...current, [issueNumber]: "" }));
+    try {
+      const response = await fetch("/api/admin/copilot/tasks/approval", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ issueNumber, plan: plan.plan, generatedAt: plan.generatedAt })
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "记录审批失败");
+      setApprovals((current) => ({
+        ...current,
+        [issueNumber]: {
+          notice: String(payload.notice || "审批记录已写入 GitHub。"),
+          commentUrl: String(payload.commentUrl || "")
+        }
+      }));
+    } catch (reason) {
+      setApprovalErrors((current) => ({
+        ...current,
+        [issueNumber]: reason instanceof Error ? reason.message : "记录审批失败"
+      }));
+    } finally {
+      setApprovalBusy(null);
     }
   }
 
@@ -193,6 +226,21 @@ export function CopilotTaskCenter() {
                         </div>
                         <div className="task-body">{plans[task.number].plan}</div>
                         <p className="notice">{plans[task.number].notice} 计划基于 Issue 文本生成，未读取仓库代码，也未执行任何操作。</p>
+                        <div className="actions">
+                          <button
+                            className="btn"
+                            type="button"
+                            onClick={() => void approvePlan(task.number)}
+                            disabled={approvalBusy !== null || Boolean(approvals[task.number])}
+                          >
+                            {approvalBusy === task.number ? "正在记录审批…" : approvals[task.number] ? "已记录隔离分支审批" : "批准此计划进入隔离分支实施"}
+                          </button>
+                          {approvals[task.number]?.commentUrl && (
+                            <a href={approvals[task.number].commentUrl} target="_blank" rel="noreferrer">查看审批审计记录 ↗</a>
+                          )}
+                        </div>
+                        {approvalErrors[task.number] && <p className="notice" role="alert">{approvalErrors[task.number]}</p>}
+                        {approvals[task.number] && <p className="notice">{approvals[task.number].notice} 此授权仅覆盖隔离分支内的代码检查、有限修改、自动化测试及提交 PR；不包含合并、部署或任何生产数据/权限/公开内容变更。</p>}
                       </div>
                     )}
                     {isExpanded && (
