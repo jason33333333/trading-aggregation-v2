@@ -31,6 +31,24 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Check out Wickline static chart app (MIT, pinned release)
+        uses: actions/checkout@v4
+        with:
+          repository: keptaduona/wickline
+          ref: 1fc0b7c35abba60d600c247eea07c8d75abffc99
+          path: .upstream/wickline
+          persist-credentials: false
+
+      - name: Stage Wickline under the site chart area
+        run: |
+          set -eu
+          mkdir -p public/wickline
+          cp -a .upstream/wickline/public/. public/wickline/
+          cp .upstream/wickline/LICENSE public/wickline/LICENSE
+          test -s public/wickline/index.html
+          test -s public/wickline/LICENSE
+          echo "Wickline static app staged at /wickline/"
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -76,14 +94,10 @@ jobs:
           TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
         run: |
           set -eu
-          # The key must be present in browser-delivered Next.js chunks.
-          # Searching .open-next alone can produce a false positive from server bundles.
           if [ ! -d .next/static ]; then
             echo "::error::Next.js browser asset directory .next/static is missing."
             exit 1
           fi
-          # Verify the key and the auth component's fail-closed branch occur in
-          # the same emitted client chunk. A match in an unrelated JS chunk is insufficient.
           found=0
           while IFS= read -r -d '' asset; do
             if grep -qF "真人验证尚未配置" "$asset" && grep -qF "$TURNSTILE_SITE_KEY" "$asset"; then
@@ -97,6 +111,15 @@ jobs:
             echo "::error::Could not verify the Turnstile key in the same browser chunk as the auth verification component. Deployment stopped."
             exit 1
           fi
+
+      - name: Verify Wickline static assets are included
+        run: |
+          set -eu
+          test -s public/wickline/index.html
+          test -s public/wickline/js/app.js
+          test -s public/wickline/css/style.css
+          test -s public/wickline/LICENSE
+          echo "Wickline static app and MIT license are present."
 
       - name: Deploy main site to Cloudflare Workers
         run: npx opennextjs-cloudflare deploy
