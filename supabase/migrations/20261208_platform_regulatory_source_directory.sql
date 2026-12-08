@@ -69,4 +69,62 @@ on conflict (source_key) do update set
   last_checked_at=excluded.last_checked_at,
   updated_at=now();
 
+
+-- First evidence-backed demonstration dossier. It is deliberately unpublished:
+-- staff must review each primary source before marking evidence verified.
+do $
+declare
+  v_platform_id uuid;
+begin
+  insert into public.platforms
+    (name,name_en,slug,category,region,description_zh,description_en,website_url,
+     legal_entities,regulators,instruments,fees,execution_notes,execution_notes_en,
+     risk_records,source_urls,verification_status,published)
+  values
+    ('XTB','XTB','xtb','forex','塞浦路斯 / 欧盟',
+     '品牌 XTB 的塞浦路斯实体资料样本。官方监管登记显示法律实体为 XTB Ltd，CySEC 投资公司牌照编号 169/12。该记录仅描述此法律实体，不代表 XTB 集团所有地区客户均由该实体承接。费用、点差、滑点及客户适用实体仍需按开户地区和账户文件核对。',
+     'A source-backed sample dossier for the XTB brand. The official regulator register identifies the Cyprus legal entity as XTB Ltd, CIF licence 169/12. This record covers this legal entity only; it does not imply that all clients in all regions contract with this entity. Fees, spreads, slippage and the applicable client entity still require jurisdiction- and account-specific checks.',
+     'https://www.xtb.com/cy',
+     '[{"legal_name":"XTB Ltd","jurisdiction":"Cyprus","company_registration_number":"296794","registered_address":"Pikioni 10, Highsight Rentals Ltd, 3075, Limassol, Cyprus","approved_domain":"www.xtb.com/cy"}]'::jsonb,
+     '[{"regulator":"Cyprus Securities and Exchange Commission (CySEC)","licence_type":"Cyprus Investment Firm","licence_number":"169/12","licence_date":"2012-04-18","verification_status":"pending_staff_review","official_register_url":"https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37686/"}]'::jsonb,
+     '["Transferable securities","Money market instruments","Units in collective investment undertakings","Derivatives relating to securities, currencies, interest rates and indices","Cash-settled commodity derivatives","Contracts for difference (CFDs)"]'::jsonb,
+     '{}'::jsonb,
+     '费用、点差、佣金、隔夜费、滑点及订单执行表现尚未独立核验；不得据此推断报价或执行质量。',
+     'Fees, spreads, commissions, overnight financing, slippage and execution quality have not been independently verified; no pricing or execution-quality inference should be made.',
+     '[]'::jsonb,
+     '["https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37686/","https://www.xtb.com/cy/legal-information","https://xas-new-cdn.xtb.com/file/0104/56/9921c075-a883-41c6-be27-d8429797698f/xtb-disclosures-market-discipline-2025-final.pdf"]'::jsonb,
+     'unverified',false)
+  on conflict (slug) do nothing;
+
+  select id into v_platform_id from public.platforms where slug='xtb';
+  if v_platform_id is not null then
+    insert into public.platform_evidence
+      (platform_id,evidence_type,title,source_name,source_url,summary_zh,summary_en,verification_status)
+    select v_platform_id,'regulation','CySEC 官方登记：XTB Ltd，CIF 牌照 169/12','Cyprus Securities and Exchange Commission',
+      'https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37686/',
+      'CySEC 官方登记页列出 XTB Ltd、牌照编号 169/12、牌照日期 2012-04-18、公司注册编号 296794、获准域名及投资服务范围。此证据仅适用于登记所列实体和许可活动。',
+      'CySEC official profile lists XTB Ltd, licence 169/12, licence date 18 April 2012, company registration number 296794, approved domain and investment services. Applies only to the listed entity and permissions.',
+      'unverified'
+    where not exists(select 1 from public.platform_evidence e where e.platform_id=v_platform_id and e.source_url='https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37686/');
+
+    insert into public.platform_evidence
+      (platform_id,evidence_type,title,source_name,source_url,summary_zh,summary_en,verification_status)
+    select v_platform_id,'company','XTB Cyprus 法律信息与客户文件目录','XTB official website',
+      'https://www.xtb.com/cy/legal-information',
+      '平台官方法律信息页面列出 XTB Limited 的监管信息及不同客户/产品适用的合同、风险披露和订单执行政策。需按客户开户日期、地区和产品确认适用版本。',
+      'The firm’s legal information page lists regulatory details, client/product-specific agreements, risk disclosures and order execution policies. The applicable version must be matched to client onboarding date, jurisdiction and product.',
+      'unverified'
+    where not exists(select 1 from public.platform_evidence e where e.platform_id=v_platform_id and e.source_url='https://www.xtb.com/cy/legal-information');
+
+    insert into public.platform_evidence
+      (platform_id,evidence_type,title,source_name,source_url,summary_zh,summary_en,verification_status)
+    select v_platform_id,'company','2025 年披露与市场纪律报告','XTB Ltd official disclosure',
+      'https://xas-new-cdn.xtb.com/file/0104/56/9921c075-a883-41c6-be27-d8429797698f/xtb-disclosures-market-discipline-2025-final.pdf',
+      '公司披露报告说明 XTB Ltd 在塞浦路斯注册编号 HE 296794、LEI 259400HM2TR4U3LF5D43、CySEC CIF 牌照 169/12，并列示其获准投资服务及金融工具类别。属于公司披露，需与监管登记交叉核对。',
+      'The firm disclosure states XTB Ltd is incorporated in Cyprus under HE 296794, LEI 259400HM2TR4U3LF5D43 and CySEC CIF licence 169/12, and lists its investment services and financial instrument categories. This is company disclosure and should be cross-checked against the regulator register.',
+      'unverified'
+    where not exists(select 1 from public.platform_evidence e where e.platform_id=v_platform_id and e.source_url='https://xas-new-cdn.xtb.com/file/0104/56/9921c075-a883-41c6-be27-d8429797698f/xtb-disclosures-market-discipline-2025-final.pdf');
+  end if;
+end $;
+
 commit;
