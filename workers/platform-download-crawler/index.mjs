@@ -107,6 +107,87 @@ async function scanPlatform(env, platform) {
   }
   return { platform: platform.name, found: links.length, saved: inserted };
 }
+function isPublicHttpsUrl(value) {
+  try {
+    const u = new URL(value);
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (u.protocol !== "https:" || u.username || u.password) return false;
+    if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:")) return false;
+    if (/^(10\.|127\.|169\.254\.|192\.168\.)/.test(h)) return false;
+    const m = h.match(/^172\.(\d+)\./);
+    if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return false;
+    return true;
+  } catch { return false; }
+}
+
+async function monitorEvidence(env) {
+  // Only monitor evidence already reviewed and attached to a verified, published dossier.
+  const evidence = await db(env,
+    "platform_evidence?select=id,platform_id,source_url,verification_status,platform:platforms!inner(published,verification_status)&verification_status=in.(verified,corroborated)&platform.published=eq.true&platform.verification_status=eq.verified&limit=120");
+  const results = [];
+  for (const item of evidence || []) {
+    if (!isPublicHttpsUrl(item.source_url)) {
+      results.push({ ok:false, evidenceId:item.id, reason:"unsafe_or_non_https_url" });
+      continue;
+    }
+    const lookup = new URLSearchParams({select:"id,last_http_status,last_final_url,last_etag,last_modified,last_checked_at,consecutive_failures",evidence_id:"eq."+item.id,limit:"1"});
+    const previousRows = await db(env,"platform_evidence_monitoring?"+lookup.toString());
+    const previous = previousRows?.[0] || null;
+    let status = null, finalUrl = item.source_url, etag = null, lastModified = null, errorText = null;
+    try {
+      const response = await fetch(item.source_url, {
+        method:"HEAD", redirect:"follow",
+        headers:{"User-Agent":"TradingAggregationEvidenceMonitor/1.0 (+source-health-check)","Accept":"text/html,application/pdf,application/xml,*/*"},
+        signal:AbortSignal.timeout(12000)
+      });
+      status = response.status;
+      finalUrl = response.url || item.source_url;
+      etag = response.headers.get("etag");
+      lastModified = response.headers.get("last-modified");
+      if (new URL(finalUrl).protocol !== "https:") throw new Error("Redirected to a non-HTTPS URL");
+      if (status === 405 || status === 501) {
+        const fallback = await fetch(item.source_url,{
+          method:"GET",redirect:"follow",
+          headers:{"User-Agent":"TradingAggregationEvidenceMonitor/1.0 (+source-health-check)","Accept":"text/html,application/pdf,application/xml,*/*","Range":"bytes=0-0"},
+          signal:AbortSignal.timeout(12000)
+        });
+        status=fallback.status; finalUrl=fallback.url || item.source_url;
+        etag=fallback.headers.get("etag") || etag;
+        lastModified=fallback.headers.get("last-modified") || lastModified;
+        if(new URL(finalUrl).protocol!=="https:") throw new Error("Redirected to a non-HTTPS URL");
+      }
+    } catch(error) { errorText=String(error?.message || error).slice(0,180); }
+    const checkedAt=new Date().toISOString();
+    const failed=!!errorText || status===null || status<200 || status>=400;
+    const finalHostChanged=(()=>{try{return new URL(finalUrl).hostname.toLowerCase()!==new URL(item.source_url).hostname.toLowerCase()}catch{return true}})();
+    const createEvent=async(type,oldValue,newValue)=>{
+      const eventKey=(type+"|"+String(oldValue||"").slice(0,120)+"|"+String(newValue||"").slice(0,120)).slice(0,500);
+      await db(env,"platform_evidence_change_events",{method:"POST",body:{
+        evidence_id:item.id,platform_id:item.platform_id,event_key:eventKey,event_type:type,
+        previous_value:oldValue?String(oldValue).slice(0,500):null,current_value:newValue?String(newValue).slice(0,500):null
+      },prefer:"resolution=ignore-duplicates,return=minimal"});
+    };
+    if(failed && (!previous || (previous.consecutive_failures||0)===0)) {
+      await createEvent("http_error",previous?.last_http_status??"previously healthy",errorText||("HTTP "+status));
+    }
+    if(!failed && finalHostChanged) await createEvent("redirect_domain_changed",previous?.last_final_url||item.source_url,finalUrl);
+    if(!failed && previous && ((previous.last_etag && etag && previous.last_etag!==etag)||(previous.last_modified && lastModified && previous.last_modified!==lastModified))) {
+      await createEvent("source_metadata_changed",
+        [previous.last_etag,previous.last_modified].filter(Boolean).join(" | "),
+        [etag,lastModified].filter(Boolean).join(" | "));
+    }
+    const record={
+      evidence_id:item.id,platform_id:item.platform_id,source_url:item.source_url,
+      last_http_status:status,last_final_url:finalUrl,last_etag:etag,last_modified:lastModified,
+      last_checked_at:checkedAt,consecutive_failures:failed?(previous?.consecutive_failures||0)+1:0,
+      last_error:errorText,updated_at:checkedAt
+    };
+    await db(env,"platform_evidence_monitoring?on_conflict=evidence_id",{method:"POST",body:record,prefer:"resolution=merge-duplicates,return=minimal"});
+    results.push({ok:!failed,evidenceId:item.id,status,error:errorText,redirectChanged:finalHostChanged});
+  }
+  return {checked:results.length,failed:results.filter(x=>!x.ok).length,alerts:results.filter(x=>x.redirectChanged||!x.ok).length,results};
+}
+
 async function run(env) {
   requireConfig(env);
   const platforms = await db(env, "platforms?select=id,name,website_url,verification_status&published=eq.true&verification_status=eq.verified&website_url=not.is.null&order=name.asc&limit=" + MAX_PLATFORMS_PER_RUN);
@@ -115,7 +196,10 @@ async function run(env) {
     try { results.push({ ok: true, ...await scanPlatform(env, platform) }); }
     catch (error) { results.push({ ok: false, platform: platform.name, error: String(error.message || error).slice(0, 200) }); }
   }
-  return { checked: results.length, discovered: results.reduce((sum, row) => sum + (row.found || 0), 0), results };
+  let evidenceMonitoring = { deferred:true, reason:"not_run" };
+  try { evidenceMonitoring = await monitorEvidence(env); }
+  catch (error) { evidenceMonitoring = { deferred:true, reason:String(error?.message || error).slice(0,180) }; }
+  return { checked: results.length, discovered: results.reduce((sum, row) => sum + (row.found || 0), 0), results, evidenceMonitoring };
 }
 export default {
   async scheduled(_event, env, ctx) { ctx.waitUntil(run(env).then((result) => console.log(JSON.stringify(result))).catch((error) => console.error("download discovery failed", error))); },
