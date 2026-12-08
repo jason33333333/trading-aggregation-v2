@@ -45,11 +45,14 @@ export function selectPlatformsForBatch(platforms,states=[],limit=MAX_PLATFORMS)
 }
 export function classifyPage(url,label="") {
   const v=(url+" "+label).toLowerCase();
-  if(/regulat|license|licen[cs]e|legal|entity/.test(v))return "regulation";
-  if(/fee|pricing|spread|commission|swap|cost/.test(v))return "fees";
-  if(/execution|slippage|order|fill/.test(v))return "spread";
+  // Match the most specific evidence classes before broader commercial/risk terms.
+  if(/complaint|complaints|grievance|dispute|ombudsman|customer[-_ ]?service[-_ ]?case/.test(v))return "complaint";
+  if(/slippage|price[-_ ]?improvement|execution[-_ ]?quality/.test(v))return "slippage";
+  if(/regulat|license|licen[cs]e|legal|entity|authori[sz]ation/.test(v))return "regulation";
+  if(/fee|pricing|spread|commission|swap|cost|charge/.test(v))return "fees";
+  if(/execution|order|fill|trade[-_ ]?execution/.test(v))return "spread";
   if(/deposit|withdraw|funding|payment/.test(v))return "withdrawal";
-  if(/risk|complaint|warning|scam|fraud/.test(v))return "news";
+  if(/risk|warning|scam|fraud|investor[-_ ]?alert/.test(v))return "news";
   if(/instrument|product|market|asset/.test(v))return "other";
   if(/about|company|history/.test(v))return "company";
   return "other";
