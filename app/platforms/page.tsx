@@ -15,11 +15,11 @@ export default async function Platforms() {
   } catch {}
   return <main className="container content-page content-platforms">
     <h1>全球交易平台档案</h1>
-    <p className="muted">优先覆盖外汇、黄金、股票、期货及加密货币。资料按来源与核验状态展示，不接受付费排名或平台广告。</p>
+    <p className="muted">优先覆盖外汇、黄金、股票、期货及加密货币。资料按来源与核验状态展示，不接受付费排名或平台广告。首批 5 家为公开预览档案；“待核验”表示尚未完成本站独立复核，不代表监管背书或投资推荐。</p>
     <p><a className="btn secondary" href="/platform-sources">查看全球金融监管官方查询入口 / Official Regulatory Registers →</a></p>
     {!ready && <div className="notice">数据库尚未连接或初始化。当前不会展示虚构平台资料；准备完成后将自动读取已发布档案。</div>}
-    {ready && rows.length === 0 && <div className="notice">平台档案库已连接，目前尚无经管理员审核并发布的真实平台资料。</div>}
-    {ready && rows.length > 0 && <PlatformDirectory platforms={rows} />}
+    {ready && rows.length === 0 && <div className="notice">平台档案库已连接，目前尚无公开档案。首批档案准备中。</div>}
+    {ready && rows.length > 0 && <><div className="notice">资料透明说明：列表可包含待核验的初步档案。请以对应监管机构登记及开户合同为准；未核验的费用、点差、滑点和投诉信息不会推测或补造。</div><PlatformDirectory platforms={rows} /></>}
     <h2>档案核验标准</h2>
     <div className="card">成立历史｜品牌与法律实体｜监管机构及登记编号｜可交易品种｜点差与佣金｜隔夜费｜入金出金｜订单执行与滑点｜用户评价｜有证据来源的风险记录｜来源链接｜适用条件｜最后更新时间。</div>
   </main>;
