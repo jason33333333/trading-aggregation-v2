@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { allowedHost, classify, extractLinks } from "../workers/platform-download-crawler/index.mjs";
+import { allowedHost, classify, extractLinks, isPublicHttpsUrl } from "../workers/platform-download-crawler/index.mjs";
 
 test("accepts official domain and its subdomains only", () => {
   assert.equal(allowedHost("downloads.example.com", "www.example.com"), true);
@@ -28,4 +28,14 @@ test("extracts only HTTPS platform or official app-store links from official pag
   assert.deepEqual(links.map(x => x.device), ["windows", "ios"]);
   assert.ok(links.every(x => x.url.startsWith("https://")));
   assert.ok(links.every(x => x.url.includes("example.com") || x.url.includes("apps.apple.com")));
+});
+
+test("evidence monitor accepts public HTTPS URLs only", () => {
+  assert.equal(isPublicHttpsUrl("https://register.example.com/firm/123"), true);
+  assert.equal(isPublicHttpsUrl("http://example.com"), false);
+  assert.equal(isPublicHttpsUrl("https://localhost/admin"), false);
+  assert.equal(isPublicHttpsUrl("https://127.0.0.1/private"), false);
+  assert.equal(isPublicHttpsUrl("https://192.168.1.10/private"), false);
+  assert.equal(isPublicHttpsUrl("https://172.20.0.5/private"), false);
+  assert.equal(isPublicHttpsUrl("https://example.com@evil.test/path"), false);
 });
