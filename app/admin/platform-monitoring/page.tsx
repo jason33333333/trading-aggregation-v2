@@ -27,6 +27,9 @@ async function reviewEvent(formData:FormData) {
 export default async function PlatformMonitoringPage({searchParams}:{searchParams:Promise<{result?:string}>}) {
   const {db}=await requireStaff();
   const {result}=await searchParams;
+  const {data:runs,error:runError}=await db.from("platform_evidence_monitor_runs")
+    .select("id,trigger_source,status,started_at,finished_at,duration_ms,platforms_scanned,platforms_succeeded,platforms_failed,evidence_scanned,evidence_succeeded,evidence_failed,alerts_created,error_summary")
+    .order("started_at",{ascending:false}).limit(20);
   const {data:events,error}=await db.from("platform_evidence_change_events")
     .select("id,event_type,previous_value,current_value,detected_at,review_status,platforms(name,name_en,slug),platform_evidence(title,source_name,source_url)")
     .eq("review_status","pending").order("detected_at",{ascending:false}).limit(200);
@@ -38,6 +41,21 @@ export default async function PlatformMonitoringPage({searchParams}:{searchParam
     {result==="invalid"&&<div className="notice" role="status">提交内容无效。</div>}
     {result==="save_error"&&<div className="notice" role="status">保存失败，记录可能已被其他审核员处理，请刷新确认。</div>}
     {error&&<div className="notice">读取监测队列失败：{error.message}。请确认已执行平台证据监测数据库迁移。</div>}
+    <section className="content-section">
+      <div className="admin-heading"><div><h2>最近监测运行</h2><p className="muted">显示最近 20 次自动或手动执行记录。运行日志只供授权人员查看。</p></div></div>
+      {runError&&<div className="notice">运行历史暂不可用：{runError.message}。请确认已执行 platform evidence monitor runs 数据库迁移。</div>}
+      {!runError&&!runs?.length&&<div className="notice">暂无运行记录。下一次监测任务执行后会显示在这里。</div>}
+      {!runError&&!!runs?.length&&<div className="table-wrap"><table><thead><tr><th>开始时间</th><th>触发方式</th><th>状态</th><th>平台</th><th>证据</th><th>提醒</th><th>耗时</th><th>错误摘要</th></tr></thead><tbody>{runs.map((run:any)=><tr key={run.id}>
+        <td>{new Date(run.started_at).toLocaleString("zh-CN")}</td>
+        <td>{run.trigger_source==="scheduled"?"定时任务":"手动运行"}</td>
+        <td>{({running:"运行中",succeeded:"成功",partial:"部分失败",failed:"失败"} as Record<string,string>)[run.status]||run.status}</td>
+        <td>{run.platforms_succeeded}/{run.platforms_scanned} 成功 · {run.platforms_failed} 失败</td>
+        <td>{run.evidence_succeeded}/{run.evidence_scanned} 成功 · {run.evidence_failed} 失败</td>
+        <td>{run.alerts_created}</td>
+        <td>{run.duration_ms==null?"—":(run.duration_ms/1000).toFixed(1)+" 秒"}</td>
+        <td>{run.error_summary||"—"}</td>
+      </tr>)}</tbody></table></div>}
+    </section>
     {!error&&<p className="muted">待复核事件：{events?.length??0}。系统监测 HTTP 可访问性、跳转域名及 ETag / Last-Modified 元数据；元数据变化不代表监管内容发生实质变化。</p>}
     {!events?.length&&!error&&<div className="notice">当前没有待复核事件。</div>}
     <section className="grid">{(events??[]).map((event:any)=><article className="card" key={event.id}>
