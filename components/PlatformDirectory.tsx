@@ -11,14 +11,14 @@ type Platform = {
 const markets = [
   {key:"forex",label:"外汇市场",aliases:["外汇","forex","spot currencies","currencies"]},
   {key:"gold",label:"黄金及贵金属",aliases:["黄金","贵金属","gold","precious metals","us spot gold"]},
-  {key:"stocks",label:"股票市场",aliases:["股票","stocks","shares","equities"]},
+  {key:"stocks",label:"股票市场",aliases:["股票","股份","股市","stocks","shares","equities"]},
   {key:"futures",label:"期货市场",aliases:["期货","futures"]},
   {key:"crypto",label:"加密资产市场",aliases:["加密货币","加密资产","cryptocurrency","crypto"]},
-  {key:"indices",label:"指数市场",aliases:["指数","indices"]},
+  {key:"indices",label:"指数市场",aliases:["指数","股指","指数期货","indices"]},
   {key:"commodities",label:"大宗商品",aliases:["大宗商品","商品","commodities"]},
-  {key:"bonds",label:"债券市场",aliases:["债券","bonds"]},
-  {key:"options",label:"期权市场",aliases:["期权","options"]},
-  {key:"funds",label:"基金及ETF",aliases:["基金","共同基金","etf","funds"]},
+  {key:"bonds",label:"债券市场",aliases:["债券","国债","公司债","bonds"]},
+  {key:"options",label:"期权市场",aliases:["期权","股票期权","指数期权","options"]},
+  {key:"funds",label:"基金及ETF",aliases:["基金","共同基金","交易所交易基金","etf","funds"]},
 ];
 const verification:Record<string,string>={verified:"已核验",partially_verified:"部分核验",under_review:"审核中",unverified:"待核验",pending_staff_review:"待人工复核"};
 function getMarkets(p:Platform) {
