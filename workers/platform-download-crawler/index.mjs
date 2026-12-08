@@ -122,12 +122,12 @@ export function isPublicHttpsUrl(value) {
 }
 
 export function normalizeEvidenceText(html) {
-  return html.replace(/<!--[\\s\\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi, " ")
+  return html.replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\\1\s*>/gi, " ")
     .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
     .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
-    .replace(/\\s+/g, " ").trim();
+    .replace(/\s+/g, " ").trim();
 }
 async function fetchEvidenceContent(sourceUrl) {
   let current=sourceUrl, response;
@@ -179,7 +179,8 @@ async function monitorEvidence(env) {
     const lookup = new URLSearchParams({select:"id,last_http_status,last_final_url,last_etag,last_modified,last_checked_at,consecutive_failures",evidence_id:"eq."+item.id,limit:"1"});
     const previousRows = await db(env,"platform_evidence_monitoring?"+lookup.toString());
     const previous = previousRows?.[0] || null;
-    let status = null, finalUrl = item.source_url, etag = null, lastModified = null, errorText = null;\n    let contentSnapshot = null;
+    let status = null, finalUrl = item.source_url, etag = null, lastModified = null, errorText = null;
+    let contentSnapshot = null;
     try {
       const response = await fetch(item.source_url, {
         method:"HEAD", redirect:"follow",
