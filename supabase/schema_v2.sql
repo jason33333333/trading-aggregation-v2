@@ -73,6 +73,26 @@ create table if not exists public.platform_evidence (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.platform_regulatory_sources (
+  id uuid primary key default gen_random_uuid(),
+  source_key text not null unique,
+  regulator_name text not null,
+  regulator_name_en text not null,
+  country_code text not null,
+  jurisdiction text not null,
+  register_name text not null,
+  register_name_en text not null,
+  registry_url text not null,
+  coverage_zh text not null default '',
+  coverage_en text not null default '',
+  lookup_method text not null default 'search_portal' check (lookup_method in ('search_portal','download','api')),
+  source_status text not null default 'active' check (source_status in ('active','maintenance','retired')),
+  official_domain_verified boolean not null default false,
+  last_checked_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.platform_observations (
   id uuid primary key default gen_random_uuid(),
   platform_id uuid not null references public.platforms(id) on delete cascade,
@@ -308,6 +328,7 @@ end $$;
 create index if not exists platforms_public_directory_idx on public.platforms(category, published, name);
 create index if not exists platforms_verification_idx on public.platforms(verification_status, updated_at desc);
 create index if not exists platform_evidence_platform_idx on public.platform_evidence(platform_id, observed_at desc);
+create index if not exists platform_regulatory_sources_country_idx on public.platform_regulatory_sources(country_code, source_status, regulator_name);
 create index if not exists platform_observations_lookup_idx on public.platform_observations(platform_id, instrument, observation_type, observed_at desc);
 create index if not exists platform_reviews_public_idx on public.platform_reviews(platform_id, status, created_at desc);
 create index if not exists platform_history_platform_idx on public.platform_history(platform_id, created_at desc);
@@ -326,6 +347,7 @@ create index if not exists admin_audit_logs_created_idx on public.admin_audit_lo
 alter table public.profiles enable row level security;
 alter table public.platforms enable row level security;
 alter table public.platform_evidence enable row level security;
+alter table public.platform_regulatory_sources enable row level security;
 alter table public.platform_observations enable row level security;
 alter table public.platform_reviews enable row level security;
 alter table public.platform_history enable row level security;
@@ -348,6 +370,7 @@ begin
     where schemaname='public'
       and policyname in (
         'profiles_select_self_staff','platforms_select_public_staff','platforms_staff_all',
+        'platform_regulatory_sources_public_read','platform_regulatory_sources_staff_all',
         'evidence_select_public_staff','evidence_staff_all','observations_select_approved_staff',
         'observations_verified_insert','observations_staff_update','reviews_select_visible',
         'reviews_verified_insert','reviews_staff_update','history_select_staff',
@@ -370,6 +393,10 @@ create policy profiles_select_self_staff on public.profiles
 create policy platforms_select_public_staff on public.platforms
   for select using (published=true or public.is_staff());
 create policy platforms_staff_all on public.platforms
+  for all using (public.is_staff()) with check (public.is_staff());
+create policy platform_regulatory_sources_public_read on public.platform_regulatory_sources
+  for select using (source_status <> 'retired');
+create policy platform_regulatory_sources_staff_all on public.platform_regulatory_sources
   for all using (public.is_staff()) with check (public.is_staff());
 
 create policy evidence_select_public_staff on public.platform_evidence
@@ -468,6 +495,9 @@ create policy audit_admin_select on public.admin_audit_logs
   for select using (public.is_admin());
 create policy audit_staff_insert on public.admin_audit_logs
   for insert with check (actor_id=auth.uid() and public.is_staff());
+
+grant select on public.platform_regulatory_sources to anon, authenticated;
+grant insert, update, delete on public.platform_regulatory_sources to authenticated;
 
 -- Keep internal helpers unavailable to anonymous users.
 revoke all on function public.is_staff() from public, anon;
