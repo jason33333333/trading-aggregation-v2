@@ -361,9 +361,16 @@ export default {
               hasError: Boolean(latest.error_summary),
             };
           }
-        } catch {
-          // Public health output intentionally excludes raw database errors and credentials.
+        } catch (error) {
+          // Expose only a coarse HTTP class; never return response bodies, URLs, headers, or secrets.
+          const message = String(error?.message || "");
+          const statusMatch = message.match(/Supabase REST request failed \((\d{3})\)/);
           health.database = "unavailable";
+          health.databaseErrorCode = statusMatch
+            ? "supabase_http_" + statusMatch[1]
+            : message.includes("fetch") || message.includes("network")
+              ? "network_error"
+              : "request_error";
         }
       } else {
         health.database = "credentials_missing";
