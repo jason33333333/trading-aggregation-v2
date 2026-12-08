@@ -344,7 +344,18 @@ export async function validatePendingSources(env, now = new Date()) {
 
 export async function runScheduledCollection(env, now = new Date()) {
   requireConfig(env);
-  const sourceValidation = await validatePendingSources(env, now);
+  let sourceValidation;
+  try {
+    sourceValidation = await validatePendingSources(env, now);
+  } catch (error) {
+    // Source-validation schema may not be migrated yet. Keep the established
+    // SEC/verified-source ingestion path running and report validation as deferred.
+    sourceValidation = {
+      skipped: true,
+      reason: "source validation deferred; apply the official-source validation migration",
+      error: String(error?.message || "validation unavailable").slice(0, 240),
+    };
+  }
   if (env.NEWS_INGESTION_ENABLED !== "true") {
     return { skipped: true, reason: "NEWS_INGESTION_ENABLED is not true", sourceValidation };
   }
