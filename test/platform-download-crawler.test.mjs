@@ -44,3 +44,20 @@ test("normalizes evidence HTML while removing script noise", async () => {
   const { normalizeEvidenceText } = await import("../workers/platform-download-crawler/index.mjs");
   assert.equal(normalizeEvidenceText("<h1>License</h1><script>noise()</script><p>Firm&nbsp; No. 123</p>"), "License Firm No. 123");
 });
+
+test("evidence monitor rejects non-public IPv4 ranges and IPv6 literals", () => {
+  for (const url of [
+    "https://0.1.2.3/", "https://100.64.0.1/", "https://100.127.255.254/",
+    "https://198.18.0.1/", "https://198.19.255.254/", "https://198.51.100.2/",
+    "https://203.0.113.9/", "https://224.0.0.1/", "https://255.255.255.255/",
+    "https://[::1]/", "https://[::ffff:127.0.0.1]/", "https://[fe80::1]/"
+  ]) assert.equal(isPublicHttpsUrl(url), false, url);
+  assert.equal(isPublicHttpsUrl("https://8.8.8.8/"), true);
+  assert.equal(isPublicHttpsUrl("https://1.1.1.1/"), true);
+});
+
+test("evidence monitor rejects unsafe URL schemes and credentials", () => {
+  assert.equal(isPublicHttpsUrl("http://8.8.8.8/"), false);
+  assert.equal(isPublicHttpsUrl("https://user:pass@example.com/"), false);
+  assert.equal(isPublicHttpsUrl("https://printer.local/"), false);
+});
