@@ -20,3 +20,15 @@ test("classifies research leads without asserting verification",()=>{
  assert.equal(classifyPage("https://example.com/pricing","Fees"),"fees");
  assert.equal(classifyPage("https://example.com/funding","Withdrawals"),"withdrawal");
 });
+
+test("health endpoint reports crawler identity without database access",async()=>{
+ const {default:worker}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const response=await worker.fetch(new Request("https://crawler.example/health"),{});
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{ok:true,worker:"platform-profile-research-crawler"});
+});
+test("manual run endpoint rejects requests without the trigger secret",async()=>{
+ const {default:worker}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const response=await worker.fetch(new Request("https://crawler.example/run",{method:"POST"}),{});
+ assert.equal(response.status,401);
+});
