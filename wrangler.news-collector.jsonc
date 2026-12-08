@@ -8,6 +8,7 @@
   },
   "vars": {
     "NEWS_INGESTION_ENABLED": "true",
-    "NEWS_AUTO_PUBLISH_ENABLED": "true"
+    "NEWS_AUTO_PUBLISH_ENABLED": "true",
+    "NEWS_SOURCE_VALIDATION_ENABLED": "true"
   }
 }

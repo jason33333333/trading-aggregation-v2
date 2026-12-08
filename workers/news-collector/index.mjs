@@ -248,11 +248,106 @@ async function collectSource(env, source, now) {
   }
 }
 
-export async function runScheduledCollection(env, now = new Date()) {
-  if (env.NEWS_INGESTION_ENABLED !== "true") {
-    return { skipped: true, reason: "NEWS_INGESTION_ENABLED is not true" };
+export async function validatePendingSources(env, now = new Date()) {
+  if (env.NEWS_SOURCE_VALIDATION_ENABLED !== "true") {
+    return { skipped: true, reason: "source validation is disabled", checked: 0, activated: 0 };
   }
   requireConfig(env);
+  const userAgent = String(env.NEWS_USER_AGENT || "").trim();
+  if (!userAgent || !userAgent.includes("@") || !userAgent.includes(".")) {
+    return { skipped: true, reason: "declared NEWS_USER_AGENT is not configured", checked: 0, activated: 0 };
+  }
+  const query = new URLSearchParams({
+    select: "id,source_key,name,source_type,website_url,feed_url,allowed_hosts,verification_evidence_url,validation_success_count,last_validation_at",
+    status: "eq.pending_review",
+    verification_status: "eq.unverified",
+    collection_method: "in.(rss,atom)",
+    order: "source_key.asc",
+    limit: "10",
+  });
+  const sources = await supabase(env, "information_sources?" + query.toString());
+  const results = [];
+  let activated = 0;
+  for (const source of sources || []) {
+    const lastValidation = source.last_validation_at ? Date.parse(source.last_validation_at) : 0;
+    if (lastValidation && now.getTime() - lastValidation < 25 * 60000) {
+      results.push({ source: source.source_key, skipped: "validation interval not reached" });
+      continue;
+    }
+    try {
+      if (!source.verification_evidence_url) throw new Error("official verification evidence URL is missing");
+      const website = new URL(source.website_url);
+      const feed = new URL(source.feed_url);
+      const evidence = new URL(source.verification_evidence_url);
+      if (website.protocol !== "https:" || feed.protocol !== "https:" || evidence.protocol !== "https:") {
+        throw new Error("website, feed, and evidence URLs must use HTTPS");
+      }
+      if (website.hostname !== feed.hostname || website.hostname !== evidence.hostname) {
+        throw new Error("website, feed, and evidence must share the official host");
+      }
+      if (!Array.isArray(source.allowed_hosts) || !source.allowed_hosts.includes(feed.hostname)) {
+        throw new Error("feed host is not in the explicit allowlist");
+      }
+      if (!["government", "regulator", "exchange"].includes(source.source_type)) {
+        throw new Error("only official government, regulator, or exchange sources can be promoted");
+      }
+      const items = await fetchFeed(source.feed_url, {
+        allowedHosts: source.allowed_hosts,
+        sourceId: source.id,
+        sourceName: source.name,
+        timeoutMs: 10000,
+        maxBytes: 1024 * 1024,
+        fetchImpl: (url, options) => fetch(url, {
+          ...options,
+          headers: { ...options.headers, "User-Agent": userAgent },
+        }),
+      });
+      if (!items.length) throw new Error("feed returned no parseable HTTPS article entries");
+      const successCount = Number(source.validation_success_count || 0) + 1;
+      const promote = successCount >= 2;
+      await supabase(env, "information_sources?id=eq." + encodeURIComponent(source.id), {
+        method: "PATCH",
+        body: {
+          validation_success_count: successCount,
+          last_validation_at: now.toISOString(),
+          last_validation_error: null,
+          ...(promote ? {
+            verification_status: "verified",
+            status: "active",
+            last_checked_at: now.toISOString(),
+          } : {}),
+        },
+        prefer: "return=minimal",
+      });
+      if (promote) activated++;
+      results.push({
+        source: source.source_key,
+        parseableItems: items.length,
+        consecutiveSuccesses: successCount,
+        activated: promote,
+      });
+    } catch (error) {
+      await supabase(env, "information_sources?id=eq." + encodeURIComponent(source.id), {
+        method: "PATCH",
+        body: {
+          validation_success_count: 0,
+          last_validation_at: now.toISOString(),
+          last_validation_error: String(error?.message || "validation failed").slice(0, 500),
+        },
+        prefer: "return=minimal",
+      });
+      results.push({ source: source.source_key, error: String(error?.message || "validation failed").slice(0, 240) });
+    }
+  }
+  return { skipped: false, checked: results.length, activated, results };
+}
+
+export async function runScheduledCollection(env, now = new Date()) {
+  requireConfig(env);
+  const sourceValidation = await validatePendingSources(env, now);
+  if (env.NEWS_INGESTION_ENABLED !== "true") {
+    return { skipped: true, reason: "NEWS_INGESTION_ENABLED is not true", sourceValidation };
+  }
   const sources = await supabase(
     env,
     "information_sources?select=id,source_key,name,source_type,website_url,feed_url,allowed_hosts,verification_status,source_trust_score,poll_interval_minutes,last_checked_at&status=eq.active&verification_status=eq.verified&collection_method=in.(rss,atom)&order=source_key.asc&limit=" + MAX_SOURCES_PER_RUN,
@@ -273,7 +368,7 @@ export async function runScheduledCollection(env, now = new Date()) {
       else results.push({ source: source.source_key, error: message.slice(0, 300) });
     }
   }
-  return { skipped: false, sources: results.length, results };
+  return { skipped: false, sources: results.length, results, sourceValidation };
 }
 
 export default {
