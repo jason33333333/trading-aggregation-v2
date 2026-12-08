@@ -29,7 +29,7 @@ async function addRecord(formData:FormData) {
   const {data,error}=await db.from("platform_regulatory_records").insert({
     platform_id:platformId,entity_name:entityName,jurisdiction,regulator_name:regulator,
     registration_number:number,register_url:url,authorization_scope:scope,record_status:status,
-    verification_status:"unverified",checked_at:new Date().toISOString(),source_checked_at:new Date().toISOString(),created_by:user.id
+    verification_status:"unverified",created_by:user.id
   }).select("id").maybeSingle();
   if(error||!data) { console.error("[platform regulatory] create failed",{code:error?.code,message:error?.message}); redirect("/admin/platform-regulatory?result=save_error"); }
   await db.from("admin_audit_logs").insert({actor_id:user.id,action:"platform_regulatory_record_added",target_type:"platform",target_id:platformId,details:{entity_name:entityName,jurisdiction,regulator,registration_number:number,register_url:url}});
@@ -44,9 +44,12 @@ async function reviewRecord(formData:FormData) {
   const platformId=String(formData.get("platform_id")||"");
   const decision=String(formData.get("decision")||"");
   const note=String(formData.get("review_note")||"").trim().slice(0,1000);
-  if(!id||!platformId||!decisions.includes(decision as typeof decisions[number])) redirect("/admin/platform-regulatory?result=invalid");
+  if(!id||!platformId||!decisions.includes(decision as typeof decisions[number])||(decision==="verified"&&note.length<8)) redirect("/admin/platform-regulatory?result=invalid");
+  const reviewedAt=new Date().toISOString();
   const {data,error}=await db.from("platform_regulatory_records").update({
-    verification_status:decision,notes:note,reviewed_by:user.id,reviewed_at:new Date().toISOString()
+    verification_status:decision,notes:note,reviewed_by:user.id,reviewed_at:reviewedAt,
+    checked_at:decision==="verified"?reviewedAt:null,
+    source_checked_at:decision==="verified"?reviewedAt:null
   }).eq("id",id).eq("platform_id",platformId).select("id").maybeSingle();
   if(error||!data) { console.error("[platform regulatory] review failed",{code:error?.code,message:error?.message}); redirect("/admin/platform-regulatory?result=review_error"); }
   await db.from("admin_audit_logs").insert({actor_id:user.id,action:"platform_regulatory_record_reviewed",target_type:"platform_regulatory_record",target_id:id,details:{platform_id:platformId,decision,note}});
@@ -83,8 +86,8 @@ export default async function PlatformRegulatoryAdmin({searchParams}:{searchPara
     <section><h2>登记记录（{records?.length??0}）</h2>{!records?.length?<div className="notice">尚无监管登记线索。添加后在此逐条复核。</div>:<div className="grid">{records.map(r=><article className="card" key={r.id}>
       <span className="tag">{verifyNames[r.verification_status]||r.verification_status} · {statusNames[r.record_status]||r.record_status}</span>
       <h3>{r.entity_name}</h3><p>{names.get(r.platform_id)||"未知平台"} · {r.jurisdiction}</p><p><strong>{r.regulator_name}</strong> · {r.registration_number||"未提供编号"}</p><p>{r.authorization_scope||"未记录授权范围"}</p><p><a href={r.register_url} target="_blank" rel="noreferrer">打开监管机构原始登记 ↗</a></p>
-      <p className="muted">核验记录时间：{r.checked_at?new Date(r.checked_at).toLocaleString("zh-CN"):"未记录"} · 最近审核：{r.reviewed_at?new Date(r.reviewed_at).toLocaleString("zh-CN"):"尚未审核"}</p>
-      <form action={reviewRecord} className="form"><input type="hidden" name="record_id" value={r.id}/><input type="hidden" name="platform_id" value={r.platform_id}/><label>审核备注<input name="review_note" maxLength={1000} defaultValue={r.notes||""} placeholder="记录实体匹配依据、授权范围及核验日期"/></label><div className="actions"><button className="btn" name="decision" value="verified">核验通过并公开</button><button className="btn secondary" name="decision" value="corroborated">交叉印证</button><button className="btn secondary" name="decision" value="disputed">存在争议</button><button className="btn secondary" name="decision" value="unverified">重置待核验</button></div></form>
+      <p className="muted">官方登记核验时间：{r.checked_at?new Date(r.checked_at).toLocaleString("zh-CN"):"尚未核验"} · 最近审核：{r.reviewed_at?new Date(r.reviewed_at).toLocaleString("zh-CN"):"尚未审核"}</p>
+      <form action={reviewRecord} className="form"><input type="hidden" name="record_id" value={r.id}/><input type="hidden" name="platform_id" value={r.platform_id}/><label>审核备注<input name="review_note" required maxLength={1000} defaultValue={r.notes||""} placeholder="记录实体匹配依据、授权范围及核验日期"/></label><div className="actions"><button className="btn" name="decision" value="verified">核验通过并公开</button><button className="btn secondary" name="decision" value="corroborated">交叉印证</button><button className="btn secondary" name="decision" value="disputed">存在争议</button><button className="btn secondary" name="decision" value="unverified">重置待核验</button></div></form>
     </article>)}</div>}</section>
   </main>;
 }
