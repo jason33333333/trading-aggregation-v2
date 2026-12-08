@@ -22,8 +22,8 @@ export default function ChartsPage() {
       <section className="notice" aria-label="行情数据说明">
         <strong>数据与使用说明：</strong>
         图表及行情数据由 Wickline 和其数据源提供，并非交易聚合自行报价。不同市场的数据可能延迟、缺失或受地区限制。
-        加密货币行情可直接使用；股票、ETF、指数及外汇历史数据可能需要用户自行配置 Twelve Data API Key。
-        黄金快捷入口 GC=F 代表黄金期货，并非 XAUUSD 现货。模拟交易仅用于练习，不会向真实经纪商发送订单。
+        加密货币行情可直接使用；股票、ETF、指数、外汇及 XAU/USD 现货历史数据可能需要用户自行配置 Twelve Data API Key。
+        XAUUSD=X 通过 Twelve Data 映射为 XAU/USD 现货；GC=F 是黄金期货，两者报价可能不同。现货实时更新取决于数据源可用性。模拟交易仅用于练习，不会向真实经纪商发送订单。
       </section>
 
       <ChartWorkspace />
