@@ -19,6 +19,10 @@ test("classifies research leads without asserting verification",()=>{
  assert.equal(classifyPage("https://example.com/regulation","License"),"regulation");
  assert.equal(classifyPage("https://example.com/pricing","Fees"),"fees");
  assert.equal(classifyPage("https://example.com/funding","Withdrawals"),"withdrawal");
+ assert.equal(classifyPage("https://example.com/trading-costs/slippage","Execution quality"),"slippage");
+ assert.equal(classifyPage("https://example.com/customer-complaints","Customer complaints"),"complaint");
+ assert.equal(classifyPage("https://example.com/execution","Order execution"),"spread");
+ assert.equal(classifyPage("https://example.com/risk-warning","Investor warning"),"news");
 });
 
 test("health endpoint reports crawler identity without database access",async()=>{
