@@ -39,3 +39,8 @@ test("evidence monitor accepts public HTTPS URLs only", () => {
   assert.equal(isPublicHttpsUrl("https://172.20.0.5/private"), false);
   assert.equal(isPublicHttpsUrl("https://example.com@evil.test/path"), false);
 });
+
+test("normalizes evidence HTML while removing script noise", async () => {
+  const { normalizeEvidenceText } = await import("../workers/platform-download-crawler/index.mjs");
+  assert.equal(normalizeEvidenceText("<h1>License</h1><script>noise()</script><p>Firm&nbsp; No. 123</p>"), "License Firm No. 123");
+});
