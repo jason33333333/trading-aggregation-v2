@@ -31,7 +31,7 @@ export default async function PlatformMonitoringPage({searchParams}:{searchParam
     .select("id,trigger_source,status,started_at,finished_at,duration_ms,platforms_scanned,platforms_succeeded,platforms_failed,evidence_scanned,evidence_succeeded,evidence_failed,alerts_created,error_summary")
     .order("started_at",{ascending:false}).limit(20);
   const {data:events,error}=await db.from("platform_evidence_change_events")
-    .select("id,event_type,previous_value,current_value,detected_at,review_status,platforms(name,name_en,slug),platform_evidence(title,source_name,source_url)")
+    .select("id,event_type,previous_value,current_value,previous_excerpt,current_excerpt,excerpt_truncated,detected_at,review_status,platforms(name,name_en,slug),platform_evidence(title,source_name,source_url)")
     .eq("review_status","pending").order("detected_at",{ascending:false}).limit(200);
   const labels:Record<string,string>={http_error:"来源无法访问 / HTTP 错误",redirect_domain_changed:"来源跳转域名变化",source_metadata_changed:"来源页面元数据变化",source_content_changed:"来源网页正文内容变化"};
   return <main className="container content-page">
@@ -64,7 +64,9 @@ export default async function PlatformMonitoringPage({searchParams}:{searchParam
       <p><strong>证据：</strong>{event.platform_evidence?.title||"未命名证据"} · {event.platform_evidence?.source_name||"来源待识别"}</p>
       <p><a href={event.platform_evidence?.source_url||"#"} target="_blank" rel="noreferrer">打开原始来源 ↗</a></p>
       <p className="muted">发现时间：{new Date(event.detected_at).toLocaleString("zh-CN")}</p>
-      <div className="notice"><strong>变化前</strong><pre>{event.previous_value||"无记录"}</pre><strong>变化后</strong><pre>{event.current_value||"无记录"}</pre></div>
+      <div className="notice"><strong>变化标识</strong><pre>{event.previous_value||"无记录"} → {event.current_value||"无记录"}</pre></div>
+      {event.event_type==="source_content_changed"&&<div className="notice"><strong>正文差异摘要（限长片段）</strong><p><strong>变化前：</strong></p><pre>{event.previous_excerpt||"未保存旧版差异片段"}</pre><p><strong>变化后：</strong></p><pre>{event.current_excerpt||"未保存新版差异片段"}</pre>{event.excerpt_truncated&&<p className="muted">差异片段已截断；请打开原始来源核对完整上下文。</p>}</div>}
+      {event.event_type!=="source_content_changed"&&<div className="notice"><strong>变化前</strong><pre>{event.previous_value||"无记录"}</pre><strong>变化后</strong><pre>{event.current_value||"无记录"}</pre></div>}
       <form action={reviewEvent} className="form"><input type="hidden" name="event_id" value={event.id}/><label>复核备注<input name="note" maxLength={1000} placeholder="记录是否为有效来源变化"/></label><div className="actions"><button className="btn" name="decision" value="reviewed">已复核</button><button className="btn secondary" name="decision" value="dismissed">忽略此提醒</button></div></form>
     </article>)}</section>
   </main>;
