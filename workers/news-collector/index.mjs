@@ -254,7 +254,7 @@ export async function validatePendingSources(env, now = new Date()) {
   }
   requireConfig(env);
   const userAgent = String(env.NEWS_USER_AGENT || "").trim();
-  if (!userAgent || !/[^\\s@]+@[^\\s@]+\\.[^\\s@]+/.test(userAgent)) {
+  if (!userAgent || !userAgent.includes("@") || !userAgent.includes(".")) {
     return { skipped: true, reason: "declared NEWS_USER_AGENT is not configured", checked: 0, activated: 0 };
   }
   const query = new URLSearchParams({
