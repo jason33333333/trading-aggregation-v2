@@ -139,10 +139,25 @@ async function scanOne(env,platform){
 }
 async function run(env){
   if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY)throw new Error("Missing Supabase configuration");
-  const rows=await db(env,"platforms?select=id,name,website_url&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORMS);
-  const results=[];
-  for(const p of rows||[]){try{results.push({ok:true,...await scanOne(env,p)});}catch(e){results.push({ok:false,platform:p.name,error:String(e.message||e).slice(0,180)});}}
-  return {checked:results.length,evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),results};
+  const startedAt=Date.now();
+  let runId=null;
+  try {
+    const inserted=await db(env,"platform_profile_research_runs",{method:"POST",prefer:"return=representation",body:{status:"running",started_at:new Date(startedAt).toISOString()}});
+    runId=inserted?.[0]?.id||null;
+  } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
+  try {
+    const rows=await db(env,"platforms?select=id,name,website_url&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORMS);
+    const results=[];
+    for(const p of rows||[]){try{results.push({ok:true,...await scanOne(env,p)});}catch(e){results.push({ok:false,platform:p.name,error:String(e.message||e).slice(0,180)});}}
+    const summary={checked:results.length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
+    if(runId) try {
+      await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:summary.failed_pages||results.some(x=>!x.ok)?"partial":"succeeded",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,platforms_scanned:summary.checked,pages_scanned:summary.pages_seen,evidence_added:summary.evidence_added,duplicates:summary.duplicates,failed_pages:summary.failed_pages,results}});
+    } catch(e) { console.error("could not finalize research run history",String(e.message||e).slice(0,160)); }
+    return {...summary,run_id:runId};
+  } catch(e) {
+    if(runId) try { await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:"failed",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,error_summary:String(e.message||e).slice(0,500)}}); } catch {}
+    throw e;
+  }
 }
 export default {
   async scheduled(_event,env,ctx){ctx.waitUntil(run(env).then(r=>console.log(JSON.stringify(r))).catch(e=>console.error("platform profile research failed",e)));},
