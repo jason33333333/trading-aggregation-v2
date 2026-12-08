@@ -12,7 +12,7 @@ const fieldLabels: Record<string,string> = {
 };
 function StructuredData({value,emptyText}:{value:unknown;emptyText:string}) {
   let data=value;
-  if(typeof data==="string") { try { data=JSON.parse(data); } catch { return <p>{data}</p>; } }
+  if(typeof data==="string") { try { data=JSON.parse(data); } catch { return <p>{String(data)}</p>; } }
   if(data===null||data===undefined||data===""||(Array.isArray(data)&&data.length===0)||(typeof data==="object"&&!Array.isArray(data)&&Object.keys(data as object).length===0)) return <p className="muted">{emptyText}</p>;
   const render=(v:any,path:string):any=>{
     if(v===null||v===undefined||v==="") return <span className="muted">暂无</span>;
