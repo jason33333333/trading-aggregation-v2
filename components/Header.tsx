@@ -20,6 +20,7 @@ const roleLabels: Record<string, string> = {
 
 const navItems = [
   { href: "/platforms", label: "平台目录" },
+  { href: "/charts", label: "行情图表" },
   { href: "/news", label: "金融资讯" },
   { href: "/academy", label: "知识学院" },
   { href: "/forum", label: "交易者社区" },
@@ -61,8 +62,6 @@ export function Header() {
 
     void syncAccount();
     const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
-      // Defer the profile refresh outside the auth callback to avoid holding
-      // Supabase's internal auth lock while performing another auth request.
       Promise.resolve().then(() => { void syncAccount(); });
     });
     return () => {
