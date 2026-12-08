@@ -525,7 +525,7 @@ export default {
         });
       } catch (error) {
         const message = String(error?.message || "");
-        const statusMatch = message.match(/Supabase REST request failed \\((\\d{3})\\)/);
+        const statusMatch = message.match(/Supabase REST request failed \((\d{3})\)/);
         return Response.json({
           service: "trading-aggregation-news-collector",
           status: "unavailable",
