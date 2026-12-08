@@ -188,21 +188,78 @@ async function monitorEvidence(env) {
   return {checked:results.length,failed:results.filter(x=>!x.ok).length,alerts:results.filter(x=>x.redirectChanged||!x.ok).length,results};
 }
 
-async function run(env) {
+async function run(env, triggerSource = "manual") {
   requireConfig(env);
-  const platforms = await db(env, "platforms?select=id,name,website_url,verification_status&published=eq.true&verification_status=eq.verified&website_url=not.is.null&order=name.asc&limit=" + MAX_PLATFORMS_PER_RUN);
-  const results = [];
-  for (const platform of platforms || []) {
-    try { results.push({ ok: true, ...await scanPlatform(env, platform) }); }
-    catch (error) { results.push({ ok: false, platform: platform.name, error: String(error.message || error).slice(0, 200) }); }
+  const startedAt = Date.now();
+  const startedIso = new Date(startedAt).toISOString();
+  let runId = null;
+  try {
+    const created = await db(env, "platform_evidence_monitor_runs", {
+      method: "POST",
+      body: { trigger_source: triggerSource, status: "running", started_at: startedIso },
+      prefer: "return=representation"
+    });
+    runId = created?.[0]?.id || null;
+  } catch (error) {
+    // Older deployments may not have applied the run-history migration yet.
+    console.warn("monitor run history unavailable:", String(error?.message || error).slice(0, 180));
   }
-  let evidenceMonitoring = { deferred:true, reason:"not_run" };
-  try { evidenceMonitoring = await monitorEvidence(env); }
-  catch (error) { evidenceMonitoring = { deferred:true, reason:String(error?.message || error).slice(0,180) }; }
-  return { checked: results.length, discovered: results.reduce((sum, row) => sum + (row.found || 0), 0), results, evidenceMonitoring };
+  try {
+    const platforms = await db(env, "platforms?select=id,name,website_url,verification_status&published=eq.true&verification_status=eq.verified&website_url=not.is.null&order=name.asc&limit=" + MAX_PLATFORMS_PER_RUN);
+    const results = [];
+    for (const platform of platforms || []) {
+      try { results.push({ ok: true, ...await scanPlatform(env, platform) }); }
+      catch (error) { results.push({ ok: false, platform: platform.name, error: String(error.message || error).slice(0, 200) }); }
+    }
+    let evidenceMonitoring = { deferred: true, reason: "not_run" };
+    try { evidenceMonitoring = await monitorEvidence(env); }
+    catch (error) { evidenceMonitoring = { deferred: true, reason: String(error?.message || error).slice(0, 180) }; }
+    const evidenceRows = evidenceMonitoring.results || [];
+    const platformFailures = results.filter(row => !row.ok).length;
+    const evidenceFailures = evidenceRows.filter(row => !row.ok).length;
+    const alerts = evidenceMonitoring.alerts || 0;
+    const hasFailures = platformFailures > 0 || evidenceFailures > 0 || !!evidenceMonitoring.deferred;
+    const summary = {
+      checked: results.length,
+      discovered: results.reduce((sum, row) => sum + (row.found || 0), 0),
+      results,
+      evidenceMonitoring
+    };
+    if (runId) {
+      await db(env, "platform_evidence_monitor_runs?id=eq." + runId, {
+        method: "PATCH",
+        body: {
+          status: hasFailures ? "partial" : "succeeded",
+          finished_at: new Date().toISOString(),
+          duration_ms: Date.now() - startedAt,
+          platforms_scanned: results.length,
+          platforms_succeeded: results.length - platformFailures,
+          platforms_failed: platformFailures,
+          evidence_scanned: evidenceRows.length,
+          evidence_succeeded: evidenceRows.length - evidenceFailures,
+          evidence_failed: evidenceFailures,
+          alerts_created: alerts,
+          error_summary: [evidenceMonitoring.reason, ...results.filter(row => !row.ok).map(row => row.error), ...evidenceRows.filter(row => !row.ok).map(row => row.error || row.reason)].filter(Boolean).join(" | ").slice(0, 1500)
+        },
+        prefer: "return=minimal"
+      });
+    }
+    return { ...summary, runId, durationMs: Date.now() - startedAt };
+  } catch (error) {
+    if (runId) {
+      try {
+        await db(env, "platform_evidence_monitor_runs?id=eq." + runId, {
+          method: "PATCH",
+          body: { status: "failed", finished_at: new Date().toISOString(), duration_ms: Date.now() - startedAt, error_summary: String(error?.message || error).slice(0, 1500) },
+          prefer: "return=minimal"
+        });
+      } catch (logError) { console.error("failed to finalize monitor run log", logError); }
+    }
+    throw error;
+  }
 }
 export default {
-  async scheduled(_event, env, ctx) { ctx.waitUntil(run(env).then((result) => console.log(JSON.stringify(result))).catch((error) => console.error("download discovery failed", error))); },
+  async scheduled(_event, env, ctx) { ctx.waitUntil(run(env, "scheduled").then((result) => console.log(JSON.stringify(result))).catch((error) => console.error("download discovery failed", error))); },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return Response.json({ ok: true, worker: "platform-download-link-crawler" });
