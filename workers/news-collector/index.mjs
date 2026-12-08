@@ -495,6 +495,44 @@ export default {
         health.checks.latestRunSucceeded;
       return Response.json({ ...health, status: ok ? "ready" : "degraded" }, { status: ok ? 200 : 503 });
     }
+    if (request.method === "GET" && url.pathname === "/sources") {
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return Response.json({ service: "trading-aggregation-news-collector", status: "unavailable", reason: "database_credentials_missing" }, { status: 503 });
+      }
+      try {
+        const rows = await supabase(env,
+          "information_sources?select=source_key,name,source_type,country_code,status,verification_status,validation_success_count,last_validation_at,last_validation_error,last_success_at&source_type=in.(government,regulator,exchange)&order=source_key.asc&limit=100");
+        const sources = (rows || []).map((source) => ({
+          sourceKey: source.source_key,
+          name: source.name,
+          sourceType: source.source_type,
+          countryCode: source.country_code,
+          active: source.status === "active",
+          verified: source.verification_status === "verified",
+          validationSuccessCount: Number(source.validation_success_count || 0),
+          lastValidationAt: source.last_validation_at,
+          lastSuccessAt: source.last_success_at,
+          hasValidationError: Boolean(source.last_validation_error),
+        }));
+        return Response.json({
+          service: "trading-aggregation-news-collector",
+          status: "ok",
+          validationEnabled: env.NEWS_SOURCE_VALIDATION_ENABLED === "true",
+          sourceCount: sources.length,
+          activeVerifiedCount: sources.filter((source) => source.active && source.verified).length,
+          pendingValidationCount: sources.filter((source) => !source.verified).length,
+          sources,
+        });
+      } catch (error) {
+        const message = String(error?.message || "");
+        const statusMatch = message.match(/Supabase REST request failed \\((\\d{3})\\)/);
+        return Response.json({
+          service: "trading-aggregation-news-collector",
+          status: "unavailable",
+          databaseErrorCode: statusMatch ? "supabase_http_" + statusMatch[1] : "request_error",
+        }, { status: 503 });
+      }
+    }
     return new Response("Not found", { status: 404 });
   },
 };
