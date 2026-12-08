@@ -95,7 +95,7 @@ export function HumanVerification({ onToken, resetSignal = 0 }: { onToken: (toke
     }
   }
 
-  if (!siteKey) return <p className="auth-message" role="alert">真人验证尚未配置，注册和登录已安全暂停。请先配置 Cloudflare Turnstile 公钥和私钥。</p>;
+  if (!siteKey) return <p className="auth-message" role="alert" data-turnstile-build="20261207-live-asset-r1" data-turnstile-sitekey-present="false">真人验证尚未配置，注册和登录已安全暂停。请先配置 Cloudflare Turnstile 公钥和私钥。</p>;
 
   return (
     <>
@@ -105,7 +105,7 @@ export function HumanVerification({ onToken, resetSignal = 0 }: { onToken: (toke
         onReady={() => setLoaded(true)}
         onError={() => setError("Cloudflare 验证脚本加载失败，请检查网络是否能够访问 challenges.cloudflare.com。")}
       />
-      <div className="auth-human-check">
+      <div className="auth-human-check" data-turnstile-build="20261207-live-asset-r1" data-turnstile-sitekey-present="true">
         <span>真人验证 / Human verification</span>
         <div ref={container} />
         {error && (
