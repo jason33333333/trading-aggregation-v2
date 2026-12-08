@@ -248,7 +248,7 @@ async function collectSource(env, source, now) {
   }
 }
 
-async function validatePendingSources(env, now = new Date()) {
+export async function validatePendingSources(env, now = new Date()) {
   if (env.NEWS_SOURCE_VALIDATION_ENABLED !== "true") {
     return { skipped: true, reason: "source validation is disabled", checked: 0, activated: 0 };
   }
