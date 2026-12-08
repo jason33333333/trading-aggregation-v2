@@ -11,7 +11,7 @@ type Platform = {
 const markets = [
   {key:"forex",label:"外汇市场",aliases:["外汇","forex","spot currencies","currencies"]},
   {key:"gold",label:"黄金及贵金属",aliases:["黄金","贵金属","gold","precious metals","us spot gold"]},
-  {key:"stocks",label:"股票市场",aliases:["股票","股票cfds","stocks","shares","equities"]},
+  {key:"stocks",label:"股票市场",aliases:["股票","stocks","shares","equities"]},
   {key:"futures",label:"期货市场",aliases:["期货","futures"]},
   {key:"crypto",label:"加密资产市场",aliases:["加密货币","加密资产","cryptocurrency","crypto"]},
   {key:"indices",label:"指数市场",aliases:["指数","indices"]},
