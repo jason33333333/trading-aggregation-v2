@@ -168,6 +168,23 @@ export function normalizeEvidenceText(html) {
     .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
     .replace(/\s+/g, " ").trim();
 }
+export function summarizeTextChange(previousText, currentText, maxChars = 900) {
+  const before = String(previousText || ""), after = String(currentText || "");
+  let prefix = 0, suffix = 0;
+  const sharedLimit = Math.min(before.length, after.length);
+  while (prefix < sharedLimit && before[prefix] === after[prefix]) prefix++;
+  while (suffix < before.length-prefix && suffix < after.length-prefix &&
+    before[before.length-1-suffix] === after[after.length-1-suffix]) suffix++;
+  const oldEnd=before.length-suffix, newEnd=after.length-suffix;
+  const oldStart=Math.max(prefix,Math.min(oldEnd,prefix));
+  const newStart=Math.max(prefix,Math.min(newEnd,prefix));
+  return {
+    previousExcerpt:before.slice(oldStart,Math.min(oldEnd,oldStart+maxChars)),
+    currentExcerpt:after.slice(newStart,Math.min(newEnd,newStart+maxChars)),
+    truncated:(oldEnd-oldStart)>maxChars||(newEnd-newStart)>maxChars||before.length>12000||after.length>12000
+  };
+}
+
 async function fetchEvidenceContent(sourceUrl) {
   let current=sourceUrl, response;
   for(let hop=0;hop<=5;hop++){
@@ -202,7 +219,7 @@ async function fetchEvidenceContent(sourceUrl) {
   if(!normalized)return {skipped:true,reason:"empty_normalized_content",bytes:total,contentType};
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(normalized));
   const sha256=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
-  return {sha256,bytes:total,contentType,finalUrl:current};
+  return {sha256,bytes:total,contentType,finalUrl:current,normalizedText:normalized.slice(0,12000)};
 }
 
 async function monitorEvidence(env) {
@@ -215,7 +232,7 @@ async function monitorEvidence(env) {
       results.push({ ok:false, evidenceId:item.id, reason:"unsafe_or_non_https_url" });
       continue;
     }
-    const lookup = new URLSearchParams({select:"id,last_http_status,last_final_url,last_etag,last_modified,last_checked_at,consecutive_failures,last_content_sha256,last_content_checked_at,last_content_type,last_content_bytes,last_content_error",evidence_id:"eq."+item.id,limit:"1"});
+    const lookup = new URLSearchParams({select:"id,last_http_status,last_final_url,last_etag,last_modified,last_checked_at,consecutive_failures,last_content_sha256,last_content_checked_at,last_content_type,last_content_bytes,last_content_error,last_content_text",evidence_id:"eq."+item.id,limit:"1"});
     const previousRows = await db(env,"platform_evidence_monitoring?"+lookup.toString());
     const previous = previousRows?.[0] || null;
     let status = null, finalUrl = item.source_url, etag = null, lastModified = null, errorText = null;
@@ -244,11 +261,11 @@ async function monitorEvidence(env) {
     const failed=!restricted&&(!!errorText || status===null || status<200 || status>=400);
     if(!failed&&!restricted){try{contentSnapshot=await fetchEvidenceContent(finalUrl);}catch(contentError){contentSnapshot={skipped:true,reason:String(contentError?.message||contentError).slice(0,160)};}}
     const finalHostChanged=(()=>{try{return new URL(finalUrl).hostname.toLowerCase()!==new URL(item.source_url).hostname.toLowerCase()}catch{return true}})();
-    const createEvent=async(type,oldValue,newValue)=>{
+    const createEvent=async(type,oldValue,newValue,extra={})=>{
       const eventKey=(type+"|"+String(oldValue||"").slice(0,120)+"|"+String(newValue||"").slice(0,120)).slice(0,500);
       await db(env,"platform_evidence_change_events",{method:"POST",body:{
         evidence_id:item.id,platform_id:item.platform_id,event_key:eventKey,event_type:type,
-        previous_value:oldValue?String(oldValue).slice(0,500):null,current_value:newValue?String(newValue).slice(0,500):null
+        previous_value:oldValue?String(oldValue).slice(0,500):null,current_value:newValue?String(newValue).slice(0,500):null,...extra
       },prefer:"resolution=ignore-duplicates,return=minimal"});
     };
     if(failed && (!previous || (previous.consecutive_failures||0)===0)) {
@@ -261,7 +278,14 @@ async function monitorEvidence(env) {
         [etag,lastModified].filter(Boolean).join(" | "));
     }
     const contentChanged=!!contentSnapshot?.sha256&&!!previous?.last_content_sha256&&contentSnapshot.sha256!==previous.last_content_sha256;
-    if(contentChanged)await createEvent("source_content_changed",previous.last_content_sha256,contentSnapshot.sha256);
+    if(contentChanged) {
+      const diff=summarizeTextChange(previous?.last_content_text,contentSnapshot.normalizedText);
+      await createEvent("source_content_changed",previous.last_content_sha256,contentSnapshot.sha256,{
+        previous_excerpt:diff.previousExcerpt||"（无法提取旧版差异片段）",
+        current_excerpt:diff.currentExcerpt||"（无法提取新版差异片段）",
+        excerpt_truncated:diff.truncated
+      });
+    }
     const record={
       evidence_id:item.id,platform_id:item.platform_id,source_url:item.source_url,
       last_http_status:status,last_final_url:finalUrl,last_etag:etag,last_modified:lastModified,
@@ -271,7 +295,8 @@ async function monitorEvidence(env) {
       last_content_checked_at:contentSnapshot?.sha256?checkedAt:previous?.last_content_checked_at||null,
       last_content_type:contentSnapshot?.contentType||previous?.last_content_type||null,
       last_content_bytes:contentSnapshot?.bytes??previous?.last_content_bytes??null,
-      last_content_error:contentSnapshot?.reason||null,updated_at:checkedAt
+      last_content_error:contentSnapshot?.reason||null,
+      last_content_text:contentSnapshot?.normalizedText??previous?.last_content_text??null,updated_at:checkedAt
     };
     await db(env,"platform_evidence_monitoring?on_conflict=evidence_id",{method:"POST",body:record,prefer:"resolution=merge-duplicates,return=minimal"});
     results.push({ok:!failed,evidenceId:item.id,status,error:errorText,redirectChanged:finalHostChanged,restricted,contentChanged,contentSkipped:contentSnapshot?.reason||null});

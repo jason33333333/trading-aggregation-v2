@@ -61,3 +61,15 @@ test("evidence monitor rejects unsafe URL schemes and credentials", () => {
   assert.equal(isPublicHttpsUrl("https://user:pass@example.com/"), false);
   assert.equal(isPublicHttpsUrl("https://printer.local/"), false);
 });
+
+test("summarizes changed text and bounds excerpts", async () => {
+  const { summarizeTextChange } = await import("../workers/platform-download-crawler/index.mjs");
+  const diff = summarizeTextChange("Firm status: Active. License number: 12345.", "Firm status: Suspended. License number: 12345.");
+  assert.match(diff.previousExcerpt, /Active/);
+  assert.match(diff.currentExcerpt, /Suspended/);
+  assert.equal(diff.truncated, false);
+  const long = summarizeTextChange("A".repeat(12000)+"OLD", "A".repeat(12000)+"NEW", 100);
+  assert.ok(long.previousExcerpt.length <= 100);
+  assert.ok(long.currentExcerpt.length <= 100);
+  assert.equal(long.truncated, true);
+});
