@@ -1,6 +1,7 @@
 const MAX_PLATFORMS_PER_RUN = 40;
 const MAX_HTML_BYTES = 1_000_000;
 const MAX_LINKS_PER_PLATFORM = 30;
+const MAX_EVIDENCE_CONTENT_BYTES = 512_000;
 const STORE_HOSTS = new Set(["play.google.com", "apps.apple.com", "itunes.apple.com"]);
 
 function requireConfig(env) {
@@ -120,6 +121,51 @@ export function isPublicHttpsUrl(value) {
   } catch { return false; }
 }
 
+export function normalizeEvidenceText(html) {
+  return html.replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/\s+/g, " ").trim();
+}
+async function fetchEvidenceContent(sourceUrl) {
+  let current=sourceUrl, response;
+  for(let hop=0;hop<=5;hop++){
+    if(!isPublicHttpsUrl(current))return {skipped:true,reason:"unsafe_redirect_target"};
+    response=await fetch(current,{method:"GET",redirect:"manual",headers:{
+      "User-Agent":"TradingAggregationEvidenceMonitor/1.0 (+source-content-check)",
+      "Accept":"text/html,application/xhtml+xml,application/xml;q=0.9"
+    },signal:AbortSignal.timeout(12000)});
+    if([301,302,303,307,308].includes(response.status)){
+      const location=response.headers.get("location");
+      if(!location||hop===5)return {skipped:true,reason:"redirect_limit_or_missing_location"};
+      current=new URL(location,current).href;continue;
+    }
+    break;
+  }
+  if(!response)return {skipped:true,reason:"no_response"};
+  if([401,403,429].includes(response.status))return {skipped:true,restricted:true,status:response.status,reason:"source_restricted_or_rate_limited"};
+  if(!response.ok)return {skipped:true,status:response.status,reason:"content_fetch_http_"+response.status};
+  const contentType=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+  if(!["text/html","application/xhtml+xml","application/xml","text/xml"].includes(contentType))
+    return {skipped:true,reason:"unsupported_content_type",contentType};
+  const reader=response.body?.getReader();
+  if(!reader)return {skipped:true,reason:"empty_content_body",contentType};
+  const chunks=[];let total=0;
+  while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;
+    if(total>MAX_EVIDENCE_CONTENT_BYTES){await reader.cancel();return {skipped:true,reason:"content_size_limit_exceeded",bytes:total,contentType};}
+    chunks.push(value);
+  }
+  const bytes=new Uint8Array(total);let offset=0;
+  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+  const normalized=normalizeEvidenceText(new TextDecoder().decode(bytes));
+  if(!normalized)return {skipped:true,reason:"empty_normalized_content",bytes:total,contentType};
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(normalized));
+  const sha256=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  return {sha256,bytes:total,contentType,finalUrl:current};
+}
+
 async function monitorEvidence(env) {
   // Only monitor evidence already reviewed and attached to a verified, published dossier.
   const evidence = await db(env,
@@ -130,10 +176,11 @@ async function monitorEvidence(env) {
       results.push({ ok:false, evidenceId:item.id, reason:"unsafe_or_non_https_url" });
       continue;
     }
-    const lookup = new URLSearchParams({select:"id,last_http_status,last_final_url,last_etag,last_modified,last_checked_at,consecutive_failures",evidence_id:"eq."+item.id,limit:"1"});
+    const lookup = new URLSearchParams({select:"id,last_http_status,last_final_url,last_etag,last_modified,last_checked_at,consecutive_failures,last_content_sha256,last_content_checked_at,last_content_type,last_content_bytes,last_content_error",evidence_id:"eq."+item.id,limit:"1"});
     const previousRows = await db(env,"platform_evidence_monitoring?"+lookup.toString());
     const previous = previousRows?.[0] || null;
     let status = null, finalUrl = item.source_url, etag = null, lastModified = null, errorText = null;
+    let contentSnapshot = null;
     try {
       const response = await fetch(item.source_url, {
         method:"HEAD", redirect:"follow",
@@ -158,7 +205,9 @@ async function monitorEvidence(env) {
       }
     } catch(error) { errorText=String(error?.message || error).slice(0,180); }
     const checkedAt=new Date().toISOString();
-    const failed=!!errorText || status===null || status<200 || status>=400;
+    const restricted=[401,403,429].includes(status);
+    const failed=!restricted&&(!!errorText || status===null || status<200 || status>=400);
+    if(!failed&&!restricted){try{contentSnapshot=await fetchEvidenceContent(finalUrl);}catch(contentError){contentSnapshot={skipped:true,reason:String(contentError?.message||contentError).slice(0,160)};}}
     const finalHostChanged=(()=>{try{return new URL(finalUrl).hostname.toLowerCase()!==new URL(item.source_url).hostname.toLowerCase()}catch{return true}})();
     const createEvent=async(type,oldValue,newValue)=>{
       const eventKey=(type+"|"+String(oldValue||"").slice(0,120)+"|"+String(newValue||"").slice(0,120)).slice(0,500);
@@ -176,16 +225,23 @@ async function monitorEvidence(env) {
         [previous.last_etag,previous.last_modified].filter(Boolean).join(" | "),
         [etag,lastModified].filter(Boolean).join(" | "));
     }
+    const contentChanged=!!contentSnapshot?.sha256&&!!previous?.last_content_sha256&&contentSnapshot.sha256!==previous.last_content_sha256;
+    if(contentChanged)await createEvent("source_content_changed",previous.last_content_sha256,contentSnapshot.sha256);
     const record={
       evidence_id:item.id,platform_id:item.platform_id,source_url:item.source_url,
       last_http_status:status,last_final_url:finalUrl,last_etag:etag,last_modified:lastModified,
       last_checked_at:checkedAt,consecutive_failures:failed?(previous?.consecutive_failures||0)+1:0,
-      last_error:errorText,updated_at:checkedAt
+      last_error:restricted?"source_restricted_or_rate_limited":errorText,
+      last_content_sha256:contentSnapshot?.sha256||previous?.last_content_sha256||null,
+      last_content_checked_at:contentSnapshot?.sha256?checkedAt:previous?.last_content_checked_at||null,
+      last_content_type:contentSnapshot?.contentType||previous?.last_content_type||null,
+      last_content_bytes:contentSnapshot?.bytes??previous?.last_content_bytes??null,
+      last_content_error:contentSnapshot?.reason||null,updated_at:checkedAt
     };
     await db(env,"platform_evidence_monitoring?on_conflict=evidence_id",{method:"POST",body:record,prefer:"resolution=merge-duplicates,return=minimal"});
-    results.push({ok:!failed,evidenceId:item.id,status,error:errorText,redirectChanged:finalHostChanged});
+    results.push({ok:!failed,evidenceId:item.id,status,error:errorText,redirectChanged:finalHostChanged,restricted,contentChanged,contentSkipped:contentSnapshot?.reason||null});
   }
-  return {checked:results.length,failed:results.filter(x=>!x.ok).length,alerts:results.filter(x=>x.redirectChanged||!x.ok).length,results};
+  return {checked:results.length,failed:results.filter(x=>!x.ok).length,alerts:results.filter(x=>x.redirectChanged||x.contentChanged||!x.ok).length,results};
 }
 
 async function run(env, triggerSource = "manual") {

@@ -33,7 +33,7 @@ export default async function PlatformMonitoringPage({searchParams}:{searchParam
   const {data:events,error}=await db.from("platform_evidence_change_events")
     .select("id,event_type,previous_value,current_value,detected_at,review_status,platforms(name,name_en,slug),platform_evidence(title,source_name,source_url)")
     .eq("review_status","pending").order("detected_at",{ascending:false}).limit(200);
-  const labels:Record<string,string>={http_error:"来源无法访问 / HTTP 错误",redirect_domain_changed:"来源跳转域名变化",source_metadata_changed:"来源页面元数据变化"};
+  const labels:Record<string,string>={http_error:"来源无法访问 / HTTP 错误",redirect_domain_changed:"来源跳转域名变化",source_metadata_changed:"来源页面元数据变化",source_content_changed:"来源网页正文内容变化"};
   return <main className="container content-page">
     <p><a href="/admin">← 返回管理控制台</a></p>
     <div className="admin-heading"><div><span className="section-kicker">SOURCE MONITORING</span><h1>平台证据变更监测</h1><p className="muted">自动检查已核验且已公开平台档案的证据链接。所有变化仅进入人工复核，不会自动改变平台核验状态。</p></div><span className="tag">授权人员专用</span></div>
