@@ -5,19 +5,19 @@ const PAGE_TIMEOUT_MS = 12_000;
 const KEYWORDS = /(regulat|license|licen[cs]e|legal|entity|about|company|fee|pricing|spread|commission|swap|instrument|product|market|execution|slippage|deposit|withdraw|risk|complaint|terms|account)/i;
 
 function decodeText(s) {
-  return String(s || "").replace(/<!--[\\s\\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi, " ")
+  return String(s || "").replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/<[^>]+>/g, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'").replace(/&nbsp;|&#160;/gi, " ")
-    .replace(/&#(\\d+);/g, (_, n) => { const x=Number(n); return x<=0x10ffff?String.fromCodePoint(x):" "; })
-    .replace(/\\s+/g, " ").trim();
+    .replace(/&#(\d+);/g, (_, n) => { const x=Number(n); return x<=0x10ffff?String.fromCodePoint(x):" "; })
+    .replace(/\s+/g, " ").trim();
 }
 function isPublicHttpsUrl(value) {
   try {
-    const u=new URL(value), h=u.hostname.toLowerCase().replace(/^\\[|\\]$/g,"").replace(/\\.$/,"");
+    const u=new URL(value), h=u.hostname.toLowerCase().replace(/^\[|\]$/g,"").replace(/\.$/,"");
     if(u.protocol!=="https:"||u.username||u.password||!h||h==="localhost"||h.endsWith(".localhost")||h.endsWith(".local")) return false;
     if(h.includes(":")) return false;
-    if(/^\\d+(?:\\.\\d+){3}$/.test(h)){
+    if(/^\d+(?:\.\d+){3}$/.test(h)){
       const a=h.split(".").map(Number); if(a.some(n=>n<0||n>255))return false;
       const [x,y,z]=a;
       if(x===0||x===10||x===127||x>=224||(x===100&&y>=64&&y<=127)||(x===169&&y===254)||(x===172&&y>=16&&y<=31)||
@@ -27,7 +27,7 @@ function isPublicHttpsUrl(value) {
     return true;
   } catch { return false; }
 }
-function rootHost(host){return host.toLowerCase().replace(/^www\\./,"").replace(/\\.$/,"");}
+function rootHost(host){return host.toLowerCase().replace(/^www\./,"").replace(/\.$/,"");}
 export function isOfficialHost(host, officialHost) {
   const h=rootHost(host), o=rootHost(officialHost);
   return h===o||h.endsWith("."+o);
@@ -45,7 +45,7 @@ export function classifyPage(url,label="") {
 }
 export function extractCandidatePages(html,pageUrl,officialHost) {
   const result=[],seen=new Set([new URL(pageUrl).href]);
-  const re=/<a\\b([^>]*?)href\\s*=\\s*(["'])(.*?)\\2([^>]*)>([\\s\\S]*?)<\\/a\\s*>/gi;
+  const re=/<a\b([^>]*?)href\s*=\s*(["'])(.*?)\2([^>]*)>([\s\S]*?)<\/a\s*>/gi;
   let m;
   while((m=re.exec(html))&&result.length<MAX_PAGES-1){
     const label=decodeText(m[5]||m[1]+" "+m[4]).slice(0,140);
@@ -76,7 +76,7 @@ async function readHtml(url,officialHost) {
       current=next;continue;
     }
     if(!res.ok)throw new Error("HTTP "+res.status);
-    if(!/text\\/html|application\\/xhtml\\+xml/i.test(res.headers.get("content-type")||""))throw new Error("Not HTML");
+    if(!/text\/html|application\/xhtml\+xml/i.test(res.headers.get("content-type")||""))throw new Error("Not HTML");
     const reader=res.body?.getReader();if(!reader)throw new Error("Empty response");
     const chunks=[];let total=0;
     while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;
@@ -102,7 +102,7 @@ async function db(env,path,options={}) {
 }
 function meta(html,pattern){const m=html.match(pattern);return m?decodeText(m[1]).slice(0,500):"";}
 function summarizePage(html){
-  const title=meta(html,/<title[^>]*>([\\s\\S]*?)<\\/title>/i)||
+  const title=meta(html,/<title[^>]*>([\s\S]*?)<\/title>/i)||
     meta(html,/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']*)/i);
   const description=meta(html,/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i)||
     meta(html,/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']*)/i);
