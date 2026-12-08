@@ -31,6 +31,7 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  if(error||!platform) notFound();
  // Only independently reviewed evidence is public. Unverified submissions stay in the staff workspace.
  const {data:evidence}=await supabase.from("platform_evidence").select("id,evidence_type,title,title_en,source_name,source_url,observed_at,summary_zh,summary_en,verification_status").eq("platform_id",platform.id).in("verification_status",["corroborated","verified"]).order("observed_at",{ascending:false});
+ const {data:regulatoryRecords}=await supabase.from("platform_regulatory_records").select("id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,checked_at").eq("platform_id",platform.id).eq("verification_status","verified").order("checked_at",{ascending:false});
  let downloads:any[]=[];
  try { const {data}=await supabase.from("platform_downloads").select("id,device_type,distribution,label_zh,label_en,download_url,official_source_url,version_label,minimum_os,region_notes,verified_at,expires_at").eq("platform_id",platform.id).eq("verification_status","verified").or("expires_at.is.null,expires_at.gt."+new Date().toISOString()).order("device_type"); downloads=data??[]; } catch {}
  const {data:reviews}=await supabase.from("platform_reviews").select("id,rating,title,body,created_at").eq("platform_id",platform.id).eq("status","approved").order("created_at",{ascending:false}).limit(30);
@@ -40,6 +41,7 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  <section className="grid">
   <article className="card"><h2>法律实体</h2><StructuredData value={platform.legal_entities} emptyText="法律实体资料待补充。"/></article>
   <article className="card"><h2>监管信息</h2><StructuredData value={platform.regulators} emptyText="监管登记资料待补充。"/></article>
+  <article className="card"><h2>已核验监管登记</h2>{(regulatoryRecords??[]).length===0?<p className="muted">暂无已核验的具体法律实体监管登记。品牌名称不等同于持牌法律实体；请按开户地区核对监管机构登记册。</p>:<ul>{(regulatoryRecords??[]).map(record=><li key={record.id}><strong>{record.entity_name}</strong><p>{record.jurisdiction} · {record.regulator_name} · {record.registration_number||"未提供登记编号"}</p><p>{record.authorization_scope||"授权范围未说明"} · 登记状态：{({active:"有效",restricted:"受限制",suspended:"暂停",withdrawn:"撤销",not_found:"未查到",unknown:"未知"} as Record<string,string>)[record.record_status]||record.record_status}</p><p className="muted">核验日期：{record.checked_at?new Date(record.checked_at).toLocaleDateString("zh-CN"):"未记录"} · <a href={record.register_url} target="_blank" rel="noreferrer">监管机构原始登记 ↗</a></p></li>)}</ul>}</article>
   <article className="card"><h2>交易品种</h2><StructuredData value={platform.instruments} emptyText="尚未录入有来源依据的交易品种；不代表平台不提供该市场。"/></article>
   <article className="card"><h2>费用信息</h2><StructuredData value={platform.fees} emptyText="费用资料尚未录入；请勿将空白理解为免费。"/></article>
  </section>
