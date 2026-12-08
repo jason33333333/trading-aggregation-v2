@@ -107,7 +107,7 @@ async function scanPlatform(env, platform) {
   }
   return { platform: platform.name, found: links.length, saved: inserted };
 }
-function isPublicHttpsUrl(value) {
+export function isPublicHttpsUrl(value) {
   try {
     const u = new URL(value);
     const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
