@@ -1,0 +1,53 @@
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+
+async function requireStaff() {
+  const db=await createClient();
+  const {data:{user}}=await db.auth.getUser();
+  if(!user) redirect("/login");
+  const {data:profile}=await db.from("profiles").select("role,account_status").eq("id",user.id).maybeSingle();
+  if(!profile||!["admin","moderator"].includes(profile.role)||profile.account_status!=="active") redirect("/platforms");
+  return {db,user};
+}
+async function reviewEvent(formData:FormData) {
+  "use server";
+  const {db,user}=await requireStaff();
+  const id=String(formData.get("event_id")||"");
+  const decision=String(formData.get("decision")||"");
+  const note=String(formData.get("note")||"").trim().slice(0,1000);
+  if(!id||!["reviewed","dismissed"].includes(decision)) redirect("/admin/platform-monitoring?result=invalid");
+  const {data,error}=await db.from("platform_evidence_change_events").update({
+    review_status:decision,reviewed_by:user.id,reviewed_at:new Date().toISOString(),review_note:note
+  }).eq("id",id).eq("review_status","pending").select("id").maybeSingle();
+  if(error||!data) redirect("/admin/platform-monitoring?result=save_error");
+  revalidatePath("/admin/platform-monitoring");
+  redirect("/admin/platform-monitoring?result=saved");
+}
+export default async function PlatformMonitoringPage({searchParams}:{searchParams:Promise<{result?:string}>}) {
+  const {db}=await requireStaff();
+  const {result}=await searchParams;
+  const {data:events,error}=await db.from("platform_evidence_change_events")
+    .select("id,event_type,previous_value,current_value,detected_at,review_status,platforms(name,name_en,slug),platform_evidence(title,source_name,source_url)")
+    .eq("review_status","pending").order("detected_at",{ascending:false}).limit(200);
+  const labels:Record<string,string>={http_error:"来源无法访问 / HTTP 错误",redirect_domain_changed:"来源跳转域名变化",source_metadata_changed:"来源页面元数据变化"};
+  return <main className="container content-page">
+    <p><a href="/admin">← 返回管理控制台</a></p>
+    <div className="admin-heading"><div><span className="section-kicker">SOURCE MONITORING</span><h1>平台证据变更监测</h1><p className="muted">自动检查已核验且已公开平台档案的证据链接。所有变化仅进入人工复核，不会自动改变平台核验状态。</p></div><span className="tag">授权人员专用</span></div>
+    {result==="saved"&&<div className="notice" role="status">复核结果已保存。</div>}
+    {result==="invalid"&&<div className="notice" role="status">提交内容无效。</div>}
+    {result==="save_error"&&<div className="notice" role="status">保存失败，记录可能已被其他审核员处理，请刷新确认。</div>}
+    {error&&<div className="notice">读取监测队列失败：{error.message}。请确认已执行平台证据监测数据库迁移。</div>}
+    {!error&&<p className="muted">待复核事件：{events?.length??0}。系统监测 HTTP 可访问性、跳转域名及 ETag / Last-Modified 元数据；元数据变化不代表监管内容发生实质变化。</p>}
+    {!events?.length&&!error&&<div className="notice">当前没有待复核事件。</div>}
+    <section className="grid">{(events??[]).map((event:any)=><article className="card" key={event.id}>
+      <span className="tag">{labels[event.event_type]||event.event_type}</span>
+      <h3>{event.platforms?.name||"未知平台"}{event.platforms?.name_en?" / "+event.platforms.name_en:""}</h3>
+      <p><strong>证据：</strong>{event.platform_evidence?.title||"未命名证据"} · {event.platform_evidence?.source_name||"来源待识别"}</p>
+      <p><a href={event.platform_evidence?.source_url||"#"} target="_blank" rel="noreferrer">打开原始来源 ↗</a></p>
+      <p className="muted">发现时间：{new Date(event.detected_at).toLocaleString("zh-CN")}</p>
+      <div className="notice"><strong>变化前</strong><pre>{event.previous_value||"无记录"}</pre><strong>变化后</strong><pre>{event.current_value||"无记录"}</pre></div>
+      <form action={reviewEvent} className="form"><input type="hidden" name="event_id" value={event.id}/><label>复核备注<input name="note" maxLength={1000} placeholder="记录是否为有效来源变化"/></label><div className="actions"><button className="btn" name="decision" value="reviewed">已复核</button><button className="btn secondary" name="decision" value="dismissed">忽略此提醒</button></div></form>
+    </article>)}</section>
+  </main>;
+}
