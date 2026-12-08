@@ -25,7 +25,7 @@ export default async function NewsPage() {
   return (
     <main className="container content-page content-news">
       <h1>金融监管与市场资讯</h1>
-      <p className="muted">仅展示通过系统筛选并获准公开的资讯。每条新闻均标注来源机构并链接原文；摘要仅用于导航，不替代原文。</p>
+      <p className="muted">官方机构资讯经来源核验后可免人工审核发布，并保留机构名称、原文链接与发布时间。涉及指控、调查、处罚等内容仅代表发布机构原文所述，不代表本站独立认定事实；请会员查阅原文并自行判断。</p>
       {unavailable ? (
         <div className="notice">资讯系统正在配置中，数据库迁移完成后将显示已审核资讯。</div>
       ) : !items.length ? (
@@ -34,7 +34,7 @@ export default async function NewsPage() {
         <section className="grid">
           {items.map((item) => (
             <article className="card" key={item.id}>
-              <span className="tag">来源：{item.source_name_snapshot}</span>
+              <span className="tag">官方来源：{item.source_name_snapshot}</span>\n              <p className="muted">官方原文转载摘要 · 请以来源机构原文为准，读者自行判断</p>
               <h3>{item.title}</h3>
               <p>{item.summary || "请打开原文查看完整公告。"}</p>
               <p className="muted">发布时间：{item.published_at ? new Date(item.published_at).toLocaleString("zh-CN") : "未注明"} · 收录：{new Date(item.fetched_at).toLocaleDateString("zh-CN")}</p>
