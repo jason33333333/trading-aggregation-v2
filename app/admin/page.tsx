@@ -165,7 +165,7 @@ export default async function AdminPage({
       </div>
       <section className="admin-console-grid">
         <a className="admin-console-card" href="/admin/platforms"><span className="admin-console-icon">◎</span><span><b>全球交易平台档案</b><small>平台资料、官方来源证据与核验发布</small></span><i>↗</i></a>
-        <a className="admin-console-card" href="/admin/platform-research-runs"><span className="admin-console-icon">⌕</span><span><b>平台官网资料采集记录</b><small>每日扫描量、待核验证据新增量与失败详情</small></span><i>↗</i></a>
+        <a className="admin-console-card" href="/admin/platform-coverage"><span className="admin-console-icon">▤</span><span><b>平台资料完整度</b><small>按监管、费用、滑点及出入金证据查缺补漏</small></span><i>↗</i></a>\n        <a className="admin-console-card" href="/admin/platform-research-runs"><span className="admin-console-icon">⌕</span><span><b>平台官网资料采集记录</b><small>每日扫描量、待核验证据新增量与失败详情</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/platform-monitoring"><span className="admin-console-icon">⌁</span><span><b>平台证据变更监测</b><small>来源可用性、跳转变化与人工复核队列</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/operations"><span className="admin-console-icon">◷</span><span><b>内容运营调度中心</b><small>各板块更新频率、最近活动与采集运行记录</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/batch-workspace"><span className="admin-console-icon">▦</span><span><b>AI 批量资料整理</b><small>批量上传、关键点提取与协作编辑</small></span><i>↗</i></a>
