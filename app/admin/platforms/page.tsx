@@ -11,6 +11,8 @@ async function requireStaff() {
   return { db, user };
 }
 
+const evidenceTypes = ["regulation","fees","spread","slippage","withdrawal","complaint","news","company","other"] as const;
+
 async function createPlatform(formData: FormData) {
   "use server";
   const { db, user } = await requireStaff();
@@ -22,7 +24,9 @@ async function createPlatform(formData: FormData) {
   const website_url = String(formData.get("website_url") || "").trim();
   const description_zh = String(formData.get("description_zh") || "").trim().slice(0,4000);
   const description_en = String(formData.get("description_en") || "").trim().slice(0,4000);
-  if (!name || !slug || !["forex","gold","stocks","futures","crypto","other"].includes(category) || (website_url && !/^https:\/\//i.test(website_url))) redirect("/admin/platforms?result=invalid");
+  let validWebsite = false;
+  try { validWebsite = !website_url || new URL(website_url).protocol === "https:"; } catch {}
+  if (!name || !slug || !["forex","gold","stocks","futures","crypto","other"].includes(category) || !validWebsite) redirect("/admin/platforms?result=invalid");
   const { error } = await db.from("platforms").insert({
     name, name_en: name_en || null, slug, category, region: region || null,
     website_url: website_url || null, description_zh, description_en,
@@ -36,6 +40,54 @@ async function createPlatform(formData: FormData) {
   redirect("/admin/platforms?result=created");
 }
 
+async function createEvidence(formData: FormData) {
+  "use server";
+  const { db, user } = await requireStaff();
+  const platformId = String(formData.get("platform_id") || "");
+  const evidenceType = String(formData.get("evidence_type") || "");
+  const title = String(formData.get("title") || "").trim().slice(0,240);
+  const sourceName = String(formData.get("source_name") || "").trim().slice(0,160);
+  const sourceUrl = String(formData.get("source_url") || "").trim();
+  const summaryZh = String(formData.get("summary_zh") || "").trim().slice(0,3000);
+  const summaryEn = String(formData.get("summary_en") || "").trim().slice(0,3000);
+  let validUrl = false;
+  try { const u = new URL(sourceUrl); validUrl = u.protocol === "https:"; } catch {}
+  if (!platformId || !title || !evidenceTypes.includes(evidenceType as typeof evidenceTypes[number]) || !validUrl) redirect("/admin/platforms?result=evidence_invalid");
+  const { data: platform } = await db.from("platforms").select("id").eq("id",platformId).maybeSingle();
+  if (!platform) redirect("/admin/platforms?result=evidence_invalid");
+  const { error } = await db.from("platform_evidence").insert({
+    platform_id:platformId, evidence_type:evidenceType, title, source_name:sourceName || null,
+    source_url:sourceUrl, summary_zh:summaryZh, summary_en:summaryEn,
+    verification_status:"unverified", submitted_by:user.id
+  });
+  if (error) {
+    console.error("[platform admin] evidence create failed",{code:error.code,message:error.message});
+    redirect("/admin/platforms?result=evidence_error");
+  }
+  await db.from("admin_audit_logs").insert({actor_id:user.id,action:"platform_evidence_added",target_type:"platform",target_id:platformId,details:{evidence_type:evidenceType,title,source_url:sourceUrl}});
+  revalidatePath("/admin/platforms"); revalidatePath("/platforms");
+  redirect("/admin/platforms?result=evidence_created");
+}
+
+async function reviewEvidence(formData: FormData) {
+  "use server";
+  const { db, user } = await requireStaff();
+  const evidenceId = String(formData.get("evidence_id") || "");
+  const platformId = String(formData.get("platform_id") || "");
+  const decision = String(formData.get("decision") || "");
+  if (!evidenceId || !platformId || !["verified","corroborated","disputed","unverified"].includes(decision)) redirect("/admin/platforms?result=invalid");
+  const { data, error } = await db.from("platform_evidence").update({
+    verification_status:decision, reviewed_by:user.id, reviewed_at:new Date().toISOString()
+  }).eq("id",evidenceId).eq("platform_id",platformId).select("id").maybeSingle();
+  if (error || !data) {
+    console.error("[platform admin] evidence review failed",{code:error?.code,message:error?.message});
+    redirect("/admin/platforms?result=evidence_error");
+  }
+  await db.from("admin_audit_logs").insert({actor_id:user.id,action:"platform_evidence_reviewed",target_type:"platform_evidence",target_id:evidenceId,details:{platform_id:platformId,decision}});
+  revalidatePath("/admin/platforms"); revalidatePath("/platforms");
+  redirect("/admin/platforms?result=evidence_reviewed");
+}
+
 async function updatePlatform(formData: FormData) {
   "use server";
   const { db, user } = await requireStaff();
@@ -43,13 +95,17 @@ async function updatePlatform(formData: FormData) {
   const decision = String(formData.get("decision") || "");
   const note = String(formData.get("note") || "").trim().slice(0,1000);
   if (!id || !["under_review","partially_verified","verified","unverified","unpublish"].includes(decision)) redirect("/admin/platforms?result=invalid");
+  if (decision === "verified") {
+    const { data: evidence, error: evidenceError } = await db.from("platform_evidence").select("id")
+      .eq("platform_id",id).eq("verification_status","verified").limit(1);
+    if (evidenceError || !evidence?.length) redirect("/admin/platforms?result=evidence_required");
+  }
   const update: Record<string, unknown> = { updated_by:user.id };
   if (decision === "unpublish") update.published = false;
   else {
     update.verification_status = decision;
+    update.published = decision === "verified";
     if (decision === "verified") update.last_verified_at = new Date().toISOString();
-    if (decision === "verified") update.published = true;
-    if (decision !== "verified") update.published = false;
   }
   const { data, error } = await db.from("platforms").update(update).eq("id",id).select("id").maybeSingle();
   if (error || !data) {
@@ -67,23 +123,70 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
   const {data:platforms,error}=await db.from("platforms")
     .select("id,name,name_en,slug,category,region,verification_status,published,last_verified_at,website_url,created_at")
     .order("updated_at",{ascending:false}).limit(200);
-  const messages:Record<string,string>={created:"档案已创建，当前为未核验草稿。",updated:"档案状态已更新。",invalid:"提交内容无效，请检查名称、分类及 HTTPS 官网地址。",save_error:"保存失败，可能是 slug 重复或数据库字段尚未迁移。",update_error:"状态更新失败，请检查数据库权限和日志。"};
+  const evidenceByPlatform = new Map<string, any[]>();
+  for (const p of platforms ?? []) {
+    const {data} = await db.from("platform_evidence")
+      .select("id,evidence_type,title,source_name,source_url,verification_status,observed_at,reviewed_at")
+      .eq("platform_id",p.id).order("observed_at",{ascending:false}).limit(30);
+    evidenceByPlatform.set(p.id,data ?? []);
+  }
+  const messages:Record<string,string>={
+    created:"档案已创建，当前为未核验草稿。",updated:"档案状态已更新。",
+    invalid:"提交内容无效，请检查字段。",save_error:"保存失败，可能是 slug 重复或数据库字段尚未迁移。",
+    update_error:"状态更新失败，请检查数据库权限和日志。",
+    evidence_invalid:"证据资料无效，请填写 HTTPS 来源链接和有效类型。",
+    evidence_error:"证据保存或审核失败，请检查数据库权限和日志。",
+    evidence_created:"证据已登记，当前仍为未核验状态。",
+    evidence_reviewed:"证据核验状态已更新。",
+    evidence_required:"不能公开平台档案：至少需要一条已由工作人员核验为“verified”的证据。"
+  };
+  const typeLabels:Record<string,string>={regulation:"监管注册",fees:"费用",spread:"点差",slippage:"滑点",withdrawal:"出入金",complaint:"投诉",news:"新闻",company:"公司实体",other:"其他"};
   return <main className="container content-page">
     <p><a href="/admin">← 返回管理控制台</a></p>
-    <div className="admin-heading"><div><span className="section-kicker">PLATFORM RESEARCH</span><h1>全球平台档案管理</h1><p className="muted">建立档案、核验来源、控制公开状态。审核通过不代表投资推荐。</p></div><span className="tag">管理员 / 审核员</span></div>
+    <div className="admin-heading"><div><span className="section-kicker">PLATFORM RESEARCH</span><h1>全球平台档案管理</h1><p className="muted">建立档案、登记来源证据、逐条核验并控制公开状态。审核通过不代表投资推荐。</p></div><span className="tag">管理员 / 审核员</span></div>
     {result&&messages[result]&&<div className="notice" role="status">{messages[result]}</div>}
     {error&&<div className="notice">读取平台档案失败：{error.message}</div>}
-    <section className="card"><h2>新增平台档案</h2><p className="muted">新档案默认不公开、未核验。不要填写推测的监管或费用信息；证据应在完成核对后另行登记。</p>
+    <section className="card"><h2>新增平台档案</h2><p className="muted">新档案默认不公开、未核验。不要填写推测的监管或费用信息。</p>
       <form action={createPlatform} className="form">
         <div className="grid"><label>平台名称<input name="name" required maxLength={160}/></label><label>英文名称<input name="name_en" maxLength={160}/></label><label>唯一 slug<input name="slug" required pattern="[a-zA-Z0-9-]+" placeholder="example-broker"/></label><label>品类<select name="category" required><option value="forex">外汇</option><option value="gold">黄金</option><option value="stocks">股票</option><option value="futures">期货</option><option value="crypto">加密货币</option><option value="other">其他</option></select></label><label>主要地区<input name="region" maxLength={100} placeholder="例如：英国 / 全球"/></label><label>官网 HTTPS 地址<input name="website_url" type="url" placeholder="https://..."/></label></div>
         <label>中文介绍<textarea name="description_zh" rows={3} maxLength={4000}/></label><label>英文介绍<textarea name="description_en" rows={3} maxLength={4000}/></label>
         <button className="btn" type="submit">保存为未核验草稿</button>
       </form>
     </section>
-    <section><h2>现有档案（最近更新优先）</h2>{!platforms?.length?<div className="notice">暂无平台档案。</div>:<div className="grid">{platforms.map(p=><article className="card" key={p.id}>
-      <span className="tag">{p.category} · {p.region||"地区待补充"}</span><h3>{p.name}{p.name_en&&<small> / {p.name_en}</small>}</h3><p className="muted">/{p.slug} · {p.verification_status} · {p.published?"公开":"未公开"}</p>{p.website_url&&<p><a href={p.website_url} target="_blank" rel="noreferrer">官网来源 ↗</a></p>}
-      <form action={updatePlatform} className="form"><input type="hidden" name="id" value={p.id}/><label>审核备注<input name="note" maxLength={1000} placeholder="记录核验依据或处理原因"/></label><div className="actions"><button className="btn secondary" name="decision" value="under_review">标记审核中</button><button className="btn secondary" name="decision" value="partially_verified">部分核验</button><button className="btn" name="decision" value="verified">核验通过并公开</button><button className="btn secondary" name="decision" value="unpublish">下架</button></div></form>
-      <p><a href={`/platforms/${p.slug}`}>查看公开详情（若已发布） →</a></p>
-    </article>)}</div>}</section>
+    <section><h2>现有档案（最近更新优先）</h2>{!platforms?.length?<div className="notice">暂无平台档案。</div>:<div className="grid">{platforms.map(p=>{
+      const evidence=evidenceByPlatform.get(p.id)??[];
+      return <article className="card" key={p.id}>
+        <span className="tag">{p.category} · {p.region||"地区待补充"}</span><h3>{p.name}{p.name_en&&<small> / {p.name_en}</small>}</h3><p className="muted">/{p.slug} · {p.verification_status} · {p.published?"公开":"未公开"}</p>{p.website_url&&<p><a href={p.website_url} target="_blank" rel="noreferrer">官网来源 ↗</a></p>}
+        <h4>证据档案（{evidence.length}）</h4>
+        {!evidence.length&&<p className="muted">尚无证据。登记官方监管名录、平台法律文件、费用页面等可追溯来源。</p>}
+        {evidence.map(item=><div className="notice" key={item.id}>
+          <strong>{item.title}</strong><p className="muted">{typeLabels[item.evidence_type]||item.evidence_type} · {item.verification_status} · {item.source_name||"来源机构待填写"}</p>
+          <a href={item.source_url} target="_blank" rel="noreferrer">打开原始来源 ↗</a>
+          <form action={reviewEvidence} className="form"><input type="hidden" name="evidence_id" value={item.id}/><input type="hidden" name="platform_id" value={p.id}/><div className="actions">
+            <button className="btn" name="decision" value="verified">核验属实</button>
+            <button className="btn secondary" name="decision" value="corroborated">交叉印证</button>
+            <button className="btn secondary" name="decision" value="disputed">存在争议</button>
+            <button className="btn secondary" name="decision" value="unverified">重置未核验</button>
+          </div></form>
+        </div>)}
+        <details><summary>登记新证据</summary><form action={createEvidence} className="form">
+          <input type="hidden" name="platform_id" value={p.id}/>
+          <label>证据类别<select name="evidence_type" required>{Object.entries(typeLabels).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label>
+          <label>证据标题<input name="title" required maxLength={240} placeholder="例如：监管机构登记记录"/></label>
+          <label>来源机构<input name="source_name" maxLength={160} placeholder="例如：FCA / SEC / 平台官方费用页面"/></label>
+          <label>原始来源 HTTPS 链接<input name="source_url" type="url" required placeholder="https://..."/></label>
+          <label>中文摘要<textarea name="summary_zh" rows={2} maxLength={3000}/></label>
+          <label>英文摘要<textarea name="summary_en" rows={2} maxLength={3000}/></label>
+          <button className="btn" type="submit">登记为待核验</button>
+        </form></details>
+        <form action={updatePlatform} className="form"><input type="hidden" name="id" value={p.id}/><label>审核备注<input name="note" maxLength={1000} placeholder="记录核验依据或处理原因"/></label><div className="actions">
+          <button className="btn secondary" name="decision" value="under_review">标记审核中</button>
+          <button className="btn secondary" name="decision" value="partially_verified">部分核验</button>
+          <button className="btn" name="decision" value="verified">核验通过并公开</button>
+          <button className="btn secondary" name="decision" value="unpublish">下架</button>
+        </div></form>
+        <p><a href={`/platforms/${p.slug}`}>查看公开详情（若已发布） →</a></p>
+      </article>;
+    })}</div>}</section>
   </main>;
 }
