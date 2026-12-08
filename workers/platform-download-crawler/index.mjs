@@ -176,7 +176,7 @@ async function monitorEvidence(env) {
       results.push({ ok:false, evidenceId:item.id, reason:"unsafe_or_non_https_url" });
       continue;
     }
-    const lookup = new URLSearchParams({select:"id,last_http_status,last_final_url,last_etag,last_modified,last_checked_at,consecutive_failures",evidence_id:"eq."+item.id,limit:"1"});
+    const lookup = new URLSearchParams({select:"id,last_http_status,last_final_url,last_etag,last_modified,last_checked_at,consecutive_failures,last_content_sha256,last_content_checked_at,last_content_type,last_content_bytes,last_content_error",evidence_id:"eq."+item.id,limit:"1"});
     const previousRows = await db(env,"platform_evidence_monitoring?"+lookup.toString());
     const previous = previousRows?.[0] || null;
     let status = null, finalUrl = item.source_url, etag = null, lastModified = null, errorText = null;
@@ -205,8 +205,9 @@ async function monitorEvidence(env) {
       }
     } catch(error) { errorText=String(error?.message || error).slice(0,180); }
     const checkedAt=new Date().toISOString();
-    const failed=!!errorText || status===null || status<200 || status>=400;
-    if(!failed){try{contentSnapshot=await fetchEvidenceContent(finalUrl);}catch(contentError){contentSnapshot={skipped:true,reason:String(contentError?.message||contentError).slice(0,160)};}}
+    const restricted=[401,403,429].includes(status);
+    const failed=!restricted&&(!!errorText || status===null || status<200 || status>=400);
+    if(!failed&&!restricted){try{contentSnapshot=await fetchEvidenceContent(finalUrl);}catch(contentError){contentSnapshot={skipped:true,reason:String(contentError?.message||contentError).slice(0,160)};}}
     const finalHostChanged=(()=>{try{return new URL(finalUrl).hostname.toLowerCase()!==new URL(item.source_url).hostname.toLowerCase()}catch{return true}})();
     const createEvent=async(type,oldValue,newValue)=>{
       const eventKey=(type+"|"+String(oldValue||"").slice(0,120)+"|"+String(newValue||"").slice(0,120)).slice(0,500);
@@ -230,7 +231,7 @@ async function monitorEvidence(env) {
       evidence_id:item.id,platform_id:item.platform_id,source_url:item.source_url,
       last_http_status:status,last_final_url:finalUrl,last_etag:etag,last_modified:lastModified,
       last_checked_at:checkedAt,consecutive_failures:failed?(previous?.consecutive_failures||0)+1:0,
-      last_error:errorText,
+      last_error:restricted?"source_restricted_or_rate_limited":errorText,
       last_content_sha256:contentSnapshot?.sha256||previous?.last_content_sha256||null,
       last_content_checked_at:contentSnapshot?.sha256?checkedAt:previous?.last_content_checked_at||null,
       last_content_type:contentSnapshot?.contentType||previous?.last_content_type||null,
@@ -238,7 +239,7 @@ async function monitorEvidence(env) {
       last_content_error:contentSnapshot?.reason||null,updated_at:checkedAt
     };
     await db(env,"platform_evidence_monitoring?on_conflict=evidence_id",{method:"POST",body:record,prefer:"resolution=merge-duplicates,return=minimal"});
-    results.push({ok:!failed,evidenceId:item.id,status,error:errorText,redirectChanged:finalHostChanged,contentChanged,contentSkipped:contentSnapshot?.reason||null});
+    results.push({ok:!failed,evidenceId:item.id,status,error:errorText,redirectChanged:finalHostChanged,restricted,contentChanged,contentSkipped:contentSnapshot?.reason||null});
   }
   return {checked:results.length,failed:results.filter(x=>!x.ok).length,alerts:results.filter(x=>x.redirectChanged||x.contentChanged||!x.ok).length,results};
 }
