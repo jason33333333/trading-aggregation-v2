@@ -72,7 +72,7 @@ on conflict (source_key) do update set
 
 -- First evidence-backed demonstration dossier. It is deliberately unpublished:
 -- staff must review each primary source before marking evidence verified.
-do $
+do $platform_seed$
 declare
   v_platform_id uuid;
 begin
@@ -85,14 +85,14 @@ begin
      '品牌 XTB 的塞浦路斯实体资料样本。官方监管登记显示法律实体为 XTB Ltd，CySEC 投资公司牌照编号 169/12。该记录仅描述此法律实体，不代表 XTB 集团所有地区客户均由该实体承接。费用、点差、滑点及客户适用实体仍需按开户地区和账户文件核对。',
      'A source-backed sample dossier for the XTB brand. The official regulator register identifies the Cyprus legal entity as XTB Ltd, CIF licence 169/12. This record covers this legal entity only; it does not imply that all clients in all regions contract with this entity. Fees, spreads, slippage and the applicable client entity still require jurisdiction- and account-specific checks.',
      'https://www.xtb.com/cy',
-     '[{"legal_name":"XTB Ltd","jurisdiction":"Cyprus","company_registration_number":"296794","registered_address":"Pikioni 10, Highsight Rentals Ltd, 3075, Limassol, Cyprus","approved_domain":"www.xtb.com/cy"}]'::jsonb,
-     '[{"regulator":"Cyprus Securities and Exchange Commission (CySEC)","licence_type":"Cyprus Investment Firm","licence_number":"169/12","licence_date":"2012-04-18","verification_status":"pending_staff_review","official_register_url":"https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37686/"}]'::jsonb,
+     '[{"legal_name":"XTB Ltd","jurisdiction":"Cyprus","company_registration_number":"296794","registered_address":"Pikioni 10, Highsight Rentals Ltd, 3075, Limassol, Cyprus","approved_domain":"www.xtb.com/cy","regulator":"CySEC","licence_number":"169/12"},{"legal_name":"XTB Limited","jurisdiction":"United Kingdom","company_number":"07227848","registered_address":"Level 9, Office 9.14, One Canada Square, Canary Wharf, London, E14 5AA, United Kingdom","approved_domain":"www.xtb.com/en","regulator":"FCA","firm_reference_number":"522157"}]'::jsonb,
+     '[{"regulator":"Cyprus Securities and Exchange Commission (CySEC)","licence_type":"Cyprus Investment Firm","licence_number":"169/12","licence_date":"2012-04-18","verification_status":"pending_staff_review","official_register_url":"https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37686/"},{"regulator":"Financial Conduct Authority (FCA)","legal_entity":"XTB Limited (UK)","licence_type":"Authorised firm","firm_reference_number":"522157","verification_status":"pending_staff_review","official_register_url":"https://register.fca.org.uk/s/firm?id=001b000000NMI9WAAX"}]'::jsonb,
      '["Transferable securities","Money market instruments","Units in collective investment undertakings","Derivatives relating to securities, currencies, interest rates and indices","Cash-settled commodity derivatives","Contracts for difference (CFDs)"]'::jsonb,
      '{}'::jsonb,
      '费用、点差、佣金、隔夜费、滑点及订单执行表现尚未独立核验；不得据此推断报价或执行质量。',
      'Fees, spreads, commissions, overnight financing, slippage and execution quality have not been independently verified; no pricing or execution-quality inference should be made.',
-     '[]'::jsonb,
-     '["https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37686/","https://www.xtb.com/cy/legal-information","https://xas-new-cdn.xtb.com/file/0104/56/9921c075-a883-41c6-be27-d8429797698f/xtb-disclosures-market-discipline-2025-final.pdf"]'::jsonb,
+     '[{"type":"brand_impersonation_warning","description":"FCA has published warnings about unauthorised clone firms impersonating XTB; those clones are distinct from the genuine FCA-authorised XTB Limited (FRN 522157).","source_url":"https://www.fca.org.uk/news/warnings/xtb-limited-clone-fca-authorised-firm","verification_status":"pending_staff_review"}]'::jsonb,
+     '["https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37686/","https://register.fca.org.uk/s/firm?id=001b000000NMI9WAAX","https://www.xtb.com/cy/legal-information","https://www.xtb.com/cy/help-center/trading-account/how-is-xtb-limited-regulated","https://xas-new-cdn.xtb.com/file/0104/56/9921c075-a883-41c6-be27-d8429797698f/xtb-disclosures-market-discipline-2025-final.pdf"]'::jsonb,
      'unverified',false)
   on conflict (slug) do nothing;
 
@@ -124,7 +124,35 @@ begin
       'The firm disclosure states XTB Ltd is incorporated in Cyprus under HE 296794, LEI 259400HM2TR4U3LF5D43 and CySEC CIF licence 169/12, and lists its investment services and financial instrument categories. This is company disclosure and should be cross-checked against the regulator register.',
       'unverified'
     where not exists(select 1 from public.platform_evidence e where e.platform_id=v_platform_id and e.source_url='https://xas-new-cdn.xtb.com/file/0104/56/9921c075-a883-41c6-be27-d8429797698f/xtb-disclosures-market-discipline-2025-final.pdf');
+
+    insert into public.platform_evidence
+      (platform_id,evidence_type,title,source_name,source_url,summary_zh,summary_en,verification_status)
+    select v_platform_id,'regulation','FCA 官方登记：XTB Limited（英国），FRN 522157','Financial Conduct Authority',
+      'https://register.fca.org.uk/s/firm?id=001b000000NMI9WAAX',
+      'FCA 登记册列出英国 XTB Limited，FRN 522157，状态为 Authorised，公司编号 07227848。此记录属于英国法律实体，不应与塞浦路斯 XTB Ltd 或冒名克隆机构混淆。',
+      'The FCA Register lists UK XTB Limited, FRN 522157, as Authorised, company number 07227848. This is the UK legal entity and must not be confused with Cyprus XTB Ltd or clone firms impersonating the brand.',
+      'unverified'
+    where not exists(select 1 from public.platform_evidence e where e.platform_id=v_platform_id and e.source_url='https://register.fca.org.uk/s/firm?id=001b000000NMI9WAAX');
+
+    insert into public.platform_evidence
+      (platform_id,evidence_type,title,source_name,source_url,summary_zh,summary_en,verification_status)
+    select v_platform_id,'company','XTB 客户开户实体说明（2026-02-10 更新）','XTB official help centre',
+      'https://www.xtb.com/cy/help-center/trading-account/how-is-xtb-limited-regulated',
+      'XTB 官方帮助中心说明欧盟居民由塞浦路斯 XTB Limited 开户，并明确该实体不向美国居民提供服务；不同国家客户应核对适用实体。属于平台自述，应与对应监管登记交叉核对。',
+      'XTB states EU residents are onboarded with its Cyprus entity and that this entity does not offer services to US residents. Clients in other countries must identify their applicable entity. This is firm disclosure and should be cross-checked against regulator registers.',
+      'unverified'
+    where not exists(select 1 from public.platform_evidence e where e.platform_id=v_platform_id and e.source_url='https://www.xtb.com/cy/help-center/trading-account/how-is-xtb-limited-regulated');
+
+    insert into public.platform_evidence
+      (platform_id,evidence_type,title,source_name,source_url,summary_zh,summary_en,verification_status)
+    select v_platform_id,'news','FCA 关于冒名 XTB 的克隆机构警示（2026-02-10 更新）','Financial Conduct Authority',
+      'https://www.fca.org.uk/news/warnings/xtb-limited-clone-fca-authorised-firm',
+      'FCA 警示一个使用 XTB 名称和资料的未授权克隆机构，并明确其与真正的 XTB Limited（FRN 522157）无关联。此警示针对冒名者，不是对真正持牌实体的处罚。',
+      'The FCA warns about an unauthorised clone using XTB details and states it is not connected with the genuine XTB Limited (FRN 522157). This warning concerns the impersonator, not a sanction against the genuine authorised firm.',
+      'unverified'
+    where not exists(select 1 from public.platform_evidence e where e.platform_id=v_platform_id and e.source_url='https://www.fca.org.uk/news/warnings/xtb-limited-clone-fca-authorised-firm');
+
   end if;
-end $;
+end $platform_seed$;
 
 commit;
