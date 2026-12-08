@@ -357,7 +357,7 @@ begin
         'moderation_actions_staff_select','moderation_actions_staff_insert',
         'academy_articles_select_published','academy_articles_staff_all',
         'academy_lessons_select_published','academy_lessons_staff_all',
-        'progress_owner_all','audit_admin_select','audit_admin_insert'
+        'progress_owner_all','audit_admin_select','audit_admin_insert','audit_staff_insert'
       )
   loop
     execute format('drop policy %I on %I.%I', p.policyname, p.schemaname, p.tablename);
@@ -466,8 +466,8 @@ create policy progress_owner_all on public.academy_progress
   for all using (user_id=auth.uid()) with check (user_id=auth.uid());
 create policy audit_admin_select on public.admin_audit_logs
   for select using (public.is_admin());
-create policy audit_admin_insert on public.admin_audit_logs
-  for insert with check (actor_id=auth.uid() and public.is_admin());
+create policy audit_staff_insert on public.admin_audit_logs
+  for insert with check (actor_id=auth.uid() and public.is_staff());
 
 -- Keep internal helpers unavailable to anonymous users.
 revoke all on function public.is_staff() from public, anon;
