@@ -164,6 +164,7 @@ export default async function AdminPage({
         <span className="tag">授权人员专用</span>
       </div>
       <section className="admin-console-grid">
+        <a className="admin-console-card" href="/admin/operations"><span className="admin-console-icon">◷</span><span><b>内容运营调度中心</b><small>各板块更新频率、最近活动与采集运行记录</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/batch-workspace"><span className="admin-console-icon">▦</span><span><b>AI 批量资料整理</b><small>批量上传、关键点提取与协作编辑</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/copilot"><span className="admin-console-icon">✦</span><span><b>AI 协作工作台</b><small>网站质量报告与改进任务</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/news"><span className="admin-console-icon">◉</span><span><b>资讯审核</b><small>新闻筛选、风险评分与人工复核</small></span><i>↗</i></a>
