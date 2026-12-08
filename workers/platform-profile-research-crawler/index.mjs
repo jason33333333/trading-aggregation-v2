@@ -33,6 +33,16 @@ export function isOfficialHost(host, officialHost) {
   const h=rootHost(host), o=rootHost(officialHost);
   return h===o||h.endsWith("."+o);
 }
+export function selectPlatformsForBatch(platforms,states=[],limit=MAX_PLATFORMS) {
+  const lastScanned=new Map((states||[]).map(x=>[x.platform_id,x.last_scanned_at]));
+  return [...(platforms||[])].sort((a,b)=>{
+    const at=lastScanned.get(a.id),bt=lastScanned.get(b.id);
+    if(!at&&!bt)return a.name.localeCompare(b.name);
+    if(!at)return -1;
+    if(!bt)return 1;
+    return Date.parse(at)-Date.parse(bt)||a.name.localeCompare(b.name);
+  }).slice(0,limit);
+}
 export function classifyPage(url,label="") {
   const v=(url+" "+label).toLowerCase();
   if(/regulat|license|licen[cs]e|legal|entity/.test(v))return "regulation";
@@ -155,14 +165,7 @@ async function run(env){
       stateAvailable=false;
       console.warn("platform scan rotation unavailable; apply the platform research migration",String(e.message||e).slice(0,160));
     }
-    const stateByPlatform=new Map((stateRows||[]).map(x=>[x.platform_id,x.last_scanned_at]));
-    const rows=(allPlatforms||[]).sort((a,b)=>{
-      const at=stateByPlatform.get(a.id),bt=stateByPlatform.get(b.id);
-      if(!at&&!bt)return a.name.localeCompare(b.name);
-      if(!at)return -1;
-      if(!bt)return 1;
-      return Date.parse(at)-Date.parse(bt)||a.name.localeCompare(b.name);
-    }).slice(0,MAX_PLATFORMS);
+    const rows=selectPlatformsForBatch(allPlatforms,stateRows,MAX_PLATFORMS);
     const results=[];
     for(const p of rows){
       let result;
