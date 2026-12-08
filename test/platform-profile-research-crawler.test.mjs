@@ -32,3 +32,21 @@ test("manual run endpoint rejects requests without the trigger secret",async()=>
  const response=await worker.fetch(new Request("https://crawler.example/run",{method:"POST"}),{});
  assert.equal(response.status,401);
 });
+
+test("initial research batch selects at most five platforms",async()=>{
+ const {selectPlatformsForBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const platforms=Array.from({length:8},(_,i)=>({id:String(i),name:"Platform "+String(i+1).padStart(2,"0")}));
+ assert.deepEqual(selectPlatformsForBatch(platforms).map(x=>x.id),["0","1","2","3","4"]);
+});
+test("daily research rotation prioritizes never-scanned and oldest platforms",async()=>{
+ const {selectPlatformsForBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const platforms=Array.from({length:7},(_,i)=>({id:String(i),name:"Platform "+String(i+1).padStart(2,"0")}));
+ const states=[
+  {platform_id:"0",last_scanned_at:"2026-12-08T00:00:00Z"},
+  {platform_id:"1",last_scanned_at:"2026-12-07T00:00:00Z"},
+  {platform_id:"2",last_scanned_at:"2026-12-06T00:00:00Z"},
+  {platform_id:"3",last_scanned_at:"2026-12-05T00:00:00Z"},
+  {platform_id:"4",last_scanned_at:"2026-12-04T00:00:00Z"}
+ ];
+ assert.deepEqual(selectPlatformsForBatch(platforms,states).map(x=>x.id),["5","6","4","3","2"]);
+});
