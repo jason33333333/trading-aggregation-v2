@@ -1,4 +1,5 @@
-const MAX_PLATFORMS = 30;
+const MAX_PLATFORMS = 5;
+const MAX_PLATFORM_CANDIDATES = 500;
 const MAX_PAGES = 6;
 const MAX_HTML_BYTES = 900_000;
 const PAGE_TIMEOUT_MS = 12_000;
@@ -146,14 +147,42 @@ async function run(env){
     runId=inserted?.[0]?.id||null;
   } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
   try {
-    const rows=await db(env,"platforms?select=id,name,website_url&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORMS);
+    const allPlatforms=await db(env,"platforms?select=id,name,website_url&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORM_CANDIDATES);
+    let stateRows=[],stateAvailable=true;
+    try {
+      stateRows=await db(env,"platform_profile_research_state?select=platform_id,last_scanned_at");
+    } catch(e) {
+      stateAvailable=false;
+      console.warn("platform scan rotation unavailable; apply the platform research migration",String(e.message||e).slice(0,160));
+    }
+    const stateByPlatform=new Map((stateRows||[]).map(x=>[x.platform_id,x.last_scanned_at]));
+    const rows=(allPlatforms||[]).sort((a,b)=>{
+      const at=stateByPlatform.get(a.id),bt=stateByPlatform.get(b.id);
+      if(!at&&!bt)return a.name.localeCompare(b.name);
+      if(!at)return -1;
+      if(!bt)return 1;
+      return Date.parse(at)-Date.parse(bt)||a.name.localeCompare(b.name);
+    }).slice(0,MAX_PLATFORMS);
     const results=[];
-    for(const p of rows||[]){try{results.push({ok:true,...await scanOne(env,p)});}catch(e){results.push({ok:false,platform:p.name,error:String(e.message||e).slice(0,180)});}}
-    const summary={checked:results.length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
+    for(const p of rows){
+      let result;
+      try { result={ok:true,...await scanOne(env,p)}; }
+      catch(e) { result={ok:false,platform:p.name,error:String(e.message||e).slice(0,180),pages_seen:0,evidence_added:0,duplicates:0,failed:1}; }
+      results.push(result);
+      if(stateAvailable) try {
+        const now=new Date().toISOString();
+        await db(env,"platform_profile_research_state?on_conflict=platform_id",{method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:{
+          platform_id:p.id,last_scanned_at:now,last_status:result.ok?(result.failed?"partial":"succeeded"):"failed",
+          last_pages_seen:result.pages_seen||0,last_evidence_added:result.evidence_added||0,
+          last_duplicates:result.duplicates||0,last_failed_pages:result.failed||0,updated_at:now
+        }});
+      } catch(e) { console.error("could not update platform scan rotation state",p.name,String(e.message||e).slice(0,160)); }
+    }
+    const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
     if(runId) try {
       await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:summary.failed_pages||results.some(x=>!x.ok)?"partial":"succeeded",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,platforms_scanned:summary.checked,pages_scanned:summary.pages_seen,evidence_added:summary.evidence_added,duplicates:summary.duplicates,failed_pages:summary.failed_pages,results}});
     } catch(e) { console.error("could not finalize research run history",String(e.message||e).slice(0,160)); }
-    return {...summary,run_id:runId};
+    return {...summary,run_id:runId,batch_limit:MAX_PLATFORMS,rotation_enabled:stateAvailable};
   } catch(e) {
     if(runId) try { await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:"failed",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,error_summary:String(e.message||e).slice(0,500)}}); } catch {}
     throw e;
