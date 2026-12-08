@@ -111,14 +111,53 @@ async function scanPlatform(env, platform) {
 export function isPublicHttpsUrl(value) {
   try {
     const u = new URL(value);
-    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
     if (u.protocol !== "https:" || u.username || u.password) return false;
-    if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:")) return false;
-    if (/^(10\.|127\.|169\.254\.|192\.168\.)/.test(h)) return false;
-    const m = h.match(/^172\.(\d+)\./);
-    if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return false;
+    if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local")) return false;
+    // Reject IPv6 literals until the Worker has a vetted IPv6 range parser.
+    // This blocks loopback, link-local, ULA, IPv4-mapped and unusual encodings.
+    if (h.includes(":")) return false;
+    if (/^\d+(?:\.\d+){3}$/.test(h)) {
+      const octets = h.split(".").map(Number);
+      if (octets.some(n => n < 0 || n > 255)) return false;
+      const [a,b,c] = octets;
+      if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+      if (a === 100 && b >= 64 && b <= 127) return false;
+      if (a === 169 && b === 254) return false;
+      if (a === 172 && b >= 16 && b <= 31) return false;
+      if (a === 192 && (b === 168 || (b === 0 && c === 0) || (b === 0 && c === 2) || (b === 88 && c === 99) || (b === 168))) return false;
+      if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return false;
+      if (a === 203 && b === 0 && c === 113) return false;
+      if (a === 255) return false;
+    }
     return true;
   } catch { return false; }
+}
+
+async function fetchSafeEvidenceResponse(sourceUrl, method, extraHeaders = {}) {
+  let current = sourceUrl;
+  for (let hop = 0; hop <= 5; hop++) {
+    if (!isPublicHttpsUrl(current)) return { skipped: true, reason: "unsafe_redirect_target" };
+    const response = await fetch(current, {
+      method,
+      redirect: "manual",
+      headers: {
+        "User-Agent": "TradingAggregationEvidenceMonitor/1.0 (+source-health-check)",
+        "Accept": "text/html,application/pdf,application/xml,*/*",
+        ...extraHeaders
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    if ([301,302,303,307,308].includes(response.status)) {
+      const location = response.headers.get("location");
+      if (!location || hop === 5) return { skipped: true, reason: "redirect_limit_or_missing_location" };
+      try { current = new URL(location, current).href; }
+      catch { return { skipped: true, reason: "invalid_redirect_location" }; }
+      continue;
+    }
+    return { response, finalUrl: current };
+  }
+  return { skipped: true, reason: "redirect_limit" };
 }
 
 export function normalizeEvidenceText(html) {
@@ -182,26 +221,22 @@ async function monitorEvidence(env) {
     let status = null, finalUrl = item.source_url, etag = null, lastModified = null, errorText = null;
     let contentSnapshot = null;
     try {
-      const response = await fetch(item.source_url, {
-        method:"HEAD", redirect:"follow",
-        headers:{"User-Agent":"TradingAggregationEvidenceMonitor/1.0 (+source-health-check)","Accept":"text/html,application/pdf,application/xml,*/*"},
-        signal:AbortSignal.timeout(12000)
-      });
+      let checked = await fetchSafeEvidenceResponse(item.source_url, "HEAD");
+      if (checked.skipped) throw new Error(checked.reason);
+      let response = checked.response;
+      finalUrl = checked.finalUrl;
       status = response.status;
-      finalUrl = response.url || item.source_url;
       etag = response.headers.get("etag");
       lastModified = response.headers.get("last-modified");
-      if (new URL(finalUrl).protocol !== "https:") throw new Error("Redirected to a non-HTTPS URL");
       if (status === 405 || status === 501) {
-        const fallback = await fetch(item.source_url,{
-          method:"GET",redirect:"follow",
-          headers:{"User-Agent":"TradingAggregationEvidenceMonitor/1.0 (+source-health-check)","Accept":"text/html,application/pdf,application/xml,*/*","Range":"bytes=0-0"},
-          signal:AbortSignal.timeout(12000)
-        });
-        status=fallback.status; finalUrl=fallback.url || item.source_url;
-        etag=fallback.headers.get("etag") || etag;
-        lastModified=fallback.headers.get("last-modified") || lastModified;
-        if(new URL(finalUrl).protocol!=="https:") throw new Error("Redirected to a non-HTTPS URL");
+        checked = await fetchSafeEvidenceResponse(item.source_url, "GET", { "Range": "bytes=0-0" });
+        if (checked.skipped) throw new Error(checked.reason);
+        response = checked.response;
+        status = response.status;
+        finalUrl = checked.finalUrl;
+        etag = response.headers.get("etag") || etag;
+        lastModified = response.headers.get("last-modified") || lastModified;
+        try { await response.body?.cancel(); } catch {}
       }
     } catch(error) { errorText=String(error?.message || error).slice(0,180); }
     const checkedAt=new Date().toISOString();
