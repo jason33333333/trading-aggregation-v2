@@ -1,6 +1,29 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
+const fieldLabels: Record<string,string> = {
+  nfa_id:"NFA 编号", regulator:"监管机构", legal_name:"法律实体名称", jurisdiction:"司法辖区",
+  company_number:"公司注册号", firm_reference_number:"监管注册号", afsl_number:"AFSL 编号",
+  company_registration_number:"公司注册号", source_url:"官方来源", verification_status:"核验状态",
+  instrument:"交易品种", market:"市场", product:"产品", asset_class:"资产类别",
+  fee_type:"费用类型", amount:"费用金额", currency:"币种", details:"费用说明", notes:"备注",
+  name:"名称", type:"类型", status:"状态", country:"国家/地区", region:"适用地区",
+  url:"来源链接", observed_at:"记录时间"
+};
+function StructuredData({value,emptyText}:{value:unknown;emptyText:string}) {
+  let data=value;
+  if(typeof data==="string") { try { data=JSON.parse(data); } catch { return <p>{data}</p>; } }
+  if(data===null||data===undefined||data===""||(Array.isArray(data)&&data.length===0)||(typeof data==="object"&&!Array.isArray(data)&&Object.keys(data as object).length===0)) return <p className="muted">{emptyText}</p>;
+  const render=(v:any,path:string):any=>{
+    if(v===null||v===undefined||v==="") return <span className="muted">暂无</span>;
+    if(Array.isArray(v)) return v.length?<ul>{v.map((item,i)=><li key={path+"-"+i}>{render(item,path+"-"+i)}</li>)}</ul>:<span className="muted">暂无记录</span>;
+    if(typeof v==="object") return <dl>{Object.entries(v).map(([k,val])=><div key={path+"-"+k} style={{marginBottom:".55rem"}}><dt style={{fontWeight:600}}>{fieldLabels[k]??k.replaceAll("_"," ")}</dt><dd style={{marginInlineStart:"0",overflowWrap:"anywhere"}}>{render(val,path+"-"+k)}</dd></div>)}</dl>;
+    if(typeof v==="string"&&/^https?:\/\//i.test(v)) return <a href={v} target="_blank" rel="noreferrer">打开来源 ↗</a>;
+    return String(v);
+  };
+  return <div style={{overflowWrap:"anywhere"}}>{render(data,"root")}</div>;
+}
+
 export default async function PlatformDetail({params}:{params:Promise<{slug:string}>}) {
  const {slug}=await params;
  const supabase=await createClient();
@@ -10,13 +33,17 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  let downloads:any[]=[];
  try { const {data}=await supabase.from("platform_downloads").select("id,device_type,distribution,label_zh,label_en,download_url,official_source_url,version_label,minimum_os,region_notes,verified_at,expires_at").eq("platform_id",platform.id).eq("verification_status","verified").or("expires_at.is.null,expires_at.gt."+new Date().toISOString()).order("device_type"); downloads=data??[]; } catch {}
  const {data:reviews}=await supabase.from("platform_reviews").select("id,rating,title,body,created_at").eq("platform_id",platform.id).eq("status","approved").order("created_at",{ascending:false}).limit(30);
- const display=(v:unknown)=>typeof v==="string"?v:JSON.stringify(v,null,2);
  return <main className="container"><p><a href="/platforms">← 返回平台目录</a></p><h1>{platform.name}</h1>{platform.name_en&&<p className="muted">{platform.name_en}</p>}
  <div className="notice">核验状态：{platform.verification_status}。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
  <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>
- <section className="grid"><article className="card"><h2>法律实体</h2><pre>{display(platform.legal_entities)}</pre></article><article className="card"><h2>监管信息</h2><pre>{display(platform.regulators)}</pre></article><article className="card"><h2>交易品种</h2><pre>{display(platform.instruments)}</pre></article><article className="card"><h2>费用信息</h2><pre>{display(platform.fees)}</pre></article></section>
+ <section className="grid">
+  <article className="card"><h2>法律实体</h2><StructuredData value={platform.legal_entities} emptyText="法律实体资料待补充。"/></article>
+  <article className="card"><h2>监管信息</h2><StructuredData value={platform.regulators} emptyText="监管登记资料待补充。"/></article>
+  <article className="card"><h2>交易品种</h2><StructuredData value={platform.instruments} emptyText="尚未录入有来源依据的交易品种；不代表平台不提供该市场。"/></article>
+  <article className="card"><h2>费用信息</h2><StructuredData value={platform.fees} emptyText="费用资料尚未录入；请勿将空白理解为免费。"/></article>
+ </section>
  <section className="card"><h2>官方交易软件下载 / Official Trading Software</h2><p className="muted">仅展示已核验且未过期的官方渠道。请核对平台法律实体、适用地区和系统要求。 / Only verified, non-expired official sources are shown.</p>{downloads.length===0?<p className="muted">暂未收录已核验的官方安装入口。请通过上方平台官网核对，不要使用来历不明的安装包。 / No verified download links are listed yet. Visit the official website above; avoid untrusted installers.</p>:<div className="grid">{(["android","ios","windows","macos","web"] as const).map(device=>{const items=downloads.filter(d=>d.device_type===device);if(!items.length)return null;const names:Record<string,string>={android:"安卓手机 / Android",ios:"苹果手机 / iPhone & iPad",windows:"Windows 电脑",macos:"Mac 电脑 / macOS",web:"网页版 / Web"};return <article className="card" key={device}><h3>{names[device]}</h3>{items.map(d=><p key={d.id}><a href={d.download_url} target="_blank" rel="noopener noreferrer">{d.label_zh} {d.label_en&&"/ "+d.label_en} ↗</a>{d.version_label&&<small> · {d.version_label}</small>}{d.minimum_os&&<small> · 系统要求：{d.minimum_os}</small>}<br/><small>官方来源：<a href={d.official_source_url} target="_blank" rel="noopener noreferrer">核验页面 ↗</a> · 核验时间：{d.verified_at?new Date(d.verified_at).toLocaleDateString("zh-CN"):"未记录"}</small></p>)}</article>})}</div>}</section>
- <section className="card"><h2>执行与风险记录</h2><p>{platform.execution_notes||"暂无已核验的执行说明。"}</p><pre>{display(platform.risk_records)}</pre></section>
+ <section className="card"><h2>执行与风险记录</h2><p>{platform.execution_notes||"暂无已核验的执行说明。"}</p><StructuredData value={platform.risk_records} emptyText="暂无已收录的风险记录；这不代表不存在风险。"/></section>
  <section className="card"><h2>资料来源与证据</h2>{(evidence??[]).length===0&&<p className="muted">尚无来源证据条目。</p>}<ul>{(evidence??[]).map(item=><li key={item.id}><strong>{item.title}</strong>（{item.evidence_type} · {item.verification_status==="verified"?"已核验":item.verification_status==="corroborated"?"交叉印证":"待核验"}）— {item.summary_zh} <a href={item.source_url} target="_blank" rel="noreferrer">来源 ↗</a></li>)}</ul></section>
  <section className="card"><h2>用户评价</h2>{(reviews??[]).length===0&&<p className="muted">目前没有审核通过的用户评价。</p>}{(reviews??[]).map(r=><article key={r.id}><strong>{r.title} · {r.rating}/5</strong><p>{r.body}</p></article>)}</section>
  </main>;
