@@ -22,14 +22,15 @@ test("official low-risk and relevant release can pass auto-publish threshold", (
   assert.ok(result.relevanceScore >= 40);
 });
 
-test("allegations and fraud claims always require human review", () => {
+test("verified official-source allegations auto-publish with high-risk flags and attribution reason", () => {
   const result = screenNewsItem({
     ...item,
     title: "SEC charges broker with alleged fraud and investor deception",
   }, official, { autoPublish: true });
-  assert.equal(result.decision, "manual_review");
+  assert.equal(result.decision, "auto_approved");
   assert.equal(result.riskLevel, "high");
   assert.ok(result.matchedSignals.includes("allegation"));
+  assert.ok(result.reasons.some((reason) => reason.includes("保留原文出处")));
 });
 
 test("unverified publishers cannot auto-publish", () => {
@@ -70,30 +71,40 @@ test("scores are bounded and every result carries a rule version", () => {
   for (const key of ["sourceScore", "qualityScore", "relevanceScore", "riskScore"]) {
     assert.ok(result[key] >= 0 && result[key] <= 100);
   }
-  assert.equal(result.ruleVersion, "2026-12-07.1");
+  assert.equal(result.ruleVersion, "2026-12-08.1");
 });
 
-test("market manipulation and insider trading terms always require human review", () => {
+test("verified official regulator and exchange notices with risk terms auto-publish while retaining risk flags", () => {
   for (const title of [
     "Regulator investigates market manipulation in securities markets",
     "Exchange reports insider trading concerns involving listed stocks",
     "监管机构调查操纵市场及内幕交易行为",
   ]) {
     const result = screenNewsItem({ ...item, title }, official, { autoPublish: true });
-    assert.equal(result.decision, "manual_review");
+    assert.equal(result.decision, "auto_approved");
     assert.equal(result.riskLevel, "high");
     assert.ok(result.matchedSignals.includes("allegation"));
   }
 });
 
-test("misconduct, bribery and insolvency signals are routed to human review", () => {
+test("verified official-source misconduct and insolvency notices publish with warnings", () => {
   for (const title of [
     "Broker faces misconduct allegations in investor accounts",
     "Regulator announces bribery investigation at financial firm",
     "Exchange warns of insolvency and liquidation risk at broker",
   ]) {
     const result = screenNewsItem({ ...item, title }, official, { autoPublish: true });
-    assert.equal(result.decision, "manual_review");
+    assert.equal(result.decision, "auto_approved");
     assert.equal(result.riskLevel, "high");
   }
+});
+
+test("verified government agency sources can auto-publish relevant official information", () => {
+  const result = screenNewsItem(item, { ...official, source_type: "government" }, { autoPublish: true });
+  assert.equal(result.decision, "auto_approved");
+});
+
+test("unverified government sources cannot auto-publish", () => {
+  const result = screenNewsItem(item, { ...official, source_type: "government", verification_status: "unverified" }, { autoPublish: true });
+  assert.equal(result.decision, "manual_review");
 });
