@@ -77,7 +77,7 @@ function PlatformQuickView({platform}:{platform:Platform}) {
   ];
   return <article className="card" style={{position:"relative"}} onMouseEnter={()=>setOpen(true)} onMouseLeave={()=>{if(!pinned)setOpen(false);}}>
     <span className="tag">{platform.region??"地区待补充"}</span>
-    <button type="button" onClick={()=>{setOpen(v=>!v);setPinned(v=>!v);}} onFocus={()=>setOpen(true)} aria-expanded={open} aria-controls={`quick-view-${platform.id}`} style={{display:"block",padding:0,border:0,background:"transparent",color:"inherit",font:"inherit",fontWeight:700,fontSize:"1.12rem",textAlign:"left",cursor:"pointer",margin:".45rem 0"}}>
+    <button type="button" onClick={()=>{if(pinned){setPinned(false);setOpen(false);}else{setPinned(true);setOpen(true);}}} onFocus={()=>setOpen(true)} aria-expanded={open} aria-controls={`quick-view-${platform.id}`} style={{display:"block",padding:0,border:0,background:"transparent",color:"inherit",font:"inherit",fontWeight:700,fontSize:"1.12rem",textAlign:"left",cursor:"pointer",margin:".45rem 0"}}>
       {platform.name}
     </button>
     {platform.name_en&&<p className="muted">{platform.name_en}</p>}
@@ -104,7 +104,7 @@ function PlatformQuickView({platform}:{platform:Platform}) {
               <th scope="row" style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",whiteSpace:"nowrap"}}>{row.label}</th>
               <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",maxWidth:260}}>{has?(text.length>76?text.slice(0,76)+"…":text):<span className="muted">待补充</span>}</td>
               <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>
-                <button type="button" className="btn secondary" style={{whiteSpace:"nowrap"}} aria-expanded={activeRow===row.key} onClick={()=>setActiveRow(v=>v===row.key?null:row.key)}>查看详情</button>
+                <button type="button" className="btn secondary" style={{whiteSpace:"nowrap"}} aria-expanded={activeRow===row.key} onClick={()=>setActiveRow(row.key)}>查看详情</button>
               </td>
             </tr>;
           })}</tbody>
