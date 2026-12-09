@@ -88,10 +88,21 @@ jobs:
             sleep 5
           done
           test "$ready" = "1"
-          response="$(curl --silent --show-error --max-time 240 -w '\nHTTP_STATUS:%{http_code}' \
-            -X POST \
-            -H "x-crawler-trigger-secret: $trigger_secret" \
-            https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/run)"
-          printf '%s\n' "$response"
-          http_status="${response##*HTTP_STATUS:}"
-          test "$http_status" = "200"
+          run_succeeded=0
+          for attempt in $(seq 1 12); do
+            response="$(curl --silent --show-error --max-time 240 -w '\nHTTP_STATUS:%{http_code}' \
+              -X POST \
+              -H "x-crawler-trigger-secret: $trigger_secret" \
+              https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/run)"
+            printf '%s\n' "$response"
+            http_status="${response##*HTTP_STATUS:}"
+            if [ "$http_status" = "200" ]; then
+              run_succeeded=1
+              break
+            fi
+            if [ "$http_status" != "401" ]; then
+              exit 1
+            fi
+            sleep 5
+          done
+          test "$run_succeeded" = "1"
