@@ -120,7 +120,7 @@ function PlatformQuickView({platform}:{platform:Platform}) {
   return <article onMouseEnter={()=>setOpen(true)} onFocus={()=>setOpen(true)} onMouseLeave={()=>{if(!pinned){setOpen(false);clearDetail();}}} style={{position:"relative",display:"inline-flex",alignItems:"center",gap:".4rem",minHeight:54}}>
     <PlatformBrandTile platform={platform} onActivate={()=>{if(pinned){setPinned(false);setOpen(false);clearDetail();}else{setOpen(true);setPinned(true);clearDetail();}}}/>
     <small className="muted" style={{maxWidth:140,fontSize:".72rem"}}>{platform.region||"地区待补充"}</small>
-    {open&&<div id={\`quick-view-\${platform.id}\`} role="region" aria-label={\`\${platform.name}平台属性\`}
+    {open&&<div id={`quick-view-${platform.id}`} role="region" aria-label={`${platform.name}平台属性`}
       onMouseEnter={()=>setOpen(true)}
       onMouseLeave={()=>{if(!pinned){setOpen(false);clearDetail();}}}
       onContextMenu={e=>{e.preventDefault();closeAll();}}
@@ -160,7 +160,7 @@ function PlatformQuickView({platform}:{platform:Platform}) {
       </section>}
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".5rem",marginTop:".65rem"}}>
         {platform.website_url?<a href={platform.website_url} target="_blank" rel="noreferrer">平台官网 ↗</a>:<span className="muted">平台官网待补充</span>}
-        <Link href={\`/platforms/\${platform.slug}\`}>完整档案 →</Link>
+        <Link href={`/platforms/${platform.slug}`}>完整档案 →</Link>
       </div>
     </div>}
   </article>;
