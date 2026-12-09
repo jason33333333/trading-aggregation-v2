@@ -137,8 +137,11 @@ function PlatformQuickView({platform}:{platform:Platform}) {
             const text=detailText(row.value);
             const summary=text?(text.length>88?text.slice(0,88)+"…":text):row.emptyText;
             const active=(pinnedRow??activeRow)===row.key;
-            return <tr key={row.key} onMouseEnter={()=>preview(row)} onFocus={()=>preview(row)}
+            return <tr key={row.key} tabIndex={0} onMouseEnter={()=>preview(row)} onFocus={()=>preview(row)}
+              onClick={()=>{setActiveRow(row.key);setPinnedRow(row.key);}}
+              onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setActiveRow(row.key);setPinnedRow(row.key);}}}
               onContextMenu={e=>{e.preventDefault();e.stopPropagation();clearDetail();}}
+              aria-label={row.label+"，查看详细信息"}
               style={{background:active?"var(--muted, #f1f5f9)":"transparent",cursor:"pointer"}}>
               <th scope="row" style={{padding:".58rem .5rem",borderBottom:"1px solid var(--border, #e5e7eb)",whiteSpace:"nowrap"}}>{row.label}</th>
               <td style={{padding:".58rem .5rem",borderBottom:"1px solid var(--border, #e5e7eb)",maxWidth:330,overflowWrap:"anywhere"}}>{summary}</td>
