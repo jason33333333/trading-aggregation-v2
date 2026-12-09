@@ -186,29 +186,38 @@ async function scanOne(env,platform,sources){
   const base=new URL(platform.website_url);
   if(!isPublicHttpsUrl(base.href))throw new Error("Platform website must be public HTTPS");
   const home=await readHtml(base.href,base.hostname);
-  const candidates=extractCandidatePages(home.html,home.url,base.hostname);
-  const pages=[{url:home.url,label:"Official homepage"},...candidates],seen=new Set();
-  let captured=0,duplicates=0,failed=0;
-  const aiPages=[];
-  for(const candidate of pages.slice(0,MAX_PAGES)){
+  const queue=extractCandidatePages(home.html,home.url,base.hostname);
+  const queued=new Set(queue.map(x=>x.url)),seen=new Set([home.url]);
+  let captured=0,duplicates=0,failed=0,index=0;
+  const aiPages=[{url:home.url,title:"Official homepage",text:decodeText(home.html).slice(0,5000)}];
+  while(index<queue.length&&seen.size<MAX_PAGES){
+    const candidate=queue[index++];
     try{
-      const page=candidate.url===home.url?home:await readHtml(candidate.url,base.hostname);
-      if(seen.has(page.url))continue;seen.add(page.url);
+      const page=await readHtml(candidate.url,base.hostname);
+      if(seen.has(page.url))continue;
+      seen.add(page.url);
       const summary=summarizePage(page.html),type=classifyPage(page.url,candidate.label);
       aiPages.push({url:page.url,title:summary.title||candidate.label||platform.name,text:decodeText(page.html).slice(0,5000)});
       const title=(summary.title||candidate.label||platform.name).slice(0,240);
       const description=[summary.description,summary.excerpt].filter(Boolean).join(" | ").slice(0,1500);
       const q=new URLSearchParams({select:"id",platform_id:"eq."+platform.id,source_url:"eq."+page.url,limit:"1"});
       const existing=await db(env,"platform_evidence?"+q.toString());
-      if(existing?.length){duplicates++;continue;}
-      await db(env,"platform_evidence",{method:"POST",prefer:"return=minimal",body:{
-        platform_id:platform.id,evidence_type:type,title:"待核验｜"+title,title_en:"Unverified source page | "+title,
-        source_name:platform.name+" official website",source_url:page.url,
-        summary_zh:"自动采集的官网页面线索，尚未核验，不代表页面陈述已被独立证实。页面描述："+description,
-        summary_en:"Automatically collected official-site lead; not independently verified. Page description: "+description,
-        verification_status:"unverified",observed_at:new Date().toISOString()
-      }});
-      captured++;
+      if(existing?.length){duplicates++;}else{
+        await db(env,"platform_evidence",{method:"POST",prefer:"return=minimal",body:{
+          platform_id:platform.id,evidence_type:type,title:"待核验｜"+title,title_en:"Unverified source page | "+title,
+          source_name:platform.name+" official website",source_url:page.url,
+          summary_zh:"自动采集的官网页面线索，尚未核验，不代表页面陈述已被独立证实。页面描述："+description,
+          summary_en:"Automatically collected official-site lead; not independently verified. Page description: "+description,
+          verification_status:"unverified",observed_at:new Date().toISOString()
+        }});
+        captured++;
+      }
+      if(REGULATORY_PRIORITY.test(candidate.url+" "+candidate.label)){
+        const nested=extractCandidatePages(page.html,page.url,base.hostname);
+        const fresh=nested.filter(x=>!seen.has(x.url)&&!queued.has(x.url));
+        fresh.forEach(x=>queued.add(x.url));
+        if(fresh.length)queue.splice(index,0,...fresh);
+      }
     }catch(e){failed++;console.log(JSON.stringify({platform:platform.name,page:candidate.url,error:String(e.message||e).slice(0,180)}));}
   }
   let aiResult={added:0,status:"not_run",candidates_received:0};
