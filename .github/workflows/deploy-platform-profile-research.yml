@@ -66,6 +66,16 @@ jobs:
           set +x
           trigger_secret="$(openssl rand -hex 32)"
           printf '%s' "$trigger_secret" | npx wrangler secret put CRAWLER_TRIGGER_SECRET --config wrangler.platform-profile-research.jsonc
+          ready=0
+          for attempt in $(seq 1 12); do
+            health="$(curl --fail --silent --show-error https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health)"
+            if printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(x.ok===true&&x.triggerConfigured===true&&x.aiEnabled===true)process.exit(0);process.exit(1)})'; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = "1"
           curl --fail --silent --show-error --max-time 240 \
             -X POST \
             -H "Authorization: Bearer $trigger_secret" \
