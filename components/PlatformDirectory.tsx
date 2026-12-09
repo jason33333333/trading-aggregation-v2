@@ -1,7 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import VerificationStatusBadge from "@/components/VerificationStatusBadge";
 
 type MarketItem = { market?: string; market_en?: string; product_type?: string; product_types?: string[]; availability?: string; verification_status?: string };
 type DetailRow = { key: string; label: string; value: unknown; emptyText: string };
@@ -10,7 +9,7 @@ type Platform = {
   region:string|null; description_zh:string|null; verification_status:string;
   last_verified_at:string|null; website_url:string|null; instruments:unknown;
   legal_entities?:unknown; regulators?:unknown; fees?:unknown; execution_notes?:unknown;
-  risk_records?:unknown; downloads?:unknown[]; evidence?:unknown[];
+  risk_records?:unknown; downloads?:unknown[]; evidence?:unknown[]; logo_url?:string|null;
 };
 const markets = [
   {key:"forex",label:"外汇市场",aliases:["外汇","forex","spot currencies","currencies"]},
@@ -61,6 +60,35 @@ function DetailContent({value,emptyText}:{value:unknown;emptyText:string}) {
   };
   return <div style={{overflowWrap:"anywhere"}}>{render(data,"root")}</div>;
 }
+function platformStatusTone(status:string) {
+  if(status==="verified") return {background:"#dcfce7",border:"#86efac",color:"#166534",label:"已验证"};
+  if(["corroborated","partially_verified","under_review"].includes(status)) return {background:"#fef3c7",border:"#fcd34d",color:"#92400e",label:"部分验证"};
+  return {background:"#fee2e2",border:"#fca5a5",color:"#991b1b",label:"未验证"};
+}
+function platformInitials(name:string) {
+  const words=name.trim().split(/\\s+/).filter(Boolean);
+  if(words.length>1) return words.slice(0,2).map(x=>Array.from(x)[0]).join("").toUpperCase();
+  return Array.from(name.trim()).slice(0,2).join("").toUpperCase() || "—";
+}
+function platformLogoSource(platform:Platform) {
+  if(platform.logo_url) return platform.logo_url;
+  if(!platform.website_url) return null;
+  try {
+    const host=new URL(platform.website_url).hostname;
+    return "https://www.google.com/s2/favicons?domain="+encodeURIComponent(host)+"&sz=128";
+  } catch { return null; }
+}
+function PlatformBrandTile({platform,onActivate}:{platform:Platform;onActivate:()=>void}) {
+  const [logoFailed,setLogoFailed]=useState(false);
+  const tone=platformStatusTone(platform.verification_status);
+  const logo=platformLogoSource(platform);
+  return <button type="button" onClick={onActivate} aria-label={platform.name+"，"+tone.label+"，点击查看平台资料"} title={tone.label+" · "+platform.name}
+    style={{display:"inline-flex",alignItems:"center",gap:".55rem",maxWidth:"100%",minHeight:44,padding:".45rem .7rem",border:"1px solid "+tone.border,borderRadius:6,background:tone.background,color:tone.color,font:"inherit",fontWeight:750,cursor:"pointer",textAlign:"left"}}>
+    {logo&&!logoFailed?<img src={logo} alt={platform.name+" 标志"} width={28} height={28} onError={()=>setLogoFailed(true)} style={{width:28,height:28,objectFit:"contain",borderRadius:4,background:"#fff",padding:2,flex:"0 0 28px"}}/>:
+      <span aria-hidden="true" style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:28,height:28,borderRadius:4,background:"rgba(255,255,255,.78)",color:tone.color,fontSize:".72rem",fontWeight:800,flex:"0 0 28px"}}>{platformInitials(platform.name)}</span>}
+    <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{platform.name}</span>
+  </button>;
+}
 function PlatformQuickView({platform}:{platform:Platform}) {
   const [open,setOpen]=useState(false);
   const [pinned,setPinned]=useState(false);
@@ -77,15 +105,12 @@ function PlatformQuickView({platform}:{platform:Platform}) {
   ];
   return <article className="card" style={{position:"relative"}} onMouseEnter={()=>setOpen(true)} onMouseLeave={()=>{if(!pinned)setOpen(false);}}>
     <span className="tag">{platform.region??"地区待补充"}</span>
-    <button type="button" onClick={()=>{if(pinned){setPinned(false);setOpen(false);}else{setPinned(true);setOpen(true);}}} onFocus={()=>setOpen(true)} aria-expanded={open} aria-controls={`quick-view-${platform.id}`} style={{display:"block",padding:0,border:0,background:"transparent",color:"inherit",font:"inherit",fontWeight:700,fontSize:"1.12rem",textAlign:"left",cursor:"pointer",margin:".45rem 0"}}>
-      {platform.name}
-    </button>
+    <div style={{display:"flex",alignItems:"center",gap:".6rem",flexWrap:"wrap",margin:".55rem 0"}}>
+      <PlatformBrandTile platform={platform} onActivate={()=>{if(pinned){setPinned(false);setOpen(false);}else{setPinned(true);setOpen(true);}}}/>
+      {platform.last_verified_at&&<small className="muted">核验更新：{new Date(platform.last_verified_at).toLocaleDateString("zh-CN")}</small>}
+    </div>
     {platform.name_en&&<p className="muted">{platform.name_en}</p>}
     <p>{platform.description_zh||"平台介绍待补充。"}</p>
-    <div style={{display:"flex",alignItems:"center",gap:".5rem",flexWrap:"wrap"}}>
-      <VerificationStatusBadge status={platform.verification_status} label={verification[platform.verification_status]??"未验证"} />
-      {platform.last_verified_at&&<small className="muted">更新：{new Date(platform.last_verified_at).toLocaleDateString("zh-CN")}</small>}
-    </div>
     {platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">平台官网 ↗</a></p>}
     <Link href={`/platforms/${platform.slug}`}>完整档案详情 →</Link>
     {open&&<div id={`quick-view-${platform.id}`} role="region" aria-label={`${platform.name}资料表格`} onMouseEnter={()=>setOpen(true)} style={{position:"absolute",zIndex:30,top:"calc(100% - .25rem)",left:0,width:"min(680px, 92vw)",maxWidth:"92vw",maxHeight:"min(72vh, 620px)",overflow:"auto",background:"var(--card, #fff)",color:"var(--foreground, #171717)",border:"1px solid var(--border, #cbd5e1)",borderRadius:10,boxShadow:"0 14px 38px rgba(0,0,0,.2)",padding:".9rem"}}>
