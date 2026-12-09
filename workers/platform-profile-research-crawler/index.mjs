@@ -209,8 +209,8 @@ async function scanOne(env,platform,sources){
   }
   let aiResult={added:0,status:"not_run",candidates_received:0};
   try { aiResult=await researchRegulatoryCandidates(env,platform,aiPages,sources); }
-  catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
-  return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0};
+  catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0,error:String(e.message||e).slice(0,240)}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
+  return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
 async function run(env){
   if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY)throw new Error("Missing Supabase configuration");
@@ -249,10 +249,27 @@ async function run(env){
       } catch(e) { console.error("could not update platform scan rotation state",p.name,String(e.message||e).slice(0,160)); }
     }
     const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
-    if(runId) try {
-      await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:summary.failed_pages||results.some(x=>!x.ok)?"partial":"succeeded",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,platforms_scanned:summary.checked,pages_scanned:summary.pages_seen,evidence_added:summary.evidence_added,duplicates:summary.duplicates,failed_pages:summary.failed_pages,regulatory_candidates_added:results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0),ai_extraction_status:env.AI?"completed_or_partial":"ai_binding_unavailable",ai_model:env.AI?AI_MODEL:"",results}});
-    } catch(e) { console.error("could not finalize research run history",String(e.message||e).slice(0,160)); }
-    return {...summary,regulatory_candidates_added:results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0),ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:MAX_PLATFORMS,rotation_enabled:stateAvailable};
+    const candidatesAdded=results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0);
+    const aiError=results.some(x=>x.ai_extraction_status==="ai_error"||x.ai_extraction_status==="ai_binding_unavailable");
+    const aiExtractionStatus=!env.AI?"ai_binding_unavailable":aiError?"partial":results.some(x=>x.ai_extraction_status==="completed")?"completed":"insufficient_source_context";
+    const finalStatus=summary.failed_pages||results.some(x=>!x.ok)||aiError?"partial":"succeeded";
+    let historyUpdated=false,historyUpdateError="";
+    if(runId) {
+      try {
+        await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:finalStatus,finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,platforms_scanned:summary.checked,pages_scanned:summary.pages_seen,evidence_added:summary.evidence_added,duplicates:summary.duplicates,failed_pages:summary.failed_pages,results}});
+        historyUpdated=true;
+      } catch(e) {
+        historyUpdateError=String(e.message||e).slice(0,240);
+        console.error("could not update core research run history",historyUpdateError);
+      }
+      try {
+        await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{regulatory_candidates_added:candidatesAdded,ai_extraction_status:aiExtractionStatus,ai_model:env.AI?AI_MODEL:""}});
+      } catch(e) {
+        if(!historyUpdateError)historyUpdateError=String(e.message||e).slice(0,240);
+        console.error("could not update AI research run metadata",String(e.message||e).slice(0,160));
+      }
+    }
+    return {...summary,regulatory_candidates_added:candidatesAdded,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:MAX_PLATFORMS,rotation_enabled:stateAvailable};
   } catch(e) {
     if(runId) try { await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:"failed",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,error_summary:String(e.message||e).slice(0,500)}}); } catch {}
     throw e;
