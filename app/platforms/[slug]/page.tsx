@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import VerificationStatusBadge from "@/components/VerificationStatusBadge";
 
 const fieldLabels: Record<string,string> = {
   nfa_id:"NFA 编号", regulator:"监管机构", legal_name:"法律实体名称", jurisdiction:"司法辖区",
@@ -38,7 +39,7 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  const otherEvidence=(evidence??[]).filter((item:any)=>item.evidence_type!=="regulation");
  const {data:reviews}=await supabase.from("platform_reviews").select("id,rating,title,body,created_at").eq("platform_id",platform.id).eq("status","approved").order("created_at",{ascending:false}).limit(30);
  return <main className="container"><p><a href="/platforms">← 返回平台目录</a></p><h1>{platform.name}</h1>{platform.name_en&&<p className="muted">{platform.name_en}</p>}
- <div className="notice">核验状态：{platform.verification_status}。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
+ <div className="notice">核验状态： <VerificationStatusBadge status={platform.verification_status} />。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
  <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>
  <section className="grid">
   <article className="card"><h2>法律实体</h2><StructuredData value={platform.legal_entities} emptyText="法律实体资料待补充。"/></article>
