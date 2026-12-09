@@ -155,10 +155,14 @@ async function researchRegulatoryCandidates(env,platform,pages,sources) {
     const page=pages.find(p=>p.url===pageUrl);
     const quote=typeof c.evidence_quote==="string"?c.evidence_quote.trim().slice(0,700):"";
     const normalizedText=String(page?.text||"").replace(/\s+/g," ").toLowerCase();
+    const normalizedQuote=quote.replace(/\s+/g," ").toLowerCase();
     if(entity.length<3||!source||!page||!quote||!normalizedText.includes(entity.toLowerCase())||
-      !normalizedText.includes(quote.replace(/\s+/g," ").toLowerCase().slice(0,Math.min(80,quote.length))))continue;
-    const number=typeof c.registration_number==="string"?c.registration_number.trim().slice(0,160):"";
-    const scope=typeof c.authorization_scope==="string"?c.authorization_scope.trim().slice(0,1000):"";
+      !normalizedQuote.includes(entity.toLowerCase())||
+      !normalizedText.includes(normalizedQuote.slice(0,Math.min(80,normalizedQuote.length))))continue;
+    const rawNumber=typeof c.registration_number==="string"?c.registration_number.trim().slice(0,160):"";
+    const number=rawNumber&&normalizedText.includes(rawNumber.toLowerCase())?rawNumber:"";
+    const rawScope=typeof c.authorization_scope==="string"?c.authorization_scope.trim().slice(0,1000):"";
+    const scope=rawScope&&normalizedText.includes(rawScope.replace(/\s+/g," ").toLowerCase())?rawScope:"";
     const notes=("AI 自动提取的待核验线索；尚未查询或确认监管登记册，不构成持牌结论。\n官方平台来源："+page.url+
       "\n原文摘录："+quote+"\nAI 置信提示："+String(c.confidence||"unknown").slice(0,20)+
       "\n下一步：在所列监管机构官方登记册中按法律实体名称/编号查询，核对当前状态、许可业务、域名及客户适用地区。").slice(0,2000);
@@ -203,7 +207,10 @@ async function scanOne(env,platform,sources){
       captured++;
     }catch(e){failed++;console.log(JSON.stringify({platform:platform.name,page:candidate.url,error:String(e.message||e).slice(0,180)}));}
   }
-  const aiResult=await researchRegulatoryCandidates(env,platform,aiPages,sources);\n  return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0};
+  let aiResult={added:0,status:"not_run",candidates_received:0};
+  try { aiResult=await researchRegulatoryCandidates(env,platform,aiPages,sources); }
+  catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
+  return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0};
 }
 async function run(env){
   if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY)throw new Error("Missing Supabase configuration");
@@ -215,7 +222,8 @@ async function run(env){
   } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
   try {
     const allPlatforms=await db(env,"platforms?select=id,name,website_url&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORM_CANDIDATES);
-    let regulatorSources=[];\n    try { regulatorSources=await db(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true&limit=100"); }\n    catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
+    let regulatorSources=[];
+    try { regulatorSources=await db(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true&limit=100"); }\n    catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
     let stateRows=[],stateAvailable=true;
     try {
       stateRows=await db(env,"platform_profile_research_state?select=platform_id,last_scanned_at");
