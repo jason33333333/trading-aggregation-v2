@@ -54,3 +54,10 @@ test("daily research rotation prioritizes never-scanned and oldest platforms",as
  ];
  assert.deepEqual(selectPlatformsForBatch(platforms,states).map(x=>x.id),["5","6","4","3","2"]);
 });
+
+test("AI response parser accepts strict JSON and ignores malformed output",async()=>{
+ const {parseRegulatoryAiResponse}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.deepEqual(parseRegulatoryAiResponse('{"candidates":[{"entity_name":"Example Ltd"}]}'),[{entity_name:"Example Ltd"}]);
+ assert.deepEqual(parseRegulatoryAiResponse('```json\n{"candidates":[]}\n```'),[]);
+ assert.deepEqual(parseRegulatoryAiResponse("not json"),[]);
+});

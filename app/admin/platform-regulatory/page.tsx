@@ -60,9 +60,10 @@ async function reviewRecord(formData:FormData) {
 export default async function PlatformRegulatoryAdmin({searchParams}:{searchParams:Promise<{result?:string}>}) {
   const {db}=await requireStaff();
   const {result}=await searchParams;
-  const [{data:platforms,error:platformError},{data:records,error:recordError}]=await Promise.all([
+  const [{data:platforms,error:platformError},{data:records,error:recordError},{data:researchRuns,error:researchRunsError}]=await Promise.all([
     db.from("platforms").select("id,name,name_en,slug").order("name").limit(500),
-    db.from("platform_regulatory_records").select("id,platform_id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,verification_status,checked_at,reviewed_at,notes").order("created_at",{ascending:false}).limit(1000)
+    db.from("platform_regulatory_records").select("id,platform_id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,verification_status,checked_at,reviewed_at,notes").order("created_at",{ascending:false}).limit(1000),
+    db.from("platform_profile_research_runs").select("id,status,started_at,finished_at,platforms_scanned,pages_scanned,evidence_added,regulatory_candidates_added,failed_pages,ai_extraction_status,ai_model,results").order("started_at",{ascending:false}).limit(8)
   ]);
   const names=new Map((platforms??[]).map(p=>[p.id,p.name]));
   const messages:Record<string,string>={created:"监管登记已保存为待核验记录。",reviewed:"核验决定已保存。",invalid:"请检查必填字段和 HTTPS 官方登记链接。",save_error:"保存失败，请检查数据库迁移和权限。",review_error:"核验状态更新失败。"};
@@ -74,6 +75,23 @@ export default async function PlatformRegulatoryAdmin({searchParams}:{searchPara
     {result&&messages[result]&&<div className="notice" role="status">{messages[result]}</div>}
     {platformError&&<div className="notice">平台列表读取失败：{platformError.message}</div>}
     {recordError&&<div className="notice">监管记录读取失败：{recordError.message}</div>}
+    <section className="card">
+      <h2>AI 管家 · 自动监管研究</h2>
+      <p className="muted">研究 Worker 每日定时运行。AI 只从平台官方网页提取法律实体、牌照编号和监管线索，并将候选项保存为待核验记录；它不会查询结果未证实的牌照状态，也不会自动公开监管结论。</p>
+      {researchRunsError&&<div className="notice">研究运行记录暂时不可读取：{researchRunsError.message}</div>}
+      {!researchRunsError&&!researchRuns?.length&&<div className="notice">尚无 AI 监管研究运行记录。下一次定时任务运行后会显示结果。</div>}
+      {!!researchRuns?.length&&<div className="grid">{researchRuns.map(run=>{
+        const runResults=Array.isArray(run.results)?run.results as Array<Record<string,unknown>>:[];
+        const statusLabel:Record<string,string>={running:"运行中",succeeded:"成功",partial:"部分完成",failed:"失败"};
+        return <article className="card" key={run.id}>
+          <span className="tag">{statusLabel[run.status]||run.status}</span>
+          <h3>{new Date(run.started_at).toLocaleString("zh-CN")}</h3>
+          <p>扫描平台：{run.platforms_scanned} · 页面：{run.pages_scanned} · 官网线索：{run.evidence_added} · 监管候选：{run.regulatory_candidates_added} · 失败页面：{run.failed_pages}</p>
+          <p className="muted">AI：{run.ai_extraction_status||"未运行"} · 模型：{run.ai_model||"—"}</p>
+          {runResults.map((item,index)=><p key={index} className="muted">{String(item.platform||"平台")}：新增待核验监管候选 {Number(item.regulatory_candidates_added||0)}；AI 状态 {String(item.ai_extraction_status||"未知")}</p>)}
+        </article>;
+      })}</div>}
+    </section>
     <section className="card"><h2>新增监管登记线索</h2><p className="muted">必须使用监管机构官方登记册或监管机构正式公告的 HTTPS 链接。新记录默认待核验，不会立即公开。</p>
       <form action={addRecord} className="form">
         <label>对应平台<select name="platform_id" required>{(platforms??[]).map(p=><option key={p.id} value={p.id}>{p.name}{p.name_en?" / "+p.name_en:""}</option>)}</select></label>
