@@ -64,6 +64,18 @@ jobs:
         shell: bash
         run: |
           set +x
+          # Clear the previous token first so readiness cannot be satisfied by an older deployment.
+          npx wrangler secret delete CRAWLER_TRIGGER_SECRET --config wrangler.platform-profile-research.jsonc --skip-confirmation || true
+          cleared=0
+          for attempt in $(seq 1 12); do
+            health="$(curl --fail --silent --show-error https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health)"
+            if printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(x.ok===true&&x.triggerConfigured===false&&x.aiEnabled===true)process.exit(0);process.exit(1)})'; then
+              cleared=1
+              break
+            fi
+            sleep 5
+          done
+          test "$cleared" = "1"
           trigger_secret="$(openssl rand -hex 32)"
           printf '%s' "$trigger_secret" | npx wrangler secret put CRAWLER_TRIGGER_SECRET --config wrangler.platform-profile-research.jsonc
           ready=0
