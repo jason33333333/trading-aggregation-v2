@@ -285,7 +285,7 @@ export default {
     const url=new URL(request.url);
     if(url.pathname==="/health")return Response.json({ok:true,worker:"platform-profile-research-crawler",triggerConfigured:Boolean(env.CRAWLER_TRIGGER_SECRET),aiEnabled:Boolean(env.AI&&typeof env.AI.run==="function"),databaseConfigured:Boolean(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)});
     if(url.pathname==="/run"&&request.method==="POST"){
-      const suppliedTrigger=request.headers.get("x-crawler-trigger-secret")||(request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+      const suppliedTrigger=request.headers.get("x-crawler-trigger-secret")||(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
       if(!env.CRAWLER_TRIGGER_SECRET||suppliedTrigger!==env.CRAWLER_TRIGGER_SECRET)return Response.json({error:"Unauthorized",triggerConfigured:Boolean(env.CRAWLER_TRIGGER_SECRET),triggerHeaderPresent:Boolean(request.headers.get("x-crawler-trigger-secret")||request.headers.get("authorization")),triggerMatches:Boolean(env.CRAWLER_TRIGGER_SECRET&&suppliedTrigger===env.CRAWLER_TRIGGER_SECRET)},{status:401});
       try{return Response.json(await run(env));}catch(e){return Response.json({error:String(e.message||e)},{status:500});}
     }
