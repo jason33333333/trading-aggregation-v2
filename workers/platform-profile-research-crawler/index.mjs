@@ -17,7 +17,7 @@ function decodeText(s) {
     .replace(/\s+/g, " ").trim();
 }
 export function extractResearchText(html) {
-  const content=String(html||"").replace(/<(nav|header|footer|aside|form|button)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi," ");
+  const content=String(html||"").replace(/<(nav|header|footer|aside|form|button)\b[^>]*>[\s\S]*?<\/\1\s*>/gi," ");
   return decodeText(content);
 }
 
