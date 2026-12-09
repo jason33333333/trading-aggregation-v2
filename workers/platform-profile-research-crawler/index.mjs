@@ -5,7 +5,8 @@ const MAX_HTML_BYTES = 900_000;
 const PAGE_TIMEOUT_MS = 12_000;
 const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const MAX_AI_CONTEXT_CHARS = 12_000;
-const KEYWORDS = /(regulat|license|licen[cs]e|legal|entity|about|company|fee|pricing|spread|commission|swap|instrument|product|market|execution|slippage|deposit|withdraw|risk|complaint|terms|account)/i;\nconst REGULATORY_PRIORITY = /(regulat|license|licen[cs]e|legal|entity|authori[sz]ation|terms|disclosure|important[-_ ]information|company[-_ ]details|client[-_ ]agreement|customer[-_ ]agreement|complaint)/i;
+const KEYWORDS = /(regulat|license|licen[cs]e|legal|entity|about|company|fee|pricing|spread|commission|swap|instrument|product|market|execution|slippage|deposit|withdraw|risk|complaint|terms|account)/i;
+const REGULATORY_PRIORITY = /(regulat|license|licen[cs]e|legal|entity|authori[sz]ation|terms|disclosure|important[-_ ]information|company[-_ ]details|client[-_ ]agreement|customer[-_ ]agreement|complaint)/i;
 
 function decodeText(s) {
   return String(s || "").replace(/<!--[\s\S]*?-->/g, " ")
