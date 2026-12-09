@@ -6,7 +6,7 @@ type MarketItem = { market?: string; market_en?: string; product_type?: string; 
 type DetailRow = { key: string; label: string; value: unknown; emptyText: string };
 type Platform = {
   id:string; name:string; name_en:string|null; slug:string; category:string;
-  region:string|null; description_zh:string|null; verification_status:string;
+  region:string|null; founded_info?:string|null; founded_info_en?:string|null; description_zh:string|null; verification_status:string;
   last_verified_at:string|null; website_url:string|null; instruments:unknown;
   legal_entities?:unknown; regulators?:unknown; fees?:unknown; execution_notes?:unknown;
   risk_records?:unknown; downloads?:unknown[]; evidence?:unknown[]; logo_url?:string|null;
@@ -97,52 +97,74 @@ function PlatformQuickView({platform}:{platform:Platform}) {
   const [open,setOpen]=useState(false);
   const [pinned,setPinned]=useState(false);
   const [activeRow,setActiveRow]=useState<string|null>(null);
+  const [pinnedRow,setPinnedRow]=useState<string|null>(null);
+  const legalText=detailText(platform.legal_entities);
+  const regulatorText=detailText(platform.regulators);
+  const instrumentText=detailText(platform.instruments);
   const rows:DetailRow[]=[
-    {key:"entity",label:"法律实体",value:platform.legal_entities,emptyText:"法律实体资料待补充"},
+    {key:"country",label:"国家 / 地区",value:platform.region,emptyText:"国家或地区资料待补充"},
+    {key:"founded",label:"成立时间",value:platform.founded_info,emptyText:"成立时间待补充"},
+    {key:"headquarters",label:"总部及法律实体",value:platform.legal_entities,emptyText:"总部及法律实体资料待补充"},
     {key:"regulation",label:"监管机构与牌照",value:platform.regulators,emptyText:"监管登记资料待补充"},
-    {key:"instruments",label:"交易市场与品种",value:platform.instruments,emptyText:"交易品种资料待补充"},
+    {key:"markets",label:"交易市场与品种",value:platform.instruments,emptyText:"交易市场及品种待补充"},
     {key:"fees",label:"点差、佣金与费用",value:platform.fees,emptyText:"费用资料待补充；空白不代表免费"},
+    {key:"users",label:"用户数量",value:null,emptyText:"暂无可核验的公开用户数量"},
     {key:"execution",label:"执行质量与滑点",value:platform.execution_notes,emptyText:"暂无已核验的执行与滑点说明"},
     {key:"risk",label:"风险记录",value:platform.risk_records,emptyText:"暂无已完成核验并公开的风险记录"},
     {key:"downloads",label:"官方软件下载",value:platform.downloads,emptyText:"暂无已核验的官方软件下载入口"},
-    {key:"evidence",label:"官方证据与来源",value:platform.evidence,emptyText:"暂无已公开的官方证据"},
+    {key:"evidence",label:"官方证据与来源",value:platform.evidence,emptyText:"暂无已公开的官方证据"}
   ];
-  return <article className="card" style={{position:"relative"}} onMouseEnter={()=>setOpen(true)} onMouseLeave={()=>{if(!pinned)setOpen(false);}}>
-    <span className="tag">{platform.region??"地区待补充"}</span>
-    <div style={{display:"flex",alignItems:"center",gap:".6rem",flexWrap:"wrap",margin:".55rem 0"}}>
-      <PlatformBrandTile platform={platform} onActivate={()=>{if(pinned){setPinned(false);setOpen(false);}else{setPinned(true);setOpen(true);}}}/>
-      {platform.last_verified_at&&<small className="muted">核验更新：{new Date(platform.last_verified_at).toLocaleDateString("zh-CN")}</small>}
-    </div>
-    {platform.name_en&&<p className="muted">{platform.name_en}</p>}
-    <p>{platform.description_zh||"平台介绍待补充。"}</p>
-    {platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">平台官网 ↗</a></p>}
-    <Link href={`/platforms/${platform.slug}`}>完整档案详情 →</Link>
-    {open&&<div id={`quick-view-${platform.id}`} role="region" aria-label={`${platform.name}资料表格`} onMouseEnter={()=>setOpen(true)} style={{position:"absolute",zIndex:30,top:"calc(100% - .25rem)",left:0,width:"min(680px, 92vw)",maxWidth:"92vw",maxHeight:"min(72vh, 620px)",overflow:"auto",background:"var(--card, #fff)",color:"var(--foreground, #171717)",border:"1px solid var(--border, #cbd5e1)",borderRadius:10,boxShadow:"0 14px 38px rgba(0,0,0,.2)",padding:".9rem"}}>
+  const selected=rows.find(r=>r.key===(pinnedRow??activeRow));
+  const preview=(row:DetailRow)=> {
+    if(!pinnedRow) setActiveRow(row.key);
+  };
+  const clearDetail=()=>{setPinnedRow(null);setActiveRow(null);};
+  const closeAll=()=>{setOpen(false);setPinned(false);clearDetail();};
+  return <article style={{position:"relative",display:"inline-flex",alignItems:"center",gap:".4rem",minHeight:54}}>
+    <PlatformBrandTile platform={platform} onActivate={()=>{setOpen(v=>!v);setPinned(v=>!v);clearDetail();}}/>
+    <small className="muted" style={{maxWidth:140,fontSize:".72rem"}}>{platform.region||"地区待补充"}</small>
+    {open&&<div id={\`quick-view-\${platform.id}\`} role="region" aria-label={\`\${platform.name}平台属性\`}
+      onMouseEnter={()=>setOpen(true)}
+      onMouseLeave={()=>{if(!pinned){setOpen(false);clearDetail();}}}
+      onContextMenu={e=>{e.preventDefault();closeAll();}}
+      style={{position:"absolute",zIndex:40,top:"calc(100% + .25rem)",left:0,width:"min(680px, 92vw)",maxWidth:"92vw",maxHeight:"min(76vh, 680px)",overflow:"auto",background:"var(--card, #fff)",color:"var(--foreground, #171717)",border:"1px solid var(--border, #cbd5e1)",borderRadius:10,boxShadow:"0 14px 38px rgba(0,0,0,.2)",padding:".9rem"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".7rem",marginBottom:".55rem"}}>
-        <strong>{platform.name} · 资料速览</strong>
-        <button type="button" className="btn secondary" onClick={()=>{setOpen(false);setPinned(false);setActiveRow(null);}}>关闭</button>
+        <strong>{platform.name} · 平台属性</strong>
+        <button type="button" className="btn secondary" onClick={closeAll}>关闭</button>
       </div>
-      <p className="muted" style={{fontSize:".82rem",marginTop:0}}>悬停或点击表格项目，可查看该项目的详细内容；手机端点击展开。</p>
+      <p className="muted" style={{fontSize:".8rem",marginTop:0}}>悬停或点击任一属性查看详细资料；点击后详情固定。右键可取消详情固定。手机端请点击操作。</p>
       <div style={{overflowX:"auto"}}>
-        <table style={{width:"100%",borderCollapse:"collapse",textAlign:"left",fontSize:".9rem"}}>
-          <thead><tr>{["项目","内容概况","操作"].map(x=><th key={x} style={{padding:".55rem",borderBottom:"1px solid var(--border, #ddd)"}}>{x}</th>)}</tr></thead>
+        <table style={{width:"100%",borderCollapse:"collapse",textAlign:"left",fontSize:".88rem"}}>
+          <thead><tr><th style={{padding:".5rem",borderBottom:"1px solid var(--border, #ddd)"}}>平台属性</th><th style={{padding:".5rem",borderBottom:"1px solid var(--border, #ddd)"}}>内容</th><th style={{padding:".5rem",borderBottom:"1px solid var(--border, #ddd)"}}>操作</th></tr></thead>
           <tbody>{rows.map(row=>{
             const text=detailText(row.value);
-            const has=Boolean(text);
-            return <tr key={row.key} onMouseEnter={()=>setActiveRow(row.key)} onFocus={()=>setActiveRow(row.key)} style={{background:activeRow===row.key?"var(--muted, #f1f5f9)":"transparent",cursor:"pointer"}}>
-              <th scope="row" style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",whiteSpace:"nowrap"}}>{row.label}</th>
-              <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",maxWidth:260}}>{has?(text.length>76?text.slice(0,76)+"…":text):<span className="muted">待补充</span>}</td>
-              <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>
-                <button type="button" className="btn secondary" style={{whiteSpace:"nowrap"}} aria-expanded={activeRow===row.key} onClick={()=>setActiveRow(row.key)}>查看详情</button>
+            const summary=text?(text.length>88?text.slice(0,88)+"…":text):row.emptyText;
+            const active=(pinnedRow??activeRow)===row.key;
+            return <tr key={row.key} onMouseEnter={()=>preview(row)} onFocus={()=>preview(row)}
+              onContextMenu={e=>{e.preventDefault();e.stopPropagation();clearDetail();}}
+              style={{background:active?"var(--muted, #f1f5f9)":"transparent",cursor:"pointer"}}>
+              <th scope="row" style={{padding:".58rem .5rem",borderBottom:"1px solid var(--border, #e5e7eb)",whiteSpace:"nowrap"}}>{row.label}</th>
+              <td style={{padding:".58rem .5rem",borderBottom:"1px solid var(--border, #e5e7eb)",maxWidth:330,overflowWrap:"anywhere"}}>{summary}</td>
+              <td style={{padding:".58rem .5rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>
+                <button type="button" className="btn secondary" style={{whiteSpace:"nowrap"}} aria-expanded={active}
+                  onClick={()=>{setActiveRow(row.key);setPinnedRow(row.key);}}>查看</button>
               </td>
             </tr>;
           })}</tbody>
         </table>
       </div>
-      {activeRow&&<section aria-live="polite" style={{marginTop:".75rem",padding:".8rem",border:"1px solid var(--border, #cbd5e1)",borderRadius:8,background:"var(--background, #f8fafc)"}}>
-        <strong>{rows.find(r=>r.key===activeRow)?.label} · 详细内容</strong>
-        <div style={{marginTop:".45rem"}}><DetailContent value={rows.find(r=>r.key===activeRow)?.value} emptyText={rows.find(r=>r.key===activeRow)?.emptyText??"待补充"} /></div>
+      {selected&&<section aria-live="polite" onContextMenu={e=>{e.preventDefault();clearDetail();}}
+        style={{marginTop:".75rem",padding:".8rem",border:"1px solid var(--border, #cbd5e1)",borderRadius:8,background:"var(--background, #f8fafc)"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:".5rem"}}>
+          <strong>{selected.label} · 详细信息</strong>
+          <button type="button" className="btn secondary" onClick={clearDetail}>返回属性表</button>
+        </div>
+        <div style={{marginTop:".45rem"}}><DetailContent value={selected.value} emptyText={selected.emptyText}/></div>
       </section>}
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".5rem",marginTop:".65rem"}}>
+        {platform.website_url?<a href={platform.website_url} target="_blank" rel="noreferrer">平台官网 ↗</a>:<span className="muted">平台官网待补充</span>}
+        <Link href={\`/platforms/\${platform.slug}\`}>完整档案 →</Link>
+      </div>
     </div>}
   </article>;
 }
