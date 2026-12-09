@@ -7,10 +7,24 @@ export default async function Platforms() {
   try {
     const db = await createClient();
     const { data, error } = await db.from("platforms")
-      .select("id,name,name_en,slug,category,region,description_zh,verification_status,last_verified_at,website_url,instruments")
+      .select("id,name,name_en,slug,category,region,description_zh,verification_status,last_verified_at,website_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
       .eq("published", true).order("name");
     if (error) throw error;
     rows = data ?? [];
+    if (rows.length) {
+      const ids = rows.map((p:any) => p.id);
+      const [downloadResult, evidenceResult] = await Promise.all([
+        db.from("platform_downloads").select("platform_id,device_type,distribution,label_zh,label_en,download_url,official_source_url,version_label,minimum_os,region_notes,verified_at,expires_at").in("platform_id", ids).eq("verification_status", "verified").or("expires_at.is.null,expires_at.gt." + new Date().toISOString()).order("device_type"),
+        db.from("platform_evidence").select("platform_id,evidence_type,title,title_en,source_name,source_url,observed_at,summary_zh,summary_en,verification_status").in("platform_id", ids).in("verification_status", ["corroborated", "verified"]).order("observed_at", { ascending: false })
+      ]);
+      const downloads = downloadResult.data ?? [];
+      const evidence = evidenceResult.data ?? [];
+      rows = rows.map((p:any) => ({
+        ...p,
+        downloads: downloads.filter((x:any) => x.platform_id === p.id).map(({platform_id,...rest}:any) => rest),
+        evidence: evidence.filter((x:any) => x.platform_id === p.id).map(({platform_id,...rest}:any) => rest)
+      }));
+    }
     ready = true;
   } catch {}
   return <main className="container content-page content-platforms">
