@@ -29,7 +29,7 @@ test("health endpoint reports crawler identity without database access",async()=
  const {default:worker}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const response=await worker.fetch(new Request("https://crawler.example/health"),{});
  assert.equal(response.status,200);
- assert.deepEqual(await response.json(),{ok:true,worker:"platform-profile-research-crawler"});
+ assert.deepEqual(await response.json(),{ok:true,worker:"platform-profile-research-crawler",triggerConfigured:false,aiEnabled:false});
 });
 test("manual run endpoint rejects requests without the trigger secret",async()=>{
  const {default:worker}=await import("../workers/platform-profile-research-crawler/index.mjs");
