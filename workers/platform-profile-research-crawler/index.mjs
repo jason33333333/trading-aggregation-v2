@@ -4,7 +4,7 @@ const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
 const PAGE_TIMEOUT_MS = 12_000;
 const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
-const MAX_AI_CONTEXT_CHARS = 12_000;
+const MAX_AI_CONTEXT_CHARS = 20_000;
 const KEYWORDS = /(regulat|license|licen[cs]e|legal|entity|about|company|fee|pricing|spread|commission|swap|instrument|product|market|execution|slippage|deposit|withdraw|risk|complaint|terms|account)/i;
 const REGULATORY_PRIORITY = /(regulat|license|licen[cs]e|legal|entity|authori[sz]ation|terms|disclosure|important[-_ ]information|company[-_ ]details|client[-_ ]agreement|customer[-_ ]agreement|complaint)/i;
 
@@ -16,6 +16,11 @@ function decodeText(s) {
     .replace(/&#(\d+);/g, (_, n) => { const x=Number(n); return x<=0x10ffff?String.fromCodePoint(x):" "; })
     .replace(/\s+/g, " ").trim();
 }
+export function extractResearchText(html) {
+  const content=String(html||"").replace(/<(nav|header|footer|aside|form|button)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi," ");
+  return decodeText(content);
+}
+
 function isPublicHttpsUrl(value) {
   try {
     const u=new URL(value), h=u.hostname.toLowerCase().replace(/^\[|\]$/g,"").replace(/\.$/,"");
@@ -189,7 +194,7 @@ async function scanOne(env,platform,sources){
   const queue=extractCandidatePages(home.html,home.url,base.hostname);
   const queued=new Set(queue.map(x=>x.url)),seen=new Set([home.url]);
   let captured=0,duplicates=0,failed=0,index=0;
-  const aiPages=[{url:home.url,title:"Official homepage",text:decodeText(home.html).slice(0,5000)}];
+  const aiPages=[{url:home.url,title:"Official homepage",text:extractResearchText(home.html).slice(0,8000)}];
   while(index<queue.length&&seen.size<MAX_PAGES){
     const candidate=queue[index++];
     try{
@@ -197,7 +202,7 @@ async function scanOne(env,platform,sources){
       if(seen.has(page.url))continue;
       seen.add(page.url);
       const summary=summarizePage(page.html),type=classifyPage(page.url,candidate.label);
-      aiPages.push({url:page.url,title:summary.title||candidate.label||platform.name,text:decodeText(page.html).slice(0,5000)});
+      aiPages.push({url:page.url,title:summary.title||candidate.label||platform.name,text:extractResearchText(page.html).slice(0,8000)});
       const title=(summary.title||candidate.label||platform.name).slice(0,240);
       const description=[summary.description,summary.excerpt].filter(Boolean).join(" | ").slice(0,1500);
       const q=new URLSearchParams({select:"id",platform_id:"eq."+platform.id,source_url:"eq."+page.url,limit:"1"});
