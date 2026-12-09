@@ -25,6 +25,51 @@ function StructuredData({value,emptyText}:{value:unknown;emptyText:string}) {
   return <div style={{overflowWrap:"anywhere"}}>{render(data,"root")}</div>;
 }
 
+
+function tooltipText(value: unknown, emptyText: string): string {
+  if (value === null || value === undefined || value === "") return emptyText;
+  let data: any = value;
+  if (typeof data === "string") {
+    try { data = JSON.parse(data); } catch { return data; }
+  }
+  const flatten = (v: any): string => {
+    if (v === null || v === undefined || v === "") return "";
+    if (Array.isArray(v)) return v.map(flatten).filter(Boolean).join("；");
+    if (typeof v === "object") return Object.entries(v).map(([k, x]) => `${fieldLabels[k] ?? k.replaceAll("_", " ")}：${flatten(x)}`).filter(Boolean).join("；");
+    return String(v);
+  };
+  const result = flatten(data);
+  return result.length > 600 ? result.slice(0, 600) + "…" : result || emptyText;
+}
+
+function BrokerInfoTable({ rows }: { rows: { label: string; value: unknown; emptyText: string }[] }) {
+  return <section className="card">
+    <h2>券商信息总览 / Broker Overview</h2>
+    <p className="muted">电脑端鼠标悬停可快速预览，点击“查看详情”展开完整内容；手机端点击查看。</p>
+    <div style={{ overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+        <thead><tr>
+          <th style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)" }}>项目</th>
+          <th style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)" }}>内容概况</th>
+          <th style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)" }}>详细信息</th>
+        </tr></thead>
+        <tbody>{rows.map((row, index) => <tr key={row.label}>
+          <th scope="row" style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)", whiteSpace: "nowrap" }}>{row.label}</th>
+          <td style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)", minWidth: 160 }}>{tooltipText(row.value, row.emptyText).slice(0, 100)}</td>
+          <td style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)", minWidth: 120 }}>
+            <details title={tooltipText(row.value, row.emptyText)}>
+              <summary style={{ cursor: "pointer", color: "var(--link, #2563eb)", fontWeight: 600 }}>查看详情</summary>
+              <div style={{ padding: ".65rem .2rem", maxWidth: "min(680px, 80vw)", overflowWrap: "anywhere" }}>
+                <StructuredData value={row.value} emptyText={row.emptyText} />
+              </div>
+            </details>
+          </td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
 export default async function PlatformDetail({params}:{params:Promise<{slug:string}>}) {
  const {slug}=await params;
  const supabase=await createClient();
