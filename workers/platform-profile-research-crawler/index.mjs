@@ -142,6 +142,65 @@ export function parseRegulatoryAiResponse(raw) {
     return Array.isArray(parsed?.candidates)?parsed.candidates.slice(0,12):[];
   } catch { return []; }
 }
+
+export function normalizeRegulatoryLeads(platform,sources=[]) {
+  const entities=Array.isArray(platform?.legal_entities)?platform.legal_entities:[];
+  const regulators=Array.isArray(platform?.regulators)?platform.regulators:[];
+  const jurisdictionMap={"united kingdom":"英国","uk":"英国","united states":"美国","usa":"美国","us":"美国","australia":"澳大利亚","singapore":"新加坡","cyprus":"塞浦路斯","hong kong":"中国香港"};
+  const out=[],seen=new Set();
+  for(const entity of entities){
+    if(!entity||typeof entity!=="object")continue;
+    const name=String(entity.legal_name||entity.entity_name||entity.name||"").trim();
+    if(name.length<3)continue;
+    const jurisdictionRaw=String(entity.jurisdiction||"").trim();
+    const jurisdiction=jurisdictionMap[jurisdictionRaw.toLowerCase()]||jurisdictionRaw;
+    const related=regulators.filter(r=>{
+      const legal=String(r?.legal_entity||"").toLowerCase();
+      return legal===name.toLowerCase()||(!legal&&String(r?.regulator||"").toLowerCase()===String(entity.regulator||"").toLowerCase());
+    });
+    const regulatorText=[entity.regulator,entity.source_register,...related.map(r=>r.regulator)].filter(Boolean).join(" ");
+    let sourceKey="";
+    if(/\bFCA\b|financial conduct authority/i.test(regulatorText))sourceKey="UK_FCA_REGISTER";
+    else if(/\bFINRA\b|brokercheck/i.test(regulatorText))sourceKey="US_FINRA_BROKERCHECK";
+    else if(/\bNFA\b|\bCFTC\b|basicnet/i.test(regulatorText))sourceKey="US_NFA_BASIC";
+    else if(/\bASIC\b|australian securities/i.test(regulatorText))sourceKey="AU_ASIC_PRO_REGISTERS";
+    else if(/\bMAS\b|monetary authority of singapore/i.test(regulatorText))sourceKey="SG_MAS_FID";
+    else if(/\bCySEC\b|cyprus securities/i.test(regulatorText))sourceKey="CY_CYSEC_ENTITIES";
+    if(!sourceKey){
+      const byJurisdiction=sources.filter(s=>s.jurisdiction===jurisdiction);
+      if(byJurisdiction.length===1)sourceKey=byJurisdiction[0].source_key;
+    }
+    const source=sources.find(s=>s.source_key===sourceKey);
+    if(!source)continue;
+    const details=related[0]||{};
+    const number=String(entity.firm_reference_number||entity.licence_number||entity.license_number||entity.afsl_number||entity.crd_number||entity.nfa_id||entity.registration_number||entity.company_registration_number||details.firm_reference_number||details.licence_number||details.license_number||details.afsl_number||details.crd_number||details.nfa_id||details.registration_number||"").trim();
+    const evidenceUrl=String(details.official_register_url||entity.official_register_url||"").trim();
+    const key=[name.toLowerCase(),jurisdiction.toLowerCase(),source.regulator_name.toLowerCase()].join("|");
+    if(seen.has(key))continue;
+    seen.add(key);
+    out.push({entity_name:name,jurisdiction,regulator_name:source.regulator_name,registration_number:number,register_url:source.registry_url,evidence_url:evidenceUrl,source_key:sourceKey});
+  }
+  return out;
+}
+async function persistStructuredRegulatoryLeads(env,platform,sources) {
+  const leads=normalizeRegulatoryLeads(platform,sources);
+  let added=0,duplicates=0;
+  for(const lead of leads){
+    const params=new URLSearchParams({select:"id",platform_id:"eq."+platform.id,entity_name:"eq."+lead.entity_name,jurisdiction:"eq."+lead.jurisdiction,regulator_name:"eq."+lead.regulator_name,limit:"1"});
+    const existing=await db(env,"platform_regulatory_records?"+params.toString());
+    if(existing?.length){duplicates++;continue;}
+    const sourceNote=lead.evidence_url?"平台目录原始监管线索链接："+lead.evidence_url:"平台目录结构化资料未提供独立登记册直达链接。";
+    const notes=("从平台目录 legal_entities / regulators 结构化字段生成的待核验候选。该资料可能来自平台自述或历史采集，尚未独立查询监管登记册，不构成持牌结论。\n"+sourceNote+"\n下一步：在官方登记册按法律实体名称及编号查询，核对当前状态、许可业务、核准域名及客户适用地区。").slice(0,2000);
+    await db(env,"platform_regulatory_records",{method:"POST",prefer:"return=minimal",body:{
+      platform_id:platform.id,entity_name:lead.entity_name,jurisdiction:lead.jurisdiction,regulator_name:lead.regulator_name,
+      registration_number:lead.registration_number,register_url:lead.register_url,authorization_scope:"",
+      record_status:"unknown",verification_status:"unverified",notes
+    }});
+    added++;
+  }
+  return {added,duplicates,leads:leads.length};
+}
+
 async function researchRegulatoryCandidates(env,platform,pages,sources) {
   if(!env.AI||typeof env.AI.run!=="function")return {added:0,status:"ai_binding_unavailable"};
   if(!pages.length||!sources.length)return {added:0,status:"insufficient_source_context"};
@@ -225,10 +284,13 @@ async function scanOne(env,platform,sources){
       }
     }catch(e){failed++;console.log(JSON.stringify({platform:platform.name,page:candidate.url,error:String(e.message||e).slice(0,180)}));}
   }
+  let structuredResult={added:0,duplicates:0,leads:0};
+  try { structuredResult=await persistStructuredRegulatoryLeads(env,platform,sources); }
+  catch(e) { console.warn("structured regulatory lead persistence failed",platform.name,String(e.message||e).slice(0,180)); }
   let aiResult={added:0,status:"not_run",candidates_received:0};
   try { aiResult=await researchRegulatoryCandidates(env,platform,aiPages,sources); }
   catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0,error:String(e.message||e).slice(0,240)}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
-  return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
+  return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
 async function run(env){
   if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY)throw new Error("Missing Supabase configuration");
@@ -239,7 +301,7 @@ async function run(env){
     runId=inserted?.[0]?.id||null;
   } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
   try {
-    const allPlatforms=await db(env,"platforms?select=id,name,website_url&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORM_CANDIDATES);
+    const allPlatforms=await db(env,"platforms?select=id,name,website_url,legal_entities,regulators,source_urls&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORM_CANDIDATES);
     let regulatorSources=[];
     try { regulatorSources=await db(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true&limit=100"); }
     catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
