@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import VerificationStatusBadge from "@/components/VerificationStatusBadge";
 
 type MarketItem = { market?: string; market_en?: string; product_type?: string; product_types?: string[]; availability?: string; verification_status?: string };
 type Platform = {
@@ -20,7 +21,7 @@ const markets = [
   {key:"options",label:"期权市场",aliases:["期权","股票期权","指数期权","options"]},
   {key:"funds",label:"基金及ETF",aliases:["基金","共同基金","交易所交易基金","etf","funds"]},
 ];
-const verification:Record<string,string>={verified:"已核验",partially_verified:"部分核验",under_review:"审核中",unverified:"待核验",pending_staff_review:"待人工复核"};
+const verification:Record<string,string>={verified:"完全核验",corroborated:"部分核验",partially_verified:"部分核验",under_review:"部分核验",unverified:"未经核验",pending_staff_review:"未经核验"};
 function getMarkets(p:Platform) {
   const raw=(p.instruments as {market_categories?:MarketItem[]}|null)?.market_categories;
   if(Array.isArray(raw)&&raw.length) {
@@ -63,7 +64,7 @@ export function PlatformDirectory({platforms}:{platforms:Platform[]}) {
         <span className="tag">{group.label} · {p.region??"地区待补充"}</span>
         <h3>{p.name}</h3>{p.name_en&&<p className="muted">{p.name_en}</p>}
         <p>{p.description_zh||"平台介绍待补充。"}</p>
-        <small>核验状态：{verification[p.verification_status]??"待核验"}</small>
+        <small>核验状态： <VerificationStatusBadge status={p.verification_status} label={verification[p.verification_status]??"未经核验"} /></small>
         {p.last_verified_at&&<p className="muted">最近核验：{new Date(p.last_verified_at).toLocaleDateString("zh-CN")}</p>}
         {p.website_url&&<p><a href={p.website_url} target="_blank" rel="noreferrer">平台官网 ↗</a></p>}
         <Link href={`/platforms/${p.slug}`}>查看档案详情 →</Link>

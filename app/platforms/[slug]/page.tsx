@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import VerificationStatusBadge from "@/components/VerificationStatusBadge";
 
 const fieldLabels: Record<string,string> = {
   nfa_id:"NFA 编号", regulator:"监管机构", legal_name:"法律实体名称", jurisdiction:"司法辖区",
@@ -24,6 +25,51 @@ function StructuredData({value,emptyText}:{value:unknown;emptyText:string}) {
   return <div style={{overflowWrap:"anywhere"}}>{render(data,"root")}</div>;
 }
 
+
+function tooltipText(value: unknown, emptyText: string): string {
+  if (value === null || value === undefined || value === "") return emptyText;
+  let data: any = value;
+  if (typeof data === "string") {
+    try { data = JSON.parse(data); } catch { return data; }
+  }
+  const flatten = (v: any): string => {
+    if (v === null || v === undefined || v === "") return "";
+    if (Array.isArray(v)) return v.map(flatten).filter(Boolean).join("；");
+    if (typeof v === "object") return Object.entries(v).map(([k, x]) => `${fieldLabels[k] ?? k.replaceAll("_", " ")}：${flatten(x)}`).filter(Boolean).join("；");
+    return String(v);
+  };
+  const result = flatten(data);
+  return result.length > 600 ? result.slice(0, 600) + "…" : result || emptyText;
+}
+
+function BrokerInfoTable({ rows }: { rows: { label: string; value: unknown; emptyText: string }[] }) {
+  return <section className="card">
+    <h2>券商信息总览 / Broker Overview</h2>
+    <p className="muted">电脑端鼠标悬停可快速预览，点击“查看详情”展开完整内容；手机端点击查看。</p>
+    <div style={{ overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+        <thead><tr>
+          <th style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)" }}>项目</th>
+          <th style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)" }}>内容概况</th>
+          <th style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)" }}>详细信息</th>
+        </tr></thead>
+        <tbody>{rows.map((row, index) => <tr key={row.label}>
+          <th scope="row" style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)", whiteSpace: "nowrap" }}>{row.label}</th>
+          <td style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)", minWidth: 160 }}>{tooltipText(row.value, row.emptyText).slice(0, 100)}</td>
+          <td style={{ padding: ".7rem", borderBottom: "1px solid var(--border, #ddd)", minWidth: 120 }}>
+            <details title={tooltipText(row.value, row.emptyText)}>
+              <summary style={{ cursor: "pointer", color: "var(--link, #2563eb)", fontWeight: 600 }}>查看详情</summary>
+              <div style={{ padding: ".65rem .2rem", maxWidth: "min(680px, 80vw)", overflowWrap: "anywhere" }}>
+                <StructuredData value={row.value} emptyText={row.emptyText} />
+              </div>
+            </details>
+          </td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
 export default async function PlatformDetail({params}:{params:Promise<{slug:string}>}) {
  const {slug}=await params;
  const supabase=await createClient();
@@ -38,8 +84,17 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  const otherEvidence=(evidence??[]).filter((item:any)=>item.evidence_type!=="regulation");
  const {data:reviews}=await supabase.from("platform_reviews").select("id,rating,title,body,created_at").eq("platform_id",platform.id).eq("status","approved").order("created_at",{ascending:false}).limit(30);
  return <main className="container"><p><a href="/platforms">← 返回平台目录</a></p><h1>{platform.name}</h1>{platform.name_en&&<p className="muted">{platform.name_en}</p>}
- <div className="notice">核验状态：{platform.verification_status}。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
- <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>
+ <div className="notice">核验状态： <VerificationStatusBadge status={platform.verification_status} />。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
+ <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>\n <BrokerInfoTable rows={[
+  {label:"法律实体",value:platform.legal_entities,emptyText:"法律实体资料待补充。"},
+  {label:"监管机构与牌照",value:platform.regulators,emptyText:"监管登记资料待补充。"},
+  {label:"交易市场与品种",value:platform.instruments,emptyText:"尚未录入有来源依据的交易品种。"},
+  {label:"点差、佣金与费用",value:platform.fees,emptyText:"费用资料尚未录入；空白不代表免费。"},
+  {label:"执行质量与滑点",value:platform.execution_notes,emptyText:"暂无已核验的执行与滑点说明。"},
+  {label:"风险记录",value:platform.risk_records,emptyText:"暂无已完成核验并公开的风险记录。"},
+  {label:"官方软件下载",value:downloads.map(d=>({设备:d.device_type,名称:d.label_zh,版本:d.version_label,下载链接:d.download_url,官方核验来源:d.official_source_url,核验日期:d.verified_at})),emptyText:"暂无已核验的官方软件下载入口。"},
+  {label:"官方证据与来源",value:(evidence??[]).map(e=>({标题:e.title,类型:e.evidence_type,来源:e.source_name,摘要:e.summary_zh,原始链接:e.source_url,核验状态:e.verification_status,记录日期:e.observed_at})),emptyText:"暂无已公开的官方证据。"}
+]} />
  <section className="grid">
   <article className="card"><h2>法律实体</h2><StructuredData value={platform.legal_entities} emptyText="法律实体资料待补充。"/></article>
   <article className="card"><h2>监管信息</h2><StructuredData value={platform.regulators} emptyText="监管登记资料待补充。"/></article>
