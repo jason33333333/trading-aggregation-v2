@@ -174,7 +174,7 @@ async function researchRegulatoryCandidates(env,platform,pages,sources) {
   }
   return {added,status:"completed",candidates_received:candidates.length,model:AI_MODEL};
 }
-async function scanOne(env,platform){
+async function scanOne(env,platform,sources){
   const base=new URL(platform.website_url);
   if(!isPublicHttpsUrl(base.href))throw new Error("Platform website must be public HTTPS");
   const home=await readHtml(base.href,base.hostname);
