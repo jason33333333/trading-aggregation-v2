@@ -117,8 +117,8 @@ function PlatformQuickView({platform}:{platform:Platform}) {
   };
   const clearDetail=()=>{setPinnedRow(null);setActiveRow(null);};
   const closeAll=()=>{setOpen(false);setPinned(false);clearDetail();};
-  return <article onMouseEnter={()=>setOpen(true)} onMouseLeave={()=>{if(!pinned){setOpen(false);clearDetail();}}} style={{position:"relative",display:"inline-flex",alignItems:"center",gap:".4rem",minHeight:54}}>
-    <PlatformBrandTile platform={platform} onActivate={()=>{setOpen(v=>!v);setPinned(v=>!v);clearDetail();}}/>
+  return <article onMouseEnter={()=>setOpen(true)} onFocus={()=>setOpen(true)} onMouseLeave={()=>{if(!pinned){setOpen(false);clearDetail();}}} style={{position:"relative",display:"inline-flex",alignItems:"center",gap:".4rem",minHeight:54}}>
+    <PlatformBrandTile platform={platform} onActivate={()=>{if(pinned){setPinned(false);setOpen(false);clearDetail();}else{setOpen(true);setPinned(true);clearDetail();}}}/>
     <small className="muted" style={{maxWidth:140,fontSize:".72rem"}}>{platform.region||"地区待补充"}</small>
     {open&&<div id={\`quick-view-\${platform.id}\`} role="region" aria-label={\`\${platform.name}平台属性\`}
       onMouseEnter={()=>setOpen(true)}
