@@ -70,21 +70,25 @@ function platformInitials(name:string) {
   if(words.length>1) return words.slice(0,2).map(x=>Array.from(x)[0]).join("").toUpperCase();
   return Array.from(name.trim()).slice(0,2).join("").toUpperCase() || "—";
 }
-function platformLogoSource(platform:Platform) {
-  if(platform.logo_url) return platform.logo_url;
-  if(!platform.website_url) return null;
-  try {
-    const host=new URL(platform.website_url).hostname;
-    return "https://www.google.com/s2/favicons?domain="+encodeURIComponent(host)+"&sz=128";
-  } catch { return null; }
+function platformLogoSources(platform:Platform) {
+  const sources:string[]=[];
+  if(platform.logo_url) sources.push(platform.logo_url);
+  if(platform.website_url) {
+    try {
+      const host=new URL(platform.website_url).hostname;
+      sources.push("https://www.google.com/s2/favicons?domain="+encodeURIComponent(host)+"&sz=128");
+    } catch {}
+  }
+  return [...new Set(sources)];
 }
 function PlatformBrandTile({platform,onActivate}:{platform:Platform;onActivate:()=>void}) {
-  const [logoFailed,setLogoFailed]=useState(false);
+  const [logoAttempt,setLogoAttempt]=useState(0);
   const tone=platformStatusTone(platform.verification_status);
-  const logo=platformLogoSource(platform);
+  const logoSources=platformLogoSources(platform);
+  const logo=logoSources[logoAttempt]??null;
   return <button type="button" onClick={onActivate} aria-label={platform.name+"，"+tone.label+"，点击查看平台资料"} title={tone.label+" · "+platform.name}
     style={{display:"inline-flex",alignItems:"center",gap:".55rem",maxWidth:"100%",minHeight:44,padding:".45rem .7rem",border:"1px solid "+tone.border,borderRadius:6,background:tone.background,color:tone.color,font:"inherit",fontWeight:750,cursor:"pointer",textAlign:"left"}}>
-    {logo&&!logoFailed?<img src={logo} alt={platform.name+" 标志"} width={28} height={28} onError={()=>setLogoFailed(true)} style={{width:28,height:28,objectFit:"contain",borderRadius:4,background:"#fff",padding:2,flex:"0 0 28px"}}/>:
+    {logo?<img src={logo} alt={platform.name+" 标志"} width={28} height={28} onError={()=>setLogoAttempt(current=>Math.min(current+1,logoSources.length))} style={{width:28,height:28,objectFit:"contain",borderRadius:4,background:"#fff",padding:2,flex:"0 0 28px"}}/>:
       <span aria-hidden="true" style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:28,height:28,borderRadius:4,background:"rgba(255,255,255,.78)",color:tone.color,fontSize:".72rem",fontWeight:800,flex:"0 0 28px"}}>{platformInitials(platform.name)}</span>}
     <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{platform.name}</span>
   </button>;
