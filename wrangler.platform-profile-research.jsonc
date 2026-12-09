@@ -2,7 +2,8 @@
   "name": "trading-aggregation-platform-profile-research",
   "main": "workers/platform-profile-research-crawler/index.mjs",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,\n  "ai": { "binding": "AI" },
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
   "triggers": {
     "crons": ["41 4 * * *"]
   },

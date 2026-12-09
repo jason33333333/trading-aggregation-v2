@@ -180,12 +180,14 @@ async function scanOne(env,platform,sources){
   const home=await readHtml(base.href,base.hostname);
   const candidates=extractCandidatePages(home.html,home.url,base.hostname);
   const pages=[{url:home.url,label:"Official homepage"},...candidates],seen=new Set();
-  let captured=0,duplicates=0,failed=0;\n  const aiPages=[];
+  let captured=0,duplicates=0,failed=0;
+  const aiPages=[];
   for(const candidate of pages.slice(0,MAX_PAGES)){
     try{
       const page=candidate.url===home.url?home:await readHtml(candidate.url,base.hostname);
       if(seen.has(page.url))continue;seen.add(page.url);
-      const summary=summarizePage(page.html),type=classifyPage(page.url,candidate.label);\n      aiPages.push({url:page.url,title:summary.title||candidate.label||platform.name,text:decodeText(page.html).slice(0,5000)});
+      const summary=summarizePage(page.html),type=classifyPage(page.url,candidate.label);
+      aiPages.push({url:page.url,title:summary.title||candidate.label||platform.name,text:decodeText(page.html).slice(0,5000)});
       const title=(summary.title||candidate.label||platform.name).slice(0,240);
       const description=[summary.description,summary.excerpt].filter(Boolean).join(" | ").slice(0,1500);
       const q=new URLSearchParams({select:"id",platform_id:"eq."+platform.id,source_url:"eq."+page.url,limit:"1"});
@@ -212,7 +214,8 @@ async function run(env){
     runId=inserted?.[0]?.id||null;
   } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
   try {
-    const allPlatforms=await db(env,"platforms?select=id,name,website_url&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORM_CANDIDATES);\n    let regulatorSources=[];\n    try { regulatorSources=await db(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true&limit=100"); }\n    catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
+    const allPlatforms=await db(env,"platforms?select=id,name,website_url&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORM_CANDIDATES);
+    let regulatorSources=[];\n    try { regulatorSources=await db(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true&limit=100"); }\n    catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
     let stateRows=[],stateAvailable=true;
     try {
       stateRows=await db(env,"platform_profile_research_state?select=platform_id,last_scanned_at");
