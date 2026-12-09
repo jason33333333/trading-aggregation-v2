@@ -223,7 +223,8 @@ async function run(env){
   try {
     const allPlatforms=await db(env,"platforms?select=id,name,website_url&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORM_CANDIDATES);
     let regulatorSources=[];
-    try { regulatorSources=await db(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true&limit=100"); }\n    catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
+    try { regulatorSources=await db(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true&limit=100"); }
+    catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
     let stateRows=[],stateAvailable=true;
     try {
       stateRows=await db(env,"platform_profile_research_state?select=platform_id,last_scanned_at");
