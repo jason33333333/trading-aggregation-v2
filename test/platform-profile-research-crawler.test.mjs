@@ -7,7 +7,12 @@ test("only follows HTTPS links on official host and subdomains",()=>{
  const found=extractCandidatePages(html,"https://example.com/","example.com");
  assert.deepEqual(found.map(x=>x.url),["https://example.com/regulation","https://support.example.com/fees"]);
 });
-test("candidate pages are deduplicated and bounded",()=>{
+test("regulatory and legal pages are prioritized ahead of commercial pages",()=>{
+ const html='<a href="/about">About us</a><a href="/fees">Fees and pricing</a><a href="/legal/entity">Legal entity and client agreement</a><a href="/regulation">Regulatory information</a>';
+ const found=extractCandidatePages(html,"https://example.com/","example.com");
+ assert.deepEqual(found.map(x=>x.url),["https://example.com/legal/entity","https://example.com/regulation","https://example.com/fees"]);
+});
+\ntest("candidate pages are deduplicated and bounded",()=>{
  const html=Array.from({length:20},(_,i)=>'<a href="/fees-'+i+'">Fees and pricing</a>').join("");
  assert.equal(extractCandidatePages(html,"https://example.com/","example.com").length,3);
 });

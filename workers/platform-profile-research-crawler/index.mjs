@@ -5,7 +5,7 @@ const MAX_HTML_BYTES = 900_000;
 const PAGE_TIMEOUT_MS = 12_000;
 const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const MAX_AI_CONTEXT_CHARS = 12_000;
-const KEYWORDS = /(regulat|license|licen[cs]e|legal|entity|about|company|fee|pricing|spread|commission|swap|instrument|product|market|execution|slippage|deposit|withdraw|risk|complaint|terms|account)/i;
+const KEYWORDS = /(regulat|license|licen[cs]e|legal|entity|about|company|fee|pricing|spread|commission|swap|instrument|product|market|execution|slippage|deposit|withdraw|risk|complaint|terms|account)/i;\nconst REGULATORY_PRIORITY = /(regulat|license|licen[cs]e|legal|entity|authori[sz]ation|terms|disclosure|important[-_ ]information|company[-_ ]details|client[-_ ]agreement|customer[-_ ]agreement|complaint)/i;
 
 function decodeText(s) {
   return String(s || "").replace(/<!--[\s\S]*?-->/g, " ")
@@ -62,17 +62,20 @@ export function classifyPage(url,label="") {
 export function extractCandidatePages(html,pageUrl,officialHost) {
   const result=[],seen=new Set([new URL(pageUrl).href]);
   const re=/<a\b([^>]*?)href\s*=\s*(["'])(.*?)\2([^>]*)>([\s\S]*?)<\/a\s*>/gi;
-  let m;
-  while((m=re.exec(html))&&result.length<MAX_PAGES-1){
+  let m,order=0;
+  while((m=re.exec(html))&&result.length<60){
     const label=decodeText(m[5]||m[1]+" "+m[4]).slice(0,140);
-    if(!KEYWORDS.test(m[3]+" "+label))continue;
+    const candidateText=m[3]+" "+label;
+    if(!KEYWORDS.test(candidateText))continue;
     let u;try{u=new URL(m[3],pageUrl);}catch{continue;}
     if(!isPublicHttpsUrl(u.href)||!isOfficialHost(u.hostname,officialHost))continue;
     u.hash="";
     if(seen.has(u.href))continue;
-    seen.add(u.href);result.push({url:u.href,label});
+    seen.add(u.href);
+    const priority=REGULATORY_PRIORITY.test(candidateText)?0:/fee|pricing|spread|commission|swap/i.test(candidateText)?1:/about|company|history/i.test(candidateText)?2:3;
+    result.push({url:u.href,label,priority,order:order++});
   }
-  return result;
+  return result.sort((a,b)=>a.priority-b.priority||a.order-b.order).slice(0,MAX_PAGES-1).map(({url,label})=>({url,label}));
 }
 async function readHtml(url,officialHost) {
   let current=url;
