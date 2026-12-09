@@ -153,14 +153,20 @@ function PlatformQuickView({platform}:{platform:Platform}) {
           })}</tbody>
         </table>
       </div>
-      {selected&&<section aria-live="polite" onContextMenu={e=>{e.preventDefault();clearDetail();}}
-        style={{marginTop:".75rem",padding:".8rem",border:"1px solid var(--border, #cbd5e1)",borderRadius:8,background:"var(--background, #f8fafc)"}}>
-        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:".5rem"}}>
-          <strong>{selected.label} · 详细信息</strong>
-          <button type="button" className="btn secondary" onClick={clearDetail}>返回属性表</button>
+      {selected&&<aside data-layer="3" role="dialog" aria-label={selected.label+"第三级详细信息"} aria-live="polite" onContextMenu={e=>{e.preventDefault();clearDetail();}}
+        style={{position:"relative",zIndex:2,marginTop:".85rem",padding:"1rem",border:"2px solid #2563eb",borderRadius:10,background:"var(--card, #fff)",boxShadow:"0 8px 24px rgba(37,99,235,.14)"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:".6rem",flexWrap:"wrap",paddingBottom:".65rem",borderBottom:"1px solid var(--border, #cbd5e1)"}}>
+          <div>
+            <div style={{fontSize:".72rem",fontWeight:800,letterSpacing:".04em",color:"#2563eb"}}>第三级 · 属性详细资料</div>
+            <strong style={{display:"block",marginTop:".2rem",fontSize:"1rem"}}>{selected.label}</strong>
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:".45rem"}}>
+            <span style={{fontSize:".72rem",padding:".2rem .45rem",borderRadius:99,background:pinnedRow===selected.key?"#dcfce7":"#dbeafe",color:pinnedRow===selected.key?"#166534":"#1d4ed8"}}>{pinnedRow===selected.key?"已固定":"悬停预览"}</span>
+            <button type="button" className="btn secondary" onClick={clearDetail}>返回第二级属性表</button>
+          </div>
         </div>
-        <div style={{marginTop:".45rem"}}><DetailContent value={selected.value} emptyText={selected.emptyText}/></div>
-      </section>}
+        <div style={{marginTop:".7rem",fontSize:".92rem",lineHeight:1.65,minHeight:36}}><DetailContent value={selected.value} emptyText={selected.emptyText}/></div>
+      </aside>}
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".5rem",marginTop:".65rem"}}>
         {platform.website_url?<a href={platform.website_url} target="_blank" rel="noreferrer">平台官网 ↗</a>:<span className="muted">平台官网待补充</span>}
         <Link href={`/platforms/${platform.slug}`}>完整档案 →</Link>
