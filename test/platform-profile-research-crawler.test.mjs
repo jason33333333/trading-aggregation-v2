@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractCandidatePages, isOfficialHost, classifyPage } from "../workers/platform-profile-research-crawler/index.mjs";
+import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads } from "../workers/platform-profile-research-crawler/index.mjs";
 
 test("only follows HTTPS links on official host and subdomains",()=>{
  const html='<a href="/regulation">Regulation</a><a href="https://support.example.com/fees">Fees</a><a href="https://other.example.net/license">License</a><a href="http://example.com/about">About</a>';
@@ -70,4 +70,31 @@ test("AI response parser accepts strict JSON and ignores malformed output",async
  assert.deepEqual(parseRegulatoryAiResponse('{"candidates":[{"entity_name":"Example Ltd"}]}'),[{entity_name:"Example Ltd"}]);
  assert.deepEqual(parseRegulatoryAiResponse('```json\n{"candidates":[]}\n```'),[]);
  assert.deepEqual(parseRegulatoryAiResponse("not json"),[]);
+});
+
+test("structured legal entities become unverified regulator research leads without inventing identifiers",()=>{
+ const platform={name:"Example Broker",legal_entities:[
+  {legal_name:"Example Markets UK Ltd",jurisdiction:"United Kingdom",regulator:"FCA",firm_reference_number:"123456"},
+  {legal_name:"Example Markets Singapore Pte Ltd",jurisdiction:"Singapore",regulator:"MAS"}
+ ],regulators:[
+  {legal_entity:"Example Markets UK Ltd",regulator:"Financial Conduct Authority",official_register_url:"https://register.fca.org.uk/s/firm?id=example"},
+  {legal_entity:"Example Markets Singapore Pte Ltd",regulator:"Monetary Authority of Singapore"}
+ ]};
+ const sources=[
+  {source_key:"UK_FCA_REGISTER",regulator_name:"英国金融行为监管局",jurisdiction:"英国",registry_url:"https://www.fca.org.uk/firms/financial-services-register"},
+  {source_key:"SG_MAS_FID",regulator_name:"新加坡金融管理局",jurisdiction:"新加坡",registry_url:"https://eservices.mas.gov.sg/fid/"}
+ ];
+ const leads=normalizeRegulatoryLeads(platform,sources);
+ assert.equal(leads.length,2);
+ assert.equal(leads[0].entity_name,"Example Markets UK Ltd");
+ assert.equal(leads[0].registration_number,"123456");
+ assert.equal(leads[0].register_url,sources[0].registry_url);
+ assert.equal(leads[1].entity_name,"Example Markets Singapore Pte Ltd");
+ assert.equal(leads[1].registration_number,"");
+ assert.equal(leads[1].register_url,sources[1].registry_url);
+});
+test("structured regulatory leads ignore unsupported regulators instead of guessing",()=>{
+ const platform={legal_entities:[{legal_name:"Example Denmark A/S",jurisdiction:"Denmark",regulator:"Danish FSA",licence_number:"1149"}],regulators:[]};
+ const sources=[{source_key:"UK_FCA_REGISTER",regulator_name:"英国金融行为监管局",jurisdiction:"英国",registry_url:"https://www.fca.org.uk/firms/financial-services-register"}];
+ assert.deepEqual(normalizeRegulatoryLeads(platform,sources),[]);
 });
