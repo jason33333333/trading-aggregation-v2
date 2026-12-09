@@ -7,9 +7,14 @@ test("only follows HTTPS links on official host and subdomains",()=>{
  const found=extractCandidatePages(html,"https://example.com/","example.com");
  assert.deepEqual(found.map(x=>x.url),["https://example.com/regulation","https://support.example.com/fees"]);
 });
+test("regulatory and legal pages are prioritized ahead of commercial pages",()=>{
+ const html='<a href="/about">About us</a><a href="/fees">Fees and pricing</a><a href="/legal/entity">Legal entity and client agreement</a><a href="/regulation">Regulatory information</a>';
+ const found=extractCandidatePages(html,"https://example.com/","example.com");
+ assert.deepEqual(found.map(x=>x.url),["https://example.com/legal/entity","https://example.com/regulation","https://example.com/fees"]);
+});
 test("candidate pages are deduplicated and bounded",()=>{
  const html=Array.from({length:20},(_,i)=>'<a href="/fees-'+i+'">Fees and pricing</a>').join("");
- assert.equal(extractCandidatePages(html,"https://example.com/","example.com").length,5);
+ assert.equal(extractCandidatePages(html,"https://example.com/","example.com").length,3);
 });
 test("rejects lookalike hosts and unsafe URL forms",()=>{
  assert.equal(isOfficialHost("evil-example.com","example.com"),false);
@@ -37,10 +42,10 @@ test("manual run endpoint rejects requests without the trigger secret",async()=>
  assert.equal(response.status,401);
 });
 
-test("initial research batch selects at most five platforms",async()=>{
+test("initial research batch selects at most two platforms",async()=>{
  const {selectPlatformsForBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const platforms=Array.from({length:8},(_,i)=>({id:String(i),name:"Platform "+String(i+1).padStart(2,"0")}));
- assert.deepEqual(selectPlatformsForBatch(platforms).map(x=>x.id),["0","1","2","3","4"]);
+ assert.deepEqual(selectPlatformsForBatch(platforms).map(x=>x.id),["0","1"]);
 });
 test("daily research rotation prioritizes never-scanned and oldest platforms",async()=>{
  const {selectPlatformsForBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
@@ -52,7 +57,7 @@ test("daily research rotation prioritizes never-scanned and oldest platforms",as
   {platform_id:"3",last_scanned_at:"2026-12-05T00:00:00Z"},
   {platform_id:"4",last_scanned_at:"2026-12-04T00:00:00Z"}
  ];
- assert.deepEqual(selectPlatformsForBatch(platforms,states).map(x=>x.id),["5","6","4","3","2"]);
+ assert.deepEqual(selectPlatformsForBatch(platforms,states).map(x=>x.id),["5","6"]);
 });
 
 test("AI response parser accepts strict JSON and ignores malformed output",async()=>{
