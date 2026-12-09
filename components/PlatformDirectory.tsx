@@ -98,9 +98,6 @@ function PlatformQuickView({platform}:{platform:Platform}) {
   const [pinned,setPinned]=useState(false);
   const [activeRow,setActiveRow]=useState<string|null>(null);
   const [pinnedRow,setPinnedRow]=useState<string|null>(null);
-  const legalText=detailText(platform.legal_entities);
-  const regulatorText=detailText(platform.regulators);
-  const instrumentText=detailText(platform.instruments);
   const rows:DetailRow[]=[
     {key:"country",label:"国家 / 地区",value:platform.region,emptyText:"国家或地区资料待补充"},
     {key:"founded",label:"成立时间",value:platform.founded_info,emptyText:"成立时间待补充"},
@@ -120,7 +117,7 @@ function PlatformQuickView({platform}:{platform:Platform}) {
   };
   const clearDetail=()=>{setPinnedRow(null);setActiveRow(null);};
   const closeAll=()=>{setOpen(false);setPinned(false);clearDetail();};
-  return <article style={{position:"relative",display:"inline-flex",alignItems:"center",gap:".4rem",minHeight:54}}>
+  return <article onMouseEnter={()=>setOpen(true)} onMouseLeave={()=>{if(!pinned){setOpen(false);clearDetail();}}} style={{position:"relative",display:"inline-flex",alignItems:"center",gap:".4rem",minHeight:54}}>
     <PlatformBrandTile platform={platform} onActivate={()=>{setOpen(v=>!v);setPinned(v=>!v);clearDetail();}}/>
     <small className="muted" style={{maxWidth:140,fontSize:".72rem"}}>{platform.region||"地区待补充"}</small>
     {open&&<div id={\`quick-view-\${platform.id}\`} role="region" aria-label={\`\${platform.name}平台属性\`}
