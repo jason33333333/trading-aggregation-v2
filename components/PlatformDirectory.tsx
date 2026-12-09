@@ -66,7 +66,7 @@ function platformStatusTone(status:string) {
   return {background:"#fee2e2",border:"#fca5a5",color:"#991b1b",label:"未验证"};
 }
 function platformInitials(name:string) {
-  const words=name.trim().split(/\\s+/).filter(Boolean);
+  const words=name.trim().split(/\s+/).filter(Boolean);
   if(words.length>1) return words.slice(0,2).map(x=>Array.from(x)[0]).join("").toUpperCase();
   return Array.from(name.trim()).slice(0,2).join("").toUpperCase() || "—";
 }

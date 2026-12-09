@@ -7,7 +7,7 @@ export default async function Platforms() {
   try {
     const db = await createClient();
     const { data, error } = await db.from("platforms")
-      .select("id,name,name_en,slug,category,region,description_zh,verification_status,last_verified_at,website_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
+      .select("id,name,name_en,slug,category,region,description_zh,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
       .eq("published", true).order("name");
     if (error) throw error;
     rows = data ?? [];
