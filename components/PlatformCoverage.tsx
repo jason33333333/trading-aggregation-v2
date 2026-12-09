@@ -11,6 +11,7 @@ type Platform = {
 type Evidence = {
   platform_id: string; evidence_type: string; verification_status: string;
 };
+type RegulatoryRecord = { platform_id: string; verification_status: string };
 const requiredTypes = [
   ["regulation", "监管与牌照"],
   ["company", "法律实体"],
@@ -24,19 +25,26 @@ const statusNames: Record<string,string> = {
   verified: "已核验", corroborated: "交叉佐证", unverified: "待核验",
   disputed: "有争议", under_review: "审核中", partially_verified: "部分核验",
 };
-export function PlatformCoverage({ platforms, evidence }: { platforms: Platform[]; evidence: Evidence[] }) {
+export function PlatformCoverage({ platforms, evidence, regulatoryRecords }: { platforms: Platform[]; evidence: Evidence[]; regulatoryRecords: RegulatoryRecord[] }) {
   const [query,setQuery] = useState("");
   const [filter,setFilter] = useState("incomplete");
   const rows = useMemo(() => {
     const byPlatform = new Map<string,Evidence[]>();
+    const regulatoryByPlatform = new Map<string,RegulatoryRecord[]>();
     for (const item of evidence) {
       const list = byPlatform.get(item.platform_id) ?? [];
       list.push(item); byPlatform.set(item.platform_id,list);
     }
+    for (const item of regulatoryRecords) {
+      const list = regulatoryByPlatform.get(item.platform_id) ?? [];
+      list.push(item); regulatoryByPlatform.set(item.platform_id,list);
+    }
     return platforms.map(platform => {
       const items = byPlatform.get(platform.id) ?? [];
+      const registryItems = regulatoryByPlatform.get(platform.id) ?? [];
       const checked = new Set(items.filter(x => ["verified","corroborated"].includes(x.verification_status)).map(x => x.evidence_type));
-      const pending = items.filter(x => !["verified","corroborated"].includes(x.verification_status)).length;
+      if (registryItems.some(x => x.verification_status === "verified")) checked.add("regulation");
+      const pending = items.filter(x => !["verified","corroborated"].includes(x.verification_status)).length + registryItems.filter(x => !["verified","corroborated"].includes(x.verification_status)).length;
       const missing = requiredTypes.filter(([key]) => !checked.has(key));
       const percent = Math.round((requiredTypes.length-missing.length)/requiredTypes.length*100);
       return { ...platform, items, missing, pending, percent, verified: requiredTypes.length-missing.length };
@@ -45,7 +53,7 @@ export function PlatformCoverage({ platforms, evidence }: { platforms: Platform[
       const matches = !q || [p.name,p.name_en,p.slug,p.region].filter(Boolean).join(" ").toLocaleLowerCase().includes(q);
       return matches && (filter==="all" || (filter==="incomplete" && p.missing.length>0) || (filter==="pending" && p.pending>0) || (filter==="complete" && p.missing.length===0));
     }).sort((a,b)=>a.percent-b.percent || b.pending-a.pending || a.name.localeCompare(b.name));
-  },[platforms,evidence,query,filter]);
+  },[platforms,evidence,regulatoryRecords,query,filter]);
   return <>
     <section className="card">
       <div className="actions">
