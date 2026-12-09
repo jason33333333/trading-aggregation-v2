@@ -56,3 +56,17 @@ jobs:
           set +x
           printf '%s' "$SUPABASE_URL" | npx wrangler secret put SUPABASE_URL --config wrangler.platform-profile-research.jsonc
           printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config wrangler.platform-profile-research.jsonc
+
+      - name: Trigger initial AI regulatory research batch
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set +x
+          trigger_secret="$(openssl rand -hex 32)"
+          printf '%s' "$trigger_secret" | npx wrangler secret put CRAWLER_TRIGGER_SECRET --config wrangler.platform-profile-research.jsonc
+          curl --fail --silent --show-error --max-time 240 \
+            -X POST \
+            -H "Authorization: Bearer $trigger_secret" \
+            https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/run
