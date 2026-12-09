@@ -40,7 +40,16 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  const {data:reviews}=await supabase.from("platform_reviews").select("id,rating,title,body,created_at").eq("platform_id",platform.id).eq("status","approved").order("created_at",{ascending:false}).limit(30);
  return <main className="container"><p><a href="/platforms">← 返回平台目录</a></p><h1>{platform.name}</h1>{platform.name_en&&<p className="muted">{platform.name_en}</p>}
  <div className="notice">核验状态： <VerificationStatusBadge status={platform.verification_status} />。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
- <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>
+ <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>\n <BrokerInfoTable rows={[
+  {label:"法律实体",value:platform.legal_entities,emptyText:"法律实体资料待补充。"},
+  {label:"监管机构与牌照",value:platform.regulators,emptyText:"监管登记资料待补充。"},
+  {label:"交易市场与品种",value:platform.instruments,emptyText:"尚未录入有来源依据的交易品种。"},
+  {label:"点差、佣金与费用",value:platform.fees,emptyText:"费用资料尚未录入；空白不代表免费。"},
+  {label:"执行质量与滑点",value:platform.execution_notes,emptyText:"暂无已核验的执行与滑点说明。"},
+  {label:"风险记录",value:platform.risk_records,emptyText:"暂无已完成核验并公开的风险记录。"},
+  {label:"官方软件下载",value:downloads.map(d=>({设备:d.device_type,名称:d.label_zh,版本:d.version_label,下载链接:d.download_url,官方核验来源:d.official_source_url,核验日期:d.verified_at})),emptyText:"暂无已核验的官方软件下载入口。"},
+  {label:"官方证据与来源",value:(evidence??[]).map(e=>({标题:e.title,类型:e.evidence_type,来源:e.source_name,摘要:e.summary_zh,原始链接:e.source_url,核验状态:e.verification_status,记录日期:e.observed_at})),emptyText:"暂无已公开的官方证据。"}
+]} />
  <section className="grid">
   <article className="card"><h2>法律实体</h2><StructuredData value={platform.legal_entities} emptyText="法律实体资料待补充。"/></article>
   <article className="card"><h2>监管信息</h2><StructuredData value={platform.regulators} emptyText="监管登记资料待补充。"/></article>
