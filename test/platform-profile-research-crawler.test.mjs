@@ -30,6 +30,11 @@ test("classifies research leads without asserting verification",()=>{
  assert.equal(classifyPage("https://example.com/risk-warning","Investor warning"),"news");
 });
 
+test("AI research text removes navigation noise and preserves legal body text",async()=>{
+ const {extractResearchText}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const html='<nav>Products Pricing Login</nav><main><h1>General Business Terms</h1><p>Saxo Bank A/S is regulated by the Danish FSA.</p></main><footer>Cookie settings Contact</footer>';
+ assert.equal(extractResearchText(html),"General Business Terms Saxo Bank A/S is regulated by the Danish FSA.");
+});
 test("health endpoint reports crawler identity without database access",async()=>{
  const {default:worker}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const response=await worker.fetch(new Request("https://crawler.example/health"),{});
