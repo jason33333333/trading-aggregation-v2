@@ -65,7 +65,7 @@ jobs:
         run: |
           set +x
           # Clear the previous token first so readiness cannot be satisfied by an older deployment.
-          npx wrangler secret delete CRAWLER_TRIGGER_SECRET --config wrangler.platform-profile-research.jsonc --skip-confirmation || true
+          printf 'y\n' | npx wrangler secret delete CRAWLER_TRIGGER_SECRET --config wrangler.platform-profile-research.jsonc || true
           cleared=0
           for attempt in $(seq 1 12); do
             health="$(curl --fail --silent --show-error https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health)"
