@@ -12,7 +12,7 @@ test("regulatory and legal pages are prioritized ahead of commercial pages",()=>
  const found=extractCandidatePages(html,"https://example.com/","example.com");
  assert.deepEqual(found.map(x=>x.url),["https://example.com/legal/entity","https://example.com/regulation","https://example.com/fees"]);
 });
-\ntest("candidate pages are deduplicated and bounded",()=>{
+test("candidate pages are deduplicated and bounded",()=>{
  const html=Array.from({length:20},(_,i)=>'<a href="/fees-'+i+'">Fees and pricing</a>').join("");
  assert.equal(extractCandidatePages(html,"https://example.com/","example.com").length,3);
 });
