@@ -498,8 +498,93 @@ async function scanEsmaMifidSource(env,source) {
     records_processed:cursor,candidates_received:candidatesSeen,public_platforms_added:publicPlatformsAdded,
     sync_complete:cursor>=total,next_cursor:cursor,page_summaries:pageSummaries};
 }
+
+const BAFIN_LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ","Sonstige"];
+const BAFIN_PAGES_PER_RUN = 5;
+const BAFIN_TRADING_CATEGORY = /Wertpapierinstitut|Dienstleister\s*\(WpI\)|Art\.?\s*65\s*MiCA|MiCA-R/i;
+export function parseBafinCompanyPage(html,pageUrl) {
+  const text=decodeText(html);
+  const countMatch=text.match(/([\d.]+)\s+Elemente gefunden/i);
+  const total=countMatch?Number(countMatch[1].replace(/\./g,"")):0;
+  const rangeMatch=text.match(/zeige Elemente\s+(\d+)\s+bis\s+(\d+)/i);
+  const candidates=[];
+  const rows=String(html||"").match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)||[];
+  for(const row of rows){
+    const cells=row.match(/<td\b[^>]*>[\s\S]*?<\/td>/gi)||[];
+    if(cells.length<2)continue;
+    const anchor=cells[0].match(/<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/i);
+    if(!anchor)continue;
+    const name=decodeText(anchor[3]).trim();
+    const category=decodeText(cells[1]).trim();
+    if(name.length<3||!BAFIN_TRADING_CATEGORY.test(category))continue;
+    let evidenceUrl="";
+    try{evidenceUrl=new URL(anchor[2],pageUrl).href;}catch{}
+    if(!evidenceUrl||!isPublicHttpsUrl(evidenceUrl)||!isOfficialHost(new URL(evidenceUrl).hostname,"portal.mvp.bafin.de"))continue;
+    candidates.push({candidate_name:name,legal_entity_name:name,registration_number:"",
+      permitted_activities:category,evidence_quote:name+" — "+category,evidence_url:evidenceUrl});
+  }
+  return {total,page_start:rangeMatch?Number(rangeMatch[1]):0,page_end:rangeMatch?Number(rangeMatch[2]):0,candidates};
+}
+async function scanBafinCompanyDatabase(env,source){
+  const cursor=Math.max(0,Number(source.adapter_cursor)||0);
+  let letterIndex=Math.floor(cursor/100);
+  let pageNo=cursor%100||1;
+  if(letterIndex>=BAFIN_LETTERS.length){letterIndex=0;pageNo=1;}
+  const letter=BAFIN_LETTERS[letterIndex];
+  const makeUrl=(page)=>{
+    const params=new URLSearchParams({institutName:letter,sucheButtonInstitut:"Suche"});
+    if(letter==="Sonstige"){params.delete("institutName");params.delete("sucheButtonInstitut");params.set("sondersucheInstitut","true");}
+    if(page>1)params.set("d-4012550-p",String(page));
+    return "https://portal.mvp.bafin.de/database/InstInfo/sucheForm.do?"+params.toString();
+  };
+  const first=await readHtml(makeUrl(1),"portal.mvp.bafin.de");
+  const firstParsed=parseBafinCompanyPage(first.html,first.url);
+  const pageCount=firstParsed.total?Math.max(1,Math.ceil(firstParsed.total/50)):(firstParsed.candidates.length?1:0);
+  if(!pageCount)throw new Error("BaFin register returned no recognizable records or total count; refusing to mark an empty scan as complete");
+  const lastPage=Math.min(pageCount,pageNo+BAFIN_PAGES_PER_RUN-1);
+  let pagesScanned=0,candidatesReceived=0,publicPlatformsAdded=0;
+  for(let page=pageNo;page<=lastPage;page++){
+    const loaded=page===1?first:await readHtml(makeUrl(page),"portal.mvp.bafin.de");
+    const parsed=page===1?firstParsed:parseBafinCompanyPage(loaded.html,loaded.url);
+    if((parsed.total===0&&parsed.candidates.length===0)||(!parsed.page_end&&!parsed.candidates.length&&parsed.page_start===0&&pageCount>1))
+      throw new Error("BaFin page structure changed or pagination returned no recognizable records");
+    candidatesReceived+=parsed.candidates.length;
+    for(const item of parsed.candidates){
+      const row={
+        source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
+        candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,registration_number:"",
+        permitted_activities:item.permitted_activities,evidence_quote:item.evidence_quote,
+        source_url:item.evidence_url,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()
+      };
+      await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
+        method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:row
+      });
+      const added=await publishUnverifiedDiscoveryPlatform(env,source,item);
+      if(added.added)publicPlatformsAdded++;
+    }
+    pagesScanned++;
+  }
+  let nextCursor=letterIndex*100+lastPage+1;
+  let syncComplete=false;
+  if(lastPage>=pageCount){
+    if(letterIndex+1>=BAFIN_LETTERS.length){nextCursor=0;syncComplete=true;}
+    else nextCursor=(letterIndex+1)*100;
+  }
+  await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
+    method:"PATCH",prefer:"return=minimal",body:{
+      adapter_cursor:syncComplete?0:nextCursor,adapter_total:syncComplete?0:BAFIN_LETTERS.length*100,
+      last_checked_at:new Date().toISOString(),last_scan_status:"success",last_scan_error:null,updated_at:new Date().toISOString()
+    }
+  });
+  return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
+    ok:true,adapter:"bafin_company_database_alphabetical",letter,pages_scanned,page_count:pageCount,
+    candidates_received:candidatesReceived,public_platforms_added:publicPlatformsAdded,
+    sync_complete:syncComplete,next_cursor:nextCursor};
+}
+
 async function scanOfficialRegulatorSource(env,source){
   if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
+  if(source.lookup_method==="bafin_company_database")return scanBafinCompanyDatabase(env,source);
   const url=new URL(source.registry_url);
   const page=await readHtml(url.href,url.hostname);
   const text=extractResearchText(page.html).slice(0,MAX_AI_CONTEXT_CHARS);
