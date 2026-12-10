@@ -498,7 +498,7 @@ async function scanEsmaMifidSource(env,source) {
   }
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
     ok:true,adapter:"esma_mifid_solr_m2m",pages_scanned:pagesScanned,records_total:total,
-    records_processed:cursor,candidates_received:candidatesSeen,public_platforms_added:publicPlatformsAdded,
+    records_processed:cursor,candidates_received:candidatesSeen,candidates_added:candidatesSeen,public_platforms_added:publicPlatformsAdded,
     sync_complete:cursor>=total,next_cursor:cursor,page_summaries:pageSummaries};
 }
 
@@ -603,7 +603,7 @@ async function scanBafinCompanyDatabase(env,source){
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
     ok:true,adapter:"bafin_company_database_alphabetical",letter,page_no:pageNo,
     candidates_on_page:parsed.candidates.length,candidate_offset:candidateOffset,
-    candidates_received:item?1:0,public_platforms_added:publicPlatformsAdded,
+    candidates_received:item?1:0,candidates_added:item?1:0,public_platforms_added:publicPlatformsAdded,
     sync_complete:syncComplete,next_cursor:nextCursor};
 }
 
@@ -683,7 +683,7 @@ async function scanRegafiInvestmentRegister(env,source) {
   });
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
     ok:true,adapter:"regafi_explore_api_v2_1",records_total:total,records_scanned:records.length,
-    candidates_received:candidates.length,next_cursor:nextCursor,sync_complete:nextCursor>=total,
+    candidates_received:candidates.length,candidates_added:candidates.length,next_cursor:nextCursor,sync_complete:nextCursor>=total,
     public_platforms_added:0};
 }
 
@@ -830,7 +830,7 @@ async function run(env){
     }
     await Promise.all(Array.from({length:Math.min(PLATFORM_SCAN_CONCURRENCY,rows.length)},()=>scanWorker()));
     const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
-    const candidatesAdded=results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0);
+    const candidatesAdded=results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0)+regulatorSourceResults.reduce((n,x)=>n+(x.candidates_added||0),0);
     const aiError=results.some(x=>x.ai_extraction_status==="ai_error"||x.ai_extraction_status==="ai_binding_unavailable");
     const aiExtractionStatus=!env.AI?"ai_binding_unavailable":aiError?"partial":results.some(x=>x.ai_extraction_status==="completed")?"completed":"insufficient_source_context";
     const regulatorSourcesFailed=regulatorSourceResults.filter(x=>!x.ok).length;
