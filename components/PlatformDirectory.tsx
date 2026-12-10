@@ -241,8 +241,45 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     incomparable:metricTypes.filter(type=>latest.get(platform.id)?.has(type)&&!comparable.get(type)?.has(platform.id)),
     periodMismatch:metricTypes.every(type=>comparable.get(type)?.has(platform.id))&&new Set(metricTypes.map(type=>comparable.get(type)!.get(platform.id)!.period_label?.trim().toLocaleLowerCase())).size!==1
   })).filter(x=>!rankedIds.has(x.platform.id));
+  const buildStandaloneGroups=(type: "trading_volume"|"user_count")=>{
+    const groups=new Map<string,{platform:Platform;metric:RankingMetric}[]>();
+    for(const [platformId,bucket] of latest.entries()) {
+      const metric=bucket.get(type);
+      const platform=platforms.find(item=>item.id===platformId);
+      if(!metric||!platform||!metric.metric_unit?.trim()||!metric.period_label?.trim()) continue;
+      const key=JSON.stringify([metric.metric_unit.trim().toLocaleLowerCase(),metric.period_label.trim().toLocaleLowerCase()]);
+      const entries=groups.get(key)??[];
+      entries.push({platform,metric});
+      groups.set(key,entries);
+    }
+    return [...groups.entries()].map(([key,entries])=>({
+      key,unit:entries[0].metric.metric_unit,period:entries[0].metric.period_label,
+      entries:entries.sort((a,b)=>Number(b.metric.metric_value)-Number(a.metric.metric_value))
+    })).sort((a,b)=>b.entries.length-a.entries.length||a.key.localeCompare(b.key));
+  };
+  const standaloneVolumeGroups=buildStandaloneGroups("trading_volume");
+  const standaloneUserGroups=buildStandaloneGroups("user_count");
   const [showMethod,setShowMethod]=useState(false);
   return <section className="card" aria-labelledby="platform-overall-ranking" style={{marginBottom:"1.25rem"}}>
+    <div style={{marginBottom:"1rem",padding:".8rem",border:"1px solid var(--border, #ddd)",borderRadius:".7rem"}}>
+      <h3 style={{margin:"0 0 .45rem"}}>单项数据排名</h3>
+      <p className="muted" style={{fontSize:".8rem",margin:"0 0 .8rem"}}>交易量和用户数量先按相同单位、相同统计周期分组；每组至少两家平台才产生名次。不同统计口径只展示原始披露值，不强行比较。</p>
+      {([{title:"交易量",groups:standaloneVolumeGroups},{title:"用户数量",groups:standaloneUserGroups}] as const).map(section=><div key={section.title} style={{marginTop:".65rem"}}>
+        <strong>{section.title}</strong>
+        {section.groups.length===0?<p className="muted" style={{fontSize:".82rem"}}>暂无通过来源核验的数据。</p>:section.groups.map(group=><div key={group.key} style={{marginTop:".45rem",padding:".55rem",background:"var(--surface-secondary, rgba(127,127,127,.06))",borderRadius:".45rem"}}>
+          <div style={{fontSize:".78rem",fontWeight:700,marginBottom:".3rem"}}>{group.unit} · {group.period} {group.entries.length<2&&<span className="muted">· 暂无可比平台，暂不排名</span>}</div>
+          <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:".82rem",textAlign:"left"}}>
+            <thead><tr>{["名次","平台","披露值","来源"].map(x=><th key={x} style={{padding:".35rem",borderBottom:"1px solid var(--border, #ddd)"}}>{x}</th>)}</tr></thead>
+            <tbody>{group.entries.map((entry,index)=><tr key={entry.platform.id}>
+              <td style={{padding:".4rem",borderBottom:"1px solid var(--border, #ddd)"}}>{group.entries.length>1?index+1:"—"}</td>
+              <th scope="row" style={{padding:".4rem",borderBottom:"1px solid var(--border, #ddd)"}}><Link href={`/platforms/${entry.platform.slug}`}>{entry.platform.name}</Link></th>
+              <td style={{padding:".4rem",borderBottom:"1px solid var(--border, #ddd)"}}>{Number(entry.metric.metric_value).toLocaleString()} {entry.metric.metric_unit}</td>
+              <td style={{padding:".4rem",borderBottom:"1px solid var(--border, #ddd)"}}><a href={entry.metric.source_url} target="_blank" rel="noreferrer">{entry.metric.source_name} ↗</a><small className="muted" style={{display:"block"}}>{entry.metric.methodology}</small></td>
+            </tr>)}</tbody>
+          </table></div>
+        </div>)}
+      </div>)}
+    </div>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".7rem",flexWrap:"wrap"}}>
       <div><h2 id="platform-overall-ranking" style={{margin:"0 0 .25rem"}}>平台综合排名</h2><p className="muted" style={{margin:0,fontSize:".84rem"}}>只对四项指标均有有效来源数据的平台排名；缺项的平台不参与综合排名。</p></div>
       <button type="button" className="btn secondary" onClick={()=>setShowMethod(v=>!v)}>{showMethod?"收起排名规则":"查看排名规则"}</button>
