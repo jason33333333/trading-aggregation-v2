@@ -155,3 +155,29 @@ test("an ESMA source with unfinished API pagination remains due even after a rec
  ],now);
  assert.deepEqual(rows.map(x=>x.source_key),["esma"]);
 });
+
+
+test("BaFin parser extracts only explicitly listed securities and crypto-service entities",async()=>{
+ const {parseBafinCompanyPage}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const html='<div>609 Elemente gefunden, zeige Elemente 1 bis 50.</div><table>'+
+  '<tr><td><a href="detail.do?id=1">Example Markets GmbH</a></td><td>Wertpapierinstitut</td></tr>'+
+  '<tr><td><a href="detail.do?id=2">Example Insurance AG</a></td><td>Lebensversicherer unter Bundesaufsicht</td></tr>'+
+  '<tr><td><a href="detail.do?id=3">Example EU Broker Ltd</a></td><td>grenzüberschreitender Dienstleister (WpI) gem. § 74 WpIG</td></tr>'+
+  '<tr><td><a href="detail.do?id=4">Example Crypto GmbH</a></td><td>Kryptowerte-Dienstleister nach MiCA-R</td></tr>'+
+  '</table>';
+ const parsed=parseBafinCompanyPage(html,"https://portal.mvp.bafin.de/database/InstInfo/sucheForm.do");
+ assert.equal(parsed.total,609);
+ assert.equal(parsed.page_start,1);
+ assert.equal(parsed.page_end,50);
+ assert.deepEqual(parsed.candidates.map(x=>x.candidate_name),["Example Markets GmbH","Example EU Broker Ltd","Example Crypto GmbH"]);
+ assert.equal(parsed.candidates[0].evidence_url,"https://portal.mvp.bafin.de/database/InstInfo/detail.do?id=1");
+});
+test("unfinished BaFin alphabetical pagination remains due after a recent scan",async()=>{
+ const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-10T12:00:00Z");
+ const rows=selectDueRegulatorSources([
+  {source_key:"bafin",lookup_method:"bafin_company_database",adapter_cursor:201,adapter_total:2700,last_scan_status:"success",last_checked_at:"2026-12-10T11:59:00Z"},
+  {source_key:"other",adapter_cursor:0,adapter_total:0,last_scan_status:"success",last_checked_at:"2026-12-10T11:59:00Z"}
+ ],now);
+ assert.deepEqual(rows.map(x=>x.source_key),["bafin"]);
+});
