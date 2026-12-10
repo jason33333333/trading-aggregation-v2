@@ -23,3 +23,7 @@ jobs:
         run: node --check workers/news-collector/index.mjs
       - name: Run dependency-free ingestion tests
         run: node --test test/ingestion/*.test.mjs
+      - name: Check platform research crawler syntax
+        run: node --check workers/platform-profile-research-crawler/index.mjs
+      - name: Run platform research crawler tests
+        run: node --test test/platform-profile-research-crawler.test.mjs
