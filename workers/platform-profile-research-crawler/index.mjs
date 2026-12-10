@@ -504,18 +504,18 @@ async function scanEsmaMifidSource(env,source) {
 const BAFIN_LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ","Sonstige"];
 const BAFIN_PAGE_STRIDE = 100;
 const BAFIN_LETTER_STRIDE = 100000;
-const BAFIN_TRADING_CATEGORY = /Wertpapierinstitut|Dienstleister\\s*\\(WpI\\)|Art\\.?\\s*65\\s*MiCA|MiCA-R/i;
+const BAFIN_TRADING_CATEGORY = /Wertpapierinstitut|Dienstleister\s*\(WpI\)|Art\.?\s*65\s*MiCA|MiCA-R/i;
 export function parseBafinCompanyPage(html,pageUrl) {
   const text=decodeText(html);
-  const countMatch=text.match(/([\\d.]+)\\s+Elemente gefunden/i);
-  const total=countMatch?Number(countMatch[1].replace(/\\./g,"")):0;
-  const rangeMatch=text.match(/zeige Elemente\\s+(\\d+)\\s+bis\\s+(\\d+)/i);
+  const countMatch=text.match(/([\d.]+)\s+Elemente gefunden/i);
+  const total=countMatch?Number(countMatch[1].replace(/\./g,"")):0;
+  const rangeMatch=text.match(/zeige Elemente\s+(\d+)\s+bis\s+(\d+)/i);
   const candidates=[];
-  const rows=String(html||"").match(/<tr\\b[^>]*>[\\s\\S]*?<\\/tr>/gi)||[];
+  const rows=String(html||"").match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)||[];
   for(const row of rows){
-    const cells=row.match(/<td\\b[^>]*>[\\s\\S]*?<\\/td>/gi)||[];
+    const cells=row.match(/<td\b[^>]*>[\s\S]*?<\/td>/gi)||[];
     if(cells.length<2)continue;
-    const anchor=cells[0].match(/<a\\b[^>]*href\\s*=\\s*(["'])(.*?)\\1[^>]*>([\\s\\S]*?)<\\/a>/i);
+    const anchor=cells[0].match(/<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/i);
     if(!anchor)continue;
     const name=decodeText(anchor[3]).trim();
     const category=decodeText(cells[1]).trim();
