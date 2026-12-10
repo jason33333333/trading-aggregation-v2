@@ -375,7 +375,8 @@ async function scanOfficialRegulatorSource(env,source){
       const quote=typeof item.evidence_quote==="string"?item.evidence_quote.trim().slice(0,900):"";
       const normalizedText=text.replace(/\s+/g," ").toLowerCase();
       const normalizedQuote=quote.replace(/\s+/g," ").toLowerCase();
-      if(name.length<3||entity.length<3||!quote||!normalizedText.includes(entity.toLowerCase())||
+      if(name.length<3||entity.length<3||!quote||!normalizedText.includes(name.toLowerCase())||
+        !normalizedText.includes(entity.toLowerCase())||!normalizedQuote.includes(name.toLowerCase())||
         !normalizedQuote.includes(entity.toLowerCase())||
         !normalizedText.includes(normalizedQuote.slice(0,Math.min(80,normalizedQuote.length))))continue;
       const rawNumber=typeof item.registration_number==="string"?item.registration_number.trim().slice(0,160):"";
