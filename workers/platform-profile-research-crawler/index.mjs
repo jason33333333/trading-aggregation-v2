@@ -4,6 +4,9 @@ const MAX_PLATFORM_SCAN_BATCH = 20;
 const MAX_REGULATOR_SOURCE_BATCH = 10;
 const DAILY_SCAN_INTERVAL_MINUTES = 15;
 const DAILY_SCAN_AGE_MS = 24 * 60 * 60 * 1000;
+const ESMA_PAGE_SIZE = 1000;
+const ESMA_PAGES_PER_RUN = 5;
+const ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN = 15;
 const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
@@ -63,6 +66,9 @@ export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIV
 }
 export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=DAILY_SCAN_AGE_MS) {
   return [...(sources||[])].filter(source=>{
+    const adapterCursor=Math.max(0,Number(source.adapter_cursor)||0);
+    const adapterTotal=Math.max(0,Number(source.adapter_total)||0);
+    if(adapterTotal>0&&adapterCursor<adapterTotal)return true;
     if(source.last_scan_status==="never_scanned"||!source.last_checked_at)return true;
     const checkedAt=Date.parse(source.last_checked_at);
     return !Number.isFinite(checkedAt)||nowMs-checkedAt>=minimumAgeMs;
@@ -374,6 +380,128 @@ async function publishUnverifiedDiscoveryPlatform(env,source,item){
   return {added:true,slug,category:market.category};
 }
 async function scanOfficialRegulatorSource(env,source){
+  if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
+
+const ESMA_TRADING_ACTIVITY = /reception and transmission of orders|execution of orders|dealing on own account|operation of a multilateral trading facility|operation of an organised trading facility|operation of a regulated market|placing of financial instruments|underwriting of financial instruments/i;
+const ESMA_COUNTRIES = {
+  AUSTRIA:["AT","奥地利"],BELGIUM:["BE","比利时"],BULGARIA:["BG","保加利亚"],CROATIA:["HR","克罗地亚"],
+  CYPRUS:["CY","塞浦路斯"],"CZECH REPUBLIC":["CZ","捷克"],CZECHIA:["CZ","捷克"],DENMARK:["DK","丹麦"],
+  ESTONIA:["EE","爱沙尼亚"],FINLAND:["FI","芬兰"],FRANCE:["FR","法国"],GERMANY:["DE","德国"],
+  GREECE:["GR","希腊"],HUNGARY:["HU","匈牙利"],ICELAND:["IS","冰岛"],IRELAND:["IE","爱尔兰"],
+  ITALY:["IT","意大利"],LATVIA:["LV","拉脱维亚"],LIECHTENSTEIN:["LI","列支敦士登"],
+  LITHUANIA:["LT","立陶宛"],LUXEMBOURG:["LU","卢森堡"],MALTA:["MT","马耳他"],
+  NETHERLANDS:["NL","荷兰"],NORWAY:["NO","挪威"],POLAND:["PL","波兰"],PORTUGAL:["PT","葡萄牙"],
+  ROMANIA:["RO","罗马尼亚"],SLOVAKIA:["SK","斯洛伐克"],SLOVENIA:["SI","斯洛文尼亚"],
+  SPAIN:["ES","西班牙"],SWEDEN:["SE","瑞典"],"UNITED KINGDOM":["GB","英国"]
+};
+export function parseEsmaInvestmentFirmDocs(docs=[]) {
+  const groups=new Map();
+  for(const doc of Array.isArray(docs)?docs:[]){
+    const root=String(doc?._root_||doc?.id||"");
+    if(!root)continue;
+    if(!groups.has(root))groups.set(root,{parent:null,activities:[]});
+    const group=groups.get(root);
+    if(doc?.type_s==="parent"&&doc?.entity_type==="ae")group.parent=doc;
+    else if(doc?.entity_type==="aeActivity")group.activities.push(doc);
+  }
+  const candidates=[];
+  for(const group of groups.values()){
+    const p=group.parent;
+    if(!p||String(p.ae_entityTypeCode||"")!=="MIF"||String(p.ae_status||"").toLowerCase()!=="active")continue;
+    const activities=group.activities
+      .filter(a=>String(a.ac_status||"").toLowerCase()==="active")
+      .map(a=>String(a.ac_serviceName||"").trim()).filter(Boolean);
+    const relevant=[...new Set(activities.filter(x=>ESMA_TRADING_ACTIVITY.test(x)))];
+    if(!relevant.length)continue;
+    const legalEntity=String(p.ae_entityName||"").trim();
+    if(legalEntity.length<3)continue;
+    const commercialName=String(p.ae_commercialName||"").trim();
+    const state=String(p.ae_homeMemberState||"").trim().toUpperCase();
+    const country=ESMA_COUNTRIES[state]||["EU",state||"欧盟/欧洲经济区"];
+    const lei=String(p.ae_lei||"").trim();
+    const dbId=String(p.ae_dbId??"").trim();
+    const identifier=lei?"LEI: "+lei:(dbId?"ESMA entity ID: "+dbId:"");
+    const quote=[
+      "Legal entity: "+legalEntity,
+      "Commercial name: "+(commercialName||"Not stated"),
+      "Status: "+String(p.ae_status||""),
+      "Home Member State: "+state,
+      "Competent authority: "+String(p.ae_competentAuthority||""),
+      "Active authorised activities: "+relevant.join("; "),
+      lei?"LEI: "+lei:""
+    ].filter(Boolean).join(" | ").slice(0,900);
+    candidates.push({
+      candidate_name:commercialName||legalEntity,
+      legal_entity_name:legalEntity,
+      registration_number:identifier,
+      permitted_activities:relevant.join("; ").slice(0,500),
+      evidence_quote:quote,
+      jurisdiction:country[1],
+      country_code:country[0],
+      regulator_name:String(p.ae_competentAuthority||"").trim()||"ESMA / national competent authority",
+      source_entity_id:dbId
+    });
+  }
+  return candidates;
+}
+async function scanEsmaMifidSource(env,source) {
+  let cursor=Math.max(0,Number(source.adapter_cursor)||0);
+  let total=Math.max(0,Number(source.adapter_total)||0);
+  if(total>0&&cursor>=total)cursor=0;
+  let pagesScanned=0,candidatesSeen=0,publicPlatformsAdded=0;
+  const pageSummaries=[];
+  for(let pageNo=0;pageNo<ESMA_PAGES_PER_RUN;pageNo++){
+    const params=new URLSearchParams({
+      q:"{!join from=id to=_root_}+(ae_entityTypeCode:MIF)",
+      fq:"(type_s:parent)(entity_type:aeActivity)(entity_type:aeActivityHistory)",
+      start:String(cursor),rows:String(ESMA_PAGE_SIZE),wt:"json",indent:"false"
+    });
+    const apiUrl="https://registers.esma.europa.eu/solr/esma_registers_upreg/select?"+params.toString();
+    const response=await fetch(apiUrl,{headers:{Accept:"application/json","User-Agent":"TradingAggregationOfficialRegisterResearch/1.0"},signal:AbortSignal.timeout(25000)});
+    if(!response.ok)throw new Error("ESMA M2M API HTTP "+response.status);
+    const payload=await response.json();
+    const result=payload?.response;
+    if(!result||!Array.isArray(result.docs))throw new Error("ESMA M2M API returned an unexpected response");
+    total=Math.max(0,Number(result.numFound)||0);
+    const pageDocs=result.docs;
+    const candidates=parseEsmaInvestmentFirmDocs(pageDocs);
+    candidatesSeen+=candidates.length;
+    if(candidates.length){
+      const now=new Date().toISOString();
+      const candidateRows=candidates.map(item=>({
+        source_key:source.source_key,regulator_name:item.regulator_name,jurisdiction:item.jurisdiction,
+        candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,
+        registration_number:item.registration_number,permitted_activities:item.permitted_activities,
+        evidence_quote:item.evidence_quote,source_url:apiUrl,last_seen_at:now,updated_at:now
+      }));
+      await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
+        method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:candidateRows
+      });
+      for(const item of candidates){
+        if(publicPlatformsAdded>=ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN)break;
+        const entitySource={...source,regulator_name:item.regulator_name,jurisdiction:item.jurisdiction,country_code:item.country_code,registry_url:apiUrl};
+        const added=await publishUnverifiedDiscoveryPlatform(env,entitySource,item);
+        if(added.added)publicPlatformsAdded++;
+      }
+    }
+    pagesScanned++;
+    const nextCursor=cursor+pageDocs.length;
+    cursor=pageDocs.length?Math.min(nextCursor,total):total;
+    pageSummaries.push({start:result.start??cursor-pageDocs.length,records:pageDocs.length,candidates:candidates.length});
+    await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
+      method:"PATCH",prefer:"return=minimal",body:{
+        adapter_cursor:cursor,adapter_total:total,last_checked_at:new Date().toISOString(),
+        last_scan_status:"success",last_scan_error:null,updated_at:new Date().toISOString()
+      }
+    });
+    if(!pageDocs.length||cursor>=total)break;
+  }
+  return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
+    ok:true,adapter:"esma_mifid_solr_m2m",pages_scanned:pagesScanned,records_total:total,
+    records_processed:cursor,candidates_received:candidatesSeen,public_platforms_added:publicPlatformsAdded,
+    sync_complete:cursor>=total,next_cursor:cursor,page_summaries:pageSummaries};
+}
+async function scanOfficialRegulatorSource(env,source){
   const url=new URL(source.registry_url);
   const page=await readHtml(url.href,url.hostname);
   const text=extractResearchText(page.html).slice(0,MAX_AI_CONTEXT_CHARS);
@@ -467,7 +595,7 @@ async function run(env){
     const allPlatforms=allPlatformRecords.filter(platform=>typeof platform.website_url==="string"&&platform.website_url.trim());
     const platformsWithoutWebsite=allPlatformRecords.length-allPlatforms.length;
     let allRegulatorSources=[];
-    try { allRegulatorSources=await dbAllPages(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,country_code,jurisdiction,registry_url,last_checked_at,last_scan_status,discovery_offset&source_status=eq.active&official_domain_verified=eq.true"); }
+    try { allRegulatorSources=await dbAllPages(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,country_code,jurisdiction,registry_url,lookup_method,last_checked_at,last_scan_status,discovery_offset,adapter_cursor,adapter_total&source_status=eq.active&official_domain_verified=eq.true"); }
     catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
     const runNow=Date.now();
     const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources,runNow,DAILY_SCAN_AGE_MS);
