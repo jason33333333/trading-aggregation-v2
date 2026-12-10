@@ -20,7 +20,7 @@ export default async function PlatformSourcesPage() {
     <p><a href="/platforms">← 返回全球交易平台档案</a></p>
     <span className="section-kicker">PRIMARY SOURCES · OFFICIAL REGISTERS</span>
     <h1>全球金融监管官方查询入口</h1>
-    <p className="muted">这里收录监管机构的官方登记查询入口，供用户核对平台背后的法律实体、牌照状态和获准业务范围。收录监管入口不代表任何平台已获授权，也不构成开户或投资推荐。</p>
+    <p className="muted">这里收录监管机构的官方登记查询入口，供用户核对平台背后的法律实体、牌照状态和获准业务范围。收录监管入口不代表任何平台已获授权，也不构成开户或投资推荐。自动扫描显示“成功”仅代表来源页面或接口可访问，不代表整份名录已完整导入；只有支持专用数据适配器的来源才会显示分页同步进度。</p>
     {!ready && <div className="notice">官方来源目录数据库尚未初始化。请先执行对应数据库迁移。</div>}
     {ready && sources.length === 0 && <div className="notice">目录已连接，暂未登记来源。</div>}
     <div className="grid">{sources.map(source => <article className="card" key={source.source_key}>
