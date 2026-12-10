@@ -89,6 +89,17 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
 
+      - name: Ensure Wickline files are in the Cloudflare static asset bundle
+        run: |
+          set -eu
+          mkdir -p .open-next/assets/wickline
+          cp -a public/wickline/. .open-next/assets/wickline/
+          test -s .open-next/assets/wickline/index.html
+          test -s .open-next/assets/wickline/js/app.js
+          test -s .open-next/assets/wickline/css/style.css
+          test -s .open-next/assets/wickline/LICENSE
+          echo "Verified Wickline index, JavaScript, CSS and MIT license in .open-next/assets."
+
       - name: Verify Turnstile key is embedded in browser assets
         env:
           TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
