@@ -8,7 +8,7 @@ export default async function PlatformSourcesPage() {
   try {
     const db = await createClient();
     const { data, error } = await db.from("platform_regulatory_sources")
-      .select("source_key,regulator_name,regulator_name_en,country_code,jurisdiction,register_name,register_name_en,registry_url,coverage_zh,coverage_en,source_status,official_domain_verified,last_checked_at")
+      .select("source_key,regulator_name,regulator_name_en,country_code,jurisdiction,register_name,register_name_en,registry_url,coverage_zh,coverage_en,source_status,source_type,official_domain_verified,last_checked_at")
       .neq("source_status", "retired")
       .order("country_code")
       .order("regulator_name");
@@ -24,7 +24,7 @@ export default async function PlatformSourcesPage() {
     {!ready && <div className="notice">官方来源目录数据库尚未初始化。请先执行对应数据库迁移。</div>}
     {ready && sources.length === 0 && <div className="notice">目录已连接，暂未登记来源。</div>}
     <div className="grid">{sources.map(source => <article className="card" key={source.source_key}>
-      <div className="actions"><span className="tag">{source.country_code} · {source.jurisdiction}</span>{source.official_domain_verified && <span className="tag">官方域名已核对</span>}</div>
+      <div className="actions"><span className="tag">{source.country_code} · {source.jurisdiction}</span><span className="tag">{source.source_type === "supranational_regulator" ? "跨国监管机构" : source.source_type === "government_registry" ? "政府登记机构" : "金融监管机构"}</span>{source.official_domain_verified && <span className="tag">官方域名已核对</span>}</div>
       <h2>{source.regulator_name}</h2>
       <p className="muted">{source.regulator_name_en}</p>
       <h3>{source.register_name}</h3>
