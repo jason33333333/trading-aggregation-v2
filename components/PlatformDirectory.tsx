@@ -4,7 +4,7 @@ import Link from "next/link";
 
 type MarketItem = { market?: string; market_en?: string; product_type?: string; product_types?: string[]; availability?: string; verification_status?: string };
 type DetailRow = { key: string; label: string; value: unknown; emptyText: string };
-type RankingMetric = { platform_id:string; metric_type:"trading_volume"|"user_count"|"positive_reviews"|"negative_reviews"; metric_value:number|string; metric_unit:string; period_label:string|null; source_name:string; source_url:string; methodology:string|null; sample_size:number|null; observed_at:string; verification_status:string };
+type RankingMetric = { platform_id:string; source_category?:string; metric_type:"trading_volume"|"user_count"|"positive_reviews"|"negative_reviews"; metric_value:number|string; metric_unit:string; period_label:string|null; source_name:string; source_url:string; methodology:string|null; sample_size:number|null; observed_at:string; verification_status:string };
 type ReviewCount = { platform_id:string; total:number; positive:number; negative:number };
 type Platform = {
   id:string; name:string; name_en:string|null; slug:string; category:string;
@@ -188,75 +188,75 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
   const latest=new Map<string,Map<string,RankingMetric>>();
   for(const metric of metrics) {
     if(!["verified","corroborated"].includes(metric.verification_status)) continue;
+    if((metric.metric_type==="trading_volume"||metric.metric_type==="user_count")&&!["regulatory_filing","audited_report"].includes(metric.source_category??"")) continue;
+    if((metric.metric_type==="positive_reviews"||metric.metric_type==="negative_reviews")&&!["independent_review","platform_review"].includes(metric.source_category??"")) continue;
     const bucket=latest.get(metric.platform_id)??new Map<string,RankingMetric>();
     const current=bucket.get(metric.metric_type);
     if(!current||new Date(metric.observed_at).getTime()>new Date(current.observed_at).getTime()) bucket.set(metric.metric_type,metric);
     latest.set(metric.platform_id,bucket);
   }
-  const volumeValues=new Map<string,number>();
-  const userValues=new Map<string,number>();
-  const sentimentValues=new Map<string,number>();
-  for(const [id,bucket] of latest) {
-    const volume=bucket.get("trading_volume"); if(volume) volumeValues.set(id,Number(volume.metric_value));
-    const users=bucket.get("user_count"); if(users) userValues.set(id,Number(users.metric_value));
-    const positive=bucket.get("positive_reviews"); const negative=bucket.get("negative_reviews");
-    if(positive||negative) {
-      const p=Number(positive?.metric_value??0), n=Number(negative?.metric_value??0);
-      if(p+n>0) sentimentValues.set(id,p/(p+n));
-    }
-  }
-  const volumeScore=percentileScores(volumeValues);
-  const userScore=percentileScores(userValues);
-  const ordinalRanks=(values:Map<string,number>)=>new Map([...values.entries()].sort((a,b)=>b[1]-a[1]).map(([id],index)=>[id,index+1]));
-  const volumeRanks=ordinalRanks(volumeValues);
-  const userRanks=ordinalRanks(userValues);
-  const sentimentScore=percentileScores(sentimentValues);
+  const values=(type:RankingMetric["metric_type"])=>new Map([...latest.entries()].flatMap(([id,bucket])=>{const metric=bucket.get(type);return metric?[[id,Number(metric.metric_value)] as [string,number]]:[]}));
+  const volumeValues=values("trading_volume"), userValues=values("user_count");
+  const positiveValues=values("positive_reviews"), negativeValues=values("negative_reviews");
+  const percentileScores=(input:Map<string,number>,reverse=false)=>{
+    const sorted=[...input.entries()].sort((a,b)=>a[1]-b[1]);
+    return new Map(sorted.map(([id],index)=>[id,sorted.length<=1?100:(reverse?sorted.length-1-index:index)/(sorted.length-1)*100]));
+  };
+  const volumeScore=percentileScores(volumeValues), userScore=percentileScores(userValues);
+  const positiveScore=percentileScores(positiveValues), negativePenalty=percentileScores(negativeValues);
+  const ordinalRanks=(input:Map<string,number>)=>new Map([...input.entries()].sort((a,b)=>b[1]-a[1]).map(([id],index)=>[id,index+1]));
+  const volumeRanks=ordinalRanks(volumeValues), userRanks=ordinalRanks(userValues);
   const rows=platforms.map(platform=>{
-    const available=[{score:volumeScore.get(platform.id),weight:60},{score:userScore.get(platform.id),weight:30},{score:sentimentScore.get(platform.id),weight:10}].filter(x=>x.score!==undefined);
-    const weight=available.reduce((sum,x)=>sum+x.weight,0);
-    const score=weight?available.reduce((sum,x)=>sum+(x.score??0)*x.weight,0)/weight:null;
     const bucket=latest.get(platform.id);
-    const sources=[...(bucket?.values()??[])].filter(x=>["positive_reviews","negative_reviews"].includes(x.metric_type)).filter((x,i,a)=>a.findIndex(y=>y.source_url===x.source_url)===i);
+    const complete=Boolean(bucket?.has("trading_volume")&&bucket?.has("user_count")&&bucket?.has("positive_reviews")&&bucket?.has("negative_reviews"));
+    if(!complete) return null;
+    const score=((volumeScore.get(platform.id)??0)*5+(userScore.get(platform.id)??0)*4+(positiveScore.get(platform.id)??0)-(negativePenalty.get(platform.id)??0))/11;
+    const positive=bucket!.get("positive_reviews")!, negative=bucket!.get("negative_reviews")!;
+    const sources=[...(bucket?.values()??[])].filter(x=>["positive_reviews","negative_reviews"].includes(x.metric_type));
     const community=reviewCounts.find(x=>x.platform_id===platform.id);
-    const positive=Number(bucket?.get("positive_reviews")?.metric_value??0);
-    const negative=Number(bucket?.get("negative_reviews")?.metric_value??0);
-    const total=positive+negative;
-    return {platform,score,coverage:weight,volume:bucket?.get("trading_volume"),users:bucket?.get("user_count"),volumeRank:volumeRanks.get(platform.id),userRank:userRanks.get(platform.id),positive,negative,total,sources,community};
-  }).filter(x=>x.score!==null).sort((a,b)=>(b.score??0)-(a.score??0));
+    return {platform,score,volume:bucket!.get("trading_volume")!,users:bucket!.get("user_count")!,volumeRank:volumeRanks.get(platform.id),userRank:userRanks.get(platform.id),positive:Number(positive.metric_value),negative:Number(negative.metric_value),sources,community};
+  }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>b.score-a.score);
+  const rankedIds=new Set(rows.map(x=>x.platform.id));
+  const excluded=platforms.map(platform=>({platform,missing:(["trading_volume","user_count","positive_reviews","negative_reviews"] as const).filter(type=>!latest.get(platform.id)?.has(type))})).filter(x=>!rankedIds.has(x.platform.id));
   const [showMethod,setShowMethod]=useState(false);
   return <section className="card" aria-labelledby="platform-overall-ranking" style={{marginBottom:"1.25rem"}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".7rem",flexWrap:"wrap"}}>
-      <div><h2 id="platform-overall-ranking" style={{margin:"0 0 .25rem"}}>平台综合排名</h2><p className="muted" style={{margin:0,fontSize:".84rem"}}>仅纳入有可核验数据的平台；序号按当前数据覆盖度与加权得分动态计算。</p></div>
+      <div><h2 id="platform-overall-ranking" style={{margin:"0 0 .25rem"}}>平台综合排名</h2><p className="muted" style={{margin:0,fontSize:".84rem"}}>只对四项指标均有有效来源数据的平台排名；缺项的平台不参与综合排名。</p></div>
       <button type="button" className="btn secondary" onClick={()=>setShowMethod(v=>!v)}>{showMethod?"收起排名规则":"查看排名规则"}</button>
     </div>
     {showMethod&&<div className="notice" style={{marginTop:".8rem"}}>
-      <strong>综合评分权重（总计 100%）</strong>
-      <ul style={{margin:".35rem 0",paddingLeft:"1.25rem"}}><li>交易量：60%（高权重）</li><li>用户数量：30%（中等权重）</li><li>正负面评价：10%（低权重；按有来源的正面评价占比计算）</li></ul>
-      <p style={{margin:".35rem 0"}}>各指标按当前可比较平台的百分位换算为 0–100 分；缺失指标不按零分处理，剩余权重按比例折算，并显示数据覆盖权重。不同统计周期、币种或口径不直接混算；交易量必须注明统计周期、币种/单位和来源。</p>
-      <p style={{margin:".35rem 0"}}>排名是数据比较工具，不构成安全背书或投资建议。平台不接受付费排名或广告。数据需经本站核验后才进入排名。</p>
+      <strong>综合评分权重：5 / 4 / +1 / -1</strong>
+      <ul style={{margin:".35rem 0",paddingLeft:"1.25rem"}}><li>交易量：+5（最高权重）</li><li>用户数量：+4</li><li>正面评价数量：+1</li><li>负面评价数量：-1（扣分）</li></ul>
+      <p style={{margin:".35rem 0"}}>各项先按参与比较的平台换算为百分位分数，再按上述系数计算：(交易量分×5 + 用户数分×4 + 正面评价分 - 负面评价分) ÷ 11。交易量和用户数量另显示独立名次。四项数据必须全部存在且通过来源核验，否则平台不进入综合排名。</p>
+      <p style={{margin:".35rem 0"}}>交易量和客户数量只接受监管申报、监管披露或经审计的正式报告；监管登记用于核对法律实体、牌照和监管状态。评价数据使用可追溯的评价平台或本站已审核评价，并保留来源链接。不同周期、币种或口径不直接混算。</p>
+      <p style={{margin:".35rem 0"}}>不接受付费排名或平台广告。排名仅作资料比较，不代表监管背书或投资建议。</p>
     </div>}
     <div style={{overflowX:"auto",marginTop:".8rem"}}>
       <table style={{width:"100%",borderCollapse:"collapse",textAlign:"left",fontSize:".88rem"}}>
-        <thead><tr>{["综合序号","平台","综合分","交易量排名 / 数值（60%）","用户数量排名 / 数值（30%）","正面评价（10%）","负面评价","评价统计 / 引用来源"].map(x=><th key={x} style={{padding:".55rem",borderBottom:"1px solid var(--border, #ddd)",whiteSpace:"nowrap"}}>{x}</th>)}</tr></thead>
+        <thead><tr>{["综合序号","平台","综合分","交易量排名 / 数值（×5）","用户数量排名 / 数值（×4）","正面评价（+1）","负面评价（-1）","评价统计 / 引用来源"].map(x=><th key={x} style={{padding:".55rem",borderBottom:"1px solid var(--border, #ddd)",whiteSpace:"nowrap"}}>{x}</th>)}</tr></thead>
         <tbody>
           {rows.map((row,index)=><tr key={row.platform.id}>
             <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",fontWeight:800}}>{index+1}</td>
             <th scope="row" style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}><Link href={`/platforms/${row.platform.slug}`}>{row.platform.name}</Link></th>
-            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.score?.toFixed(1)} / 100 <small className="muted">覆盖 {row.coverage}%</small></td>
-            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.volume? `第 ${row.volumeRank} 名 · ${Number(row.volume.metric_value).toLocaleString()} ${row.volume.metric_unit}`:"暂无可核验数据"}{row.volume?.period_label&&<small className="muted" style={{display:"block"}}>{row.volume.period_label}</small>}</td>
-            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.users?`第 ${row.userRank} 名 · ${Number(row.users.metric_value).toLocaleString()} ${row.users.metric_unit}`:"暂无可核验数据"}</td>
-            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.total? `${row.positive.toLocaleString()}（${Math.round(row.positive/row.total*100)}%）`:"暂无统计"}</td>
-            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.total?row.negative.toLocaleString():"暂无统计"}</td>
+            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.score.toFixed(1)} / 100</td>
+            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>第 {row.volumeRank} 名 · {Number(row.volume.metric_value).toLocaleString()} {row.volume.metric_unit}{row.volume.period_label&&<small className="muted" style={{display:"block"}}>{row.volume.period_label}</small>}</td>
+            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>第 {row.userRank} 名 · {Number(row.users.metric_value).toLocaleString()} {row.users.metric_unit}</td>
+            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.positive.toLocaleString()}</td>
+            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.negative.toLocaleString()}</td>
             <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",minWidth:190}}>
               <div>本站已审核评价：{row.community?.total??0} 条（正面 {row.community?.positive??0} / 负面 {row.community?.negative??0}）</div>
-              {row.sources.length?row.sources.map(source=><div key={source.source_url}><a href={source.source_url} target="_blank" rel="noreferrer">{source.source_name} 原始引用 ↗</a></div>):<small className="muted">暂无外部评价引用链接</small>}
+              {row.sources.map(source=><div key={source.source_url}><a href={source.source_url} target="_blank" rel="noreferrer">{source.source_name} 原始引用 ↗</a></div>)}
             </td>
           </tr>)}
-          {rows.length===0&&<tr><td colSpan={8} style={{padding:"1rem .6rem"}} className="muted">排名数据正在建立。当前平台尚无足够的已核验交易量、用户数量和评价来源数据，因此暂不生成名次，避免误导。</td></tr>}
+          {rows.length===0&&<tr><td colSpan={8} style={{padding:"1rem .6rem"}} className="muted">目前没有满足四项完整数据和来源核验要求的平台，因此暂不公布综合名次。</td></tr>}
         </tbody>
       </table>
     </div>
-    <p className="muted" style={{fontSize:".78rem",marginBottom:0}}>评价统计只计入已审核的本站用户评价及已核验外部来源。点击引用链接可查看原始出处；未核验数据不进入评分。</p>
+    <div style={{marginTop:".9rem"}}>
+      <strong>暂不参与排名（{excluded.length} 家）</strong>
+      {excluded.length===0?<p className="muted">暂无。</p>:<ul style={{margin:".35rem 0",paddingLeft:"1.25rem"}}>{excluded.map(x=><li key={x.platform.id}>{x.platform.name}：缺少或未核验 {x.missing.map(k=>({trading_volume:"交易量",user_count:"用户数量",positive_reviews:"正面评价",negative_reviews:"负面评价"}[k])).join("、")||"符合要求的来源数据"}</li>)}</ul>}
+    </div>
+    <p className="muted" style={{fontSize:".78rem",marginBottom:0}}>所有进入排名的数据均展示统计口径、更新时间和来源；未核验或来源类型不符合要求的数据不参与计算。</p>
   </section>;
 }
 export function PlatformDirectory({platforms,rankingMetrics=[],reviewCounts=[]}:{platforms:Platform[];rankingMetrics?:RankingMetric[];reviewCounts?:ReviewCount[]}) {
