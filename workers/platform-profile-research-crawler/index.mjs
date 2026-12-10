@@ -1,4 +1,5 @@
-const PLATFORM_SCAN_CONCURRENCY = 6;
+const PLATFORM_SCAN_CONCURRENCY = 12;
+const PLATFORM_BATCHES_PER_DAY = 8;
 const DB_PAGE_SIZE = 500;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
@@ -436,7 +437,8 @@ async function run(env){
       stateAvailable=false;
       console.warn("platform scan rotation unavailable; apply the platform research migration",String(e.message||e).slice(0,160));
     }
-    const rows=selectPlatformsForBatch(allPlatforms,stateRows,allPlatforms.length);
+    const dailyBatchSize=Math.max(1,Math.ceil(allPlatforms.length/PLATFORM_BATCHES_PER_DAY));
+    const rows=selectPlatformsForBatch(allPlatforms,stateRows,dailyBatchSize);
     const results=new Array(rows.length);
     let cursor=0;
     async function scanWorker(){
@@ -482,7 +484,7 @@ async function run(env){
         console.error("could not update AI research run metadata",String(e.message||e).slice(0,160));
       }
     }
-    return {...summary,regulatory_candidates_added:candidatesAdded,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:"all",scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
+    return {...summary,regulatory_candidates_added:candidatesAdded,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:dailyBatchSize,batches_per_day:PLATFORM_BATCHES_PER_DAY,scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
   } catch(e) {
     if(runId) try { await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:"failed",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,error_summary:String(e.message||e).slice(0,500)}}); } catch {}
     throw e;
