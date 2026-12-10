@@ -1,6 +1,6 @@
 const PLATFORM_SCAN_CONCURRENCY = 12;
 const PLATFORM_BATCHES_PER_DAY = 8;
-const DB_PAGE_SIZE = 500;
+const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
 const PAGE_TIMEOUT_MS = 12_000;
@@ -367,7 +367,7 @@ async function scanOfficialRegulatorSource(env,source){
     });
     const parsed=parseRegulatoryAiResponse(response?.response);
     candidatesReceived=parsed.length;
-    for(const item of parsed){
+    for(const item of parsed.slice(0,3)){
       const name=typeof item.candidate_name==="string"?item.candidate_name.trim().slice(0,240):"";
       const entity=typeof item.legal_entity_name==="string"?item.legal_entity_name.trim().slice(0,240):name;
       const quote=typeof item.evidence_quote==="string"?item.evidence_quote.trim().slice(0,900):"";
@@ -426,9 +426,15 @@ async function run(env){
   } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
   try {
     const allPlatforms=await dbAllPages(env,"platforms?select=id,name,website_url,legal_entities,regulators,source_urls&website_url=not.is.null&order=name.asc");
-    let regulatorSources=[];
-    try { regulatorSources=await dbAllPages(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,country_code,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true"); }
+    let allRegulatorSources=[];
+    try { allRegulatorSources=await dbAllPages(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,country_code,jurisdiction,registry_url,last_checked_at&source_status=eq.active&official_domain_verified=eq.true"); }
     catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
+    const regulatorSourceBatchSize=Math.max(1,Math.ceil(allRegulatorSources.length/PLATFORM_BATCHES_PER_DAY));
+    const regulatorSources=[...allRegulatorSources].sort((a,b)=>{
+      const at=a.last_checked_at?Date.parse(a.last_checked_at):0;
+      const bt=b.last_checked_at?Date.parse(b.last_checked_at):0;
+      return at-bt||a.source_key.localeCompare(b.source_key);
+    }).slice(0,regulatorSourceBatchSize);
     const regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources):[];
     let stateRows=[],stateAvailable=true;
     try {
@@ -446,7 +452,7 @@ async function run(env){
         const index=cursor++;
         const p=rows[index];
         let result;
-        try { result={ok:true,...await scanOne(env,p,regulatorSources)}; }
+        try { result={ok:true,...await scanOne(env,p,allRegulatorSources)}; }
         catch(e) { result={ok:false,platform:p.name,error:String(e.message||e).slice(0,180),pages_seen:0,evidence_added:0,duplicates:0,failed:1}; }
         results[index]=result;
         if(stateAvailable) try {
@@ -484,7 +490,7 @@ async function run(env){
         console.error("could not update AI research run metadata",String(e.message||e).slice(0,160));
       }
     }
-    return {...summary,regulatory_candidates_added:candidatesAdded,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:dailyBatchSize,batches_per_day:PLATFORM_BATCHES_PER_DAY,scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
+    return {...summary,regulatory_candidates_added:candidatesAdded,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:dailyBatchSize,batches_per_day:PLATFORM_BATCHES_PER_DAY,regulator_sources_total:allRegulatorSources.length,regulator_source_batch_limit:regulatorSourceBatchSize,scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
   } catch(e) {
     if(runId) try { await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:"failed",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,error_summary:String(e.message||e).slice(0,500)}}); } catch {}
     throw e;
