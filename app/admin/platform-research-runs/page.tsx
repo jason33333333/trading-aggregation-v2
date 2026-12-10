@@ -9,7 +9,7 @@ export default async function PlatformResearchRunsPage() {
   if(!profile||!["admin","moderator"].includes(profile.role)||profile.account_status!=="active")redirect("/platforms");
   const [{data:runs,error},{data:candidates,error:candidatesError}]=await Promise.all([
     db.from("platform_profile_research_runs")
-      .select("id,status,started_at,finished_at,duration_ms,platforms_scanned,pages_scanned,evidence_added,duplicates,failed_pages,regulator_sources_scanned,regulator_sources_failed,discovery_candidates_found,error_summary,results")
+      .select("id,status,started_at,finished_at,duration_ms,platforms_scanned,pages_scanned,evidence_added,duplicates,failed_pages,regulator_sources_scanned,regulator_sources_failed,discovery_candidates_found,public_discovery_platforms_added,error_summary,results")
       .order("started_at",{ascending:false}).limit(30),
     db.from("platform_regulatory_discovery_candidates")
       .select("id,source_key,regulator_name,jurisdiction,candidate_name,legal_entity_name,registration_number,permitted_activities,evidence_quote,source_url,candidate_status,first_seen_at,last_seen_at")
@@ -36,8 +36,8 @@ export default async function PlatformResearchRunsPage() {
       <h2>每日扫描运行记录</h2>
       {error&&<div className="notice">运行历史暂不可用。</div>}
       {!error&&!runs?.length&&<div className="notice">暂无采集运行记录。定时任务执行后会自动生成记录。</div>}
-      {!!runs?.length&&<div className="table-wrap"><table><thead><tr><th>开始时间</th><th>状态</th><th>已扫描平台</th><th>监管来源</th><th>候选线索</th><th>页面</th><th>新增证据</th><th>失败页</th><th>耗时</th></tr></thead><tbody>
-        {runs.map((run:any)=><tr key={run.id}><td>{new Date(run.started_at).toLocaleString("zh-CN")}</td><td>{statusLabel[run.status]||run.status}</td><td>{run.platforms_scanned}</td><td>{run.regulator_sources_scanned??0}（失败 {run.regulator_sources_failed??0}）</td><td>{run.discovery_candidates_found??0}</td><td>{run.pages_scanned}</td><td>{run.evidence_added}</td><td>{run.failed_pages}</td><td>{run.duration_ms==null?"—":(run.duration_ms/1000).toFixed(1)+" 秒"}</td></tr>)}
+      {!!runs?.length&&<div className="table-wrap"><table><thead><tr><th>开始时间</th><th>状态</th><th>已扫描平台</th><th>监管来源</th><th>候选线索</th><th>新增公开档案</th><th>页面</th><th>新增证据</th><th>失败页</th><th>耗时</th></tr></thead><tbody>
+        {runs.map((run:any)=><tr key={run.id}><td>{new Date(run.started_at).toLocaleString("zh-CN")}</td><td>{statusLabel[run.status]||run.status}</td><td>{run.platforms_scanned}</td><td>{run.regulator_sources_scanned??0}（失败 {run.regulator_sources_failed??0}）</td><td>{run.discovery_candidates_found??0}</td><td>{run.public_discovery_platforms_added??0}</td><td>{run.pages_scanned}</td><td>{run.evidence_added}</td><td>{run.failed_pages}</td><td>{run.duration_ms==null?"—":(run.duration_ms/1000).toFixed(1)+" 秒"}</td></tr>)}
       </tbody></table></div>}
     </section>
     {!!runs?.length&&<section className="content-section"><h2>逐平台扫描结果</h2>{runs.map((run:any)=><article className="card" key={run.id}><h3>{new Date(run.started_at).toLocaleString("zh-CN")} · {statusLabel[run.status]||run.status}</h3>{run.error_summary&&<p className="notice">{run.error_summary}</p>}<div className="table-wrap"><table><thead><tr><th>平台</th><th>结果</th><th>页面</th><th>新增证据</th><th>重复</th><th>失败</th><th>错误</th></tr></thead><tbody>{(Array.isArray(run.results)?run.results:[]).map((item:any,i:number)=><tr key={i}><td>{item.platform||"—"}</td><td>{item.ok?"完成":"失败"}</td><td>{item.pages_seen??"—"}</td><td>{item.evidence_added??"—"}</td><td>{item.duplicates??"—"}</td><td>{item.failed??"—"}</td><td>{item.error||"—"}</td></tr>)}</tbody></table></div></article>)}</section>}
