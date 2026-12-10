@@ -29,7 +29,6 @@ export default async function Platforms() {
         reviewMap.set(review.platform_id, entry);
       }
       reviewCounts = [...reviewMap.values()];
-      const ids = rows.map((p:any) => p.id);
       const [downloadResult, evidenceResult] = await Promise.all([
         db.from("platform_downloads").select("platform_id,device_type,distribution,label_zh,label_en,download_url,official_source_url,version_label,minimum_os,region_notes,verified_at,expires_at").in("platform_id", ids).eq("verification_status", "verified").or("expires_at.is.null,expires_at.gt." + new Date().toISOString()).order("device_type"),
         db.from("platform_evidence").select("platform_id,evidence_type,title,title_en,source_name,source_url,observed_at,summary_zh,summary_en,verification_status").in("platform_id", ids).in("verification_status", ["corroborated", "verified"]).order("observed_at", { ascending: false })
