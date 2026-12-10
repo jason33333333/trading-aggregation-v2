@@ -317,7 +317,7 @@ export function PlatformDirectory({platforms,rankingMetrics=[],reviewCounts=[]}:
       {filtered.length>0&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,240px),1fr))",gap:".65rem"}}>
         {filtered.map(platform=><div key={platform.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:".5rem",padding:".45rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>
           <PlatformQuickView platform={platform}/>
-          <Link href={\`/platforms/\${platform.slug}\`} style={{whiteSpace:"nowrap",fontSize:".82rem"}}>查询详情 →</Link>
+          <Link href={"/platforms/"+platform.slug} style={{whiteSpace:"nowrap",fontSize:".82rem"}}>查询详情 →</Link>
         </div>)}
       </div>}
     </section>
