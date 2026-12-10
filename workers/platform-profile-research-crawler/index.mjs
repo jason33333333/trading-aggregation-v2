@@ -1,5 +1,9 @@
 const PLATFORM_SCAN_CONCURRENCY = 2;
-const PLATFORM_BATCHES_PER_DAY = 8;
+const PLATFORM_RUNS_PER_DAY = 96;
+const MAX_PLATFORM_SCAN_BATCH = 20;
+const MAX_REGULATOR_SOURCE_BATCH = 10;
+const DAILY_SCAN_INTERVAL_MINUTES = 15;
+const DAILY_SCAN_AGE_MS = 24 * 60 * 60 * 1000;
 const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
@@ -42,15 +46,34 @@ export function isOfficialHost(host, officialHost) {
   const h=rootHost(host), o=rootHost(officialHost);
   return h===o||h.endsWith("."+o);
 }
-export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIVE_INFINITY) {
+export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIVE_INFINITY,nowMs=Date.now(),minimumAgeMs=0) {
   const lastScanned=new Map((states||[]).map(x=>[x.platform_id,x.last_scanned_at]));
-  return [...(platforms||[])].sort((a,b)=>{
+  return [...(platforms||[])].filter(platform=>{
+    const value=lastScanned.get(platform.id);
+    if(!value)return true;
+    const scannedAt=Date.parse(value);
+    return !Number.isFinite(scannedAt)||nowMs-scannedAt>=minimumAgeMs;
+  }).sort((a,b)=>{
     const at=lastScanned.get(a.id),bt=lastScanned.get(b.id);
     if(!at&&!bt)return a.name.localeCompare(b.name);
     if(!at)return -1;
     if(!bt)return 1;
     return Date.parse(at)-Date.parse(bt)||a.name.localeCompare(b.name);
   }).slice(0,limit);
+}
+export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=DAILY_SCAN_AGE_MS) {
+  return [...(sources||[])].filter(source=>{
+    if(source.last_scan_status==="never_scanned"||!source.last_checked_at)return true;
+    const checkedAt=Date.parse(source.last_checked_at);
+    return !Number.isFinite(checkedAt)||nowMs-checkedAt>=minimumAgeMs;
+  }).sort((a,b)=>{
+    const aNever=a.last_scan_status==="never_scanned"?0:1;
+    const bNever=b.last_scan_status==="never_scanned"?0:1;
+    if(aNever!==bNever)return aNever-bNever;
+    const at=a.last_checked_at?Date.parse(a.last_checked_at):0;
+    const bt=b.last_checked_at?Date.parse(b.last_checked_at):0;
+    return at-bt||a.source_key.localeCompare(b.source_key);
+  });
 }
 export function classifyPage(url,label="") {
   const v=(url+" "+label).toLowerCase();
@@ -440,16 +463,18 @@ async function run(env){
     runId=inserted?.[0]?.id||null;
   } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
   try {
-    const allPlatforms=await dbAllPages(env,"platforms?select=id,name,website_url,legal_entities,regulators,source_urls&website_url=not.is.null&order=name.asc");
+    const allPlatformRecords=await dbAllPages(env,"platforms?select=id,name,website_url,legal_entities,regulators,source_urls&order=name.asc");
+    const allPlatforms=allPlatformRecords.filter(platform=>typeof platform.website_url==="string"&&platform.website_url.trim());
+    const platformsWithoutWebsite=allPlatformRecords.length-allPlatforms.length;
     let allRegulatorSources=[];
-    try { allRegulatorSources=await dbAllPages(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,country_code,jurisdiction,registry_url,last_checked_at,discovery_offset&source_status=eq.active&official_domain_verified=eq.true"); }
+    try { allRegulatorSources=await dbAllPages(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,country_code,jurisdiction,registry_url,last_checked_at,last_scan_status,discovery_offset&source_status=eq.active&official_domain_verified=eq.true"); }
     catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
-    const regulatorSourceBatchSize=Math.max(1,Math.ceil(allRegulatorSources.length/PLATFORM_BATCHES_PER_DAY));
-    const regulatorSources=[...allRegulatorSources].sort((a,b)=>{
-      const at=a.last_checked_at?Date.parse(a.last_checked_at):0;
-      const bt=b.last_checked_at?Date.parse(b.last_checked_at):0;
-      return at-bt||a.source_key.localeCompare(b.source_key);
-    }).slice(0,regulatorSourceBatchSize);
+    const runNow=Date.now();
+    const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources,runNow,DAILY_SCAN_AGE_MS);
+    const regulatorSourceBatchSize=dueRegulatorSources.length
+      ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY)))
+      :0;
+    const regulatorSources=dueRegulatorSources.slice(0,regulatorSourceBatchSize);
     const regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources):[];
     let stateRows=[],stateAvailable=true;
     try {
@@ -458,8 +483,13 @@ async function run(env){
       stateAvailable=false;
       console.warn("platform scan rotation unavailable; apply the platform research migration",String(e.message||e).slice(0,160));
     }
-    const dailyBatchSize=Math.max(1,Math.min(2,Math.ceil(allPlatforms.length/PLATFORM_BATCHES_PER_DAY)));
-    const rows=selectPlatformsForBatch(allPlatforms,stateRows,dailyBatchSize);
+    const platformsDue=selectPlatformsForBatch(allPlatforms,stateRows,Number.POSITIVE_INFINITY,runNow,DAILY_SCAN_AGE_MS).length;
+    const dailyBatchSize=platformsDue
+      ?Math.min(MAX_PLATFORM_SCAN_BATCH,Math.max(1,Math.ceil(platformsDue/PLATFORM_RUNS_PER_DAY)))
+      :0;
+    const rows=selectPlatformsForBatch(allPlatforms,stateRows,dailyBatchSize,runNow,DAILY_SCAN_AGE_MS);
+    const platformsRemainingDue=Math.max(0,platformsDue-rows.length);
+    const regulatorSourcesRemainingDue=Math.max(0,dueRegulatorSources.length-regulatorSources.length);
     const results=new Array(rows.length);
     let cursor=0;
     async function scanWorker(){
@@ -492,7 +522,7 @@ async function run(env){
     let historyUpdated=false,historyUpdateError="";
     if(runId) {
       try {
-        await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:finalStatus,finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,platforms_scanned:summary.checked,pages_scanned:summary.pages_seen,evidence_added:summary.evidence_added,duplicates:summary.duplicates,failed_pages:summary.failed_pages,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,results}});
+        await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:finalStatus,finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,platforms_scanned:summary.checked,platforms_total:allPlatforms.length,platforms_due:platformsDue,platforms_remaining_due:platformsRemainingDue,platforms_without_website:platformsWithoutWebsite,platform_scan_batch_limit:dailyBatchSize,platform_scan_capacity_per_day:MAX_PLATFORM_SCAN_BATCH*PLATFORM_RUNS_PER_DAY,scheduled_interval_minutes:DAILY_SCAN_INTERVAL_MINUTES,pages_scanned:summary.pages_seen,evidence_added:summary.evidence_added,duplicates:summary.duplicates,failed_pages:summary.failed_pages,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,regulator_sources_total:allRegulatorSources.length,regulator_sources_due:dueRegulatorSources.length,regulator_sources_remaining_due:regulatorSourcesRemainingDue,regulator_source_batch_limit:regulatorSourceBatchSize,regulator_source_capacity_per_day:MAX_REGULATOR_SOURCE_BATCH*PLATFORM_RUNS_PER_DAY,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,coverage_status:platformsRemainingDue||regulatorSourcesRemainingDue?"in_progress":"complete",results}});
         historyUpdated=true;
       } catch(e) {
         historyUpdateError=String(e.message||e).slice(0,240);
@@ -505,7 +535,7 @@ async function run(env){
         console.error("could not update AI research run metadata",String(e.message||e).slice(0,160));
       }
     }
-    return {...summary,regulatory_candidates_added:candidatesAdded,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:dailyBatchSize,batches_per_day:PLATFORM_BATCHES_PER_DAY,regulator_sources_total:allRegulatorSources.length,regulator_source_batch_limit:regulatorSourceBatchSize,scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
+    return {...summary,regulatory_candidates_added:candidatesAdded,platforms_total:allPlatforms.length,platforms_due:platformsDue,platforms_remaining_due:platformsRemainingDue,platforms_without_website:platformsWithoutWebsite,platform_scan_batch_limit:dailyBatchSize,platform_scan_capacity_per_day:MAX_PLATFORM_SCAN_BATCH*PLATFORM_RUNS_PER_DAY,scheduled_interval_minutes:DAILY_SCAN_INTERVAL_MINUTES,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,regulator_sources_total:allRegulatorSources.length,regulator_sources_due:dueRegulatorSources.length,regulator_sources_remaining_due:regulatorSourcesRemainingDue,regulator_source_batch_limit:regulatorSourceBatchSize,regulator_source_capacity_per_day:MAX_REGULATOR_SOURCE_BATCH*PLATFORM_RUNS_PER_DAY,coverage_status:platformsRemainingDue||regulatorSourcesRemainingDue?"in_progress":"complete",discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:dailyBatchSize,runs_per_day:PLATFORM_RUNS_PER_DAY,scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
   } catch(e) {
     if(runId) try { await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:"failed",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,error_summary:String(e.message||e).slice(0,500)}}); } catch {}
     throw e;

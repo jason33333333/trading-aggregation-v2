@@ -107,3 +107,24 @@ test("official register discovery classifies markets only from explicit activity
  assert.equal(classifyDiscoveredMarket("Securities dealing and investment firm").category,"stocks");
  assert.equal(classifyDiscoveredMarket("Financial services").category,"other");
 });
+
+test("daily platform scan selection respects the 24-hour due window",async()=>{
+ const {selectPlatformsForBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-10T12:00:00Z");
+ const platforms=[{id:"old",name:"Old"},{id:"recent",name:"Recent"},{id:"new",name:"New"}];
+ const states=[
+  {platform_id:"old",last_scanned_at:"2026-12-09T11:59:59Z"},
+  {platform_id:"recent",last_scanned_at:"2026-12-10T11:00:00Z"}
+ ];
+ assert.deepEqual(selectPlatformsForBatch(platforms,states,10,now,24*60*60*1000).map(x=>x.id),["new","old"]);
+});
+test("regulator source selection prioritizes never-scanned sources and skips sources checked within 24 hours",async()=>{
+ const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-10T12:00:00Z");
+ const sources=[
+  {source_key:"recent",last_scan_status:"success",last_checked_at:"2026-12-10T11:00:00Z"},
+  {source_key:"never",last_scan_status:"never_scanned",last_checked_at:"2026-12-10T11:00:00Z"},
+  {source_key:"old",last_scan_status:"failed",last_checked_at:"2026-12-09T11:59:59Z"}
+ ];
+ assert.deepEqual(selectDueRegulatorSources(sources,now).map(x=>x.source_key),["never","old"]);
+});

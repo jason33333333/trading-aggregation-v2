@@ -5,7 +5,7 @@
   "workers_dev": true,
   "ai": { "binding": "AI" },
   "triggers": {
-    "crons": ["0 */3 * * *"]
+    "crons": ["*/15 * * * *"]
   },
   "observability": {
     "enabled": true
