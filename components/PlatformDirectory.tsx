@@ -229,7 +229,7 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
       const sorted=[...eligible].sort((a,b)=>Number(a.bucket.get(type)!.metric_value)-Number(b.bucket.get(type)!.metric_value));
       return new Map(sorted.map((x,i)=>[x.platform.id,sorted.length<=1?100:(reverse?sorted.length-1-i:i)/(sorted.length-1)*100]));
     };
-    const vs=pct("trading_volume"), us=pct("user_count"), ps=pct("positive_reviews"), ns=pct("negative_reviews",true);
+    const vs=pct("trading_volume"), us=pct("user_count"), ps=pct("positive_reviews"), ns=pct("negative_reviews");
     const vr=new Map([...eligible].sort((a,b)=>Number(b.bucket.get("trading_volume")!.metric_value)-Number(a.bucket.get("trading_volume")!.metric_value)).map((x,i)=>[x.platform.id,i+1]));
     const ur=new Map([...eligible].sort((a,b)=>Number(b.bucket.get("user_count")!.metric_value)-Number(a.bucket.get("user_count")!.metric_value)).map((x,i)=>[x.platform.id,i+1]));
     const overall=eligible.map(x=>{
