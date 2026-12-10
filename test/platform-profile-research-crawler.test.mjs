@@ -193,3 +193,30 @@ test("unfinished BaFin alphabetical pagination remains due after a recent scan",
 });
 
 // The BaFin parser fixtures cover explicit register categories and resumable letter/page rotation.
+
+
+test("REGAFI parser keeps only French legal persons explicitly flagged as investment-services providers",async()=>{
+ const {parseRegafiInvestmentEntities}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const rows=parseRegafiInvestmentEntities([
+  {id_referentiel:606,denomination:"Bourse direct",type_entite:"Personne morale",pays:"FRANCE",categorie:"Entreprise d'Investissement",nature_autorisation:"Agrément",indicateur_psi:"True",lei:"969500GFIL2Z81YKUM35",siren:"408790608"},
+  {id_referentiel:758,denomination:"Axa banque",type_entite:"Personne morale",pays:"FRANCE",categorie:"Établissement de Crédit",indicateur_psi:true,siren:"542016993"},
+  {id_referentiel:2,denomination:"Foreign Passport Firm",type_entite:"Succursale passeport",pays:"ITALIE",categorie:"Entreprise d'Investissement",indicateur_psi:"True"},
+  {id_referentiel:3,denomination:"Payment Agent",type_entite:"Personne morale",pays:"FRANCE",categorie:"Agent PSP",indicateur_psi:"False"},
+  {id_referentiel:4,denomination:"Non-PSI Bank",type_entite:"Personne morale",pays:"FRANCE",categorie:"Établissement de Crédit",indicateur_psi:"False"},
+  {id_referentiel:5,denomination:"Individual Agent",type_entite:"Personne physique",pays:"FRANCE",categorie:"Agent PSP",indicateur_psi:"True"}
+ ]);
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].candidate_name,"Bourse direct");
+ assert.match(rows[0].registration_number,/SIREN: 408790608/);
+ assert.match(rows[0].registration_number,/LEI: 969500GFIL2Z81YKUM35/);
+ assert.match(rows[0].source_url,/refine.id_referentiel=606/);
+ assert.match(rows[0].evidence_quote,/Indicateur PSI: True/);
+ assert.equal(rows[1].candidate_name,"Axa banque");
+});
+test("REGAFI records with a non-French home country or no explicit PSI flag are not promoted as French investment candidates",async()=>{
+ const {parseRegafiInvestmentEntities}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.deepEqual(parseRegafiInvestmentEntities([
+  {denomination:"Passport Firm Ltd",type_entite:"Personne morale",pays:"IRELAND",categorie:"Entreprise d'Investissement",indicateur_psi:true},
+  {denomination:"Example Bank SA",type_entite:"Personne morale",pays:"FRANCE",categorie:"Établissement de Crédit",indicateur_psi:false}
+ ]),[]);
+});
