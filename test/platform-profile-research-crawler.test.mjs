@@ -181,3 +181,5 @@ test("unfinished BaFin alphabetical pagination remains due after a recent scan",
  ],now);
  assert.deepEqual(rows.map(x=>x.source_key),["bafin"]);
 });
+
+// The BaFin parser fixtures cover explicit register categories and resumable letter/page rotation.
