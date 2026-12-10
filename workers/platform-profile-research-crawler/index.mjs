@@ -469,7 +469,7 @@ async function run(env){
     let historyUpdated=false,historyUpdateError="";
     if(runId) {
       try {
-        await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:finalStatus,finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,platforms_scanned:summary.checked,pages_scanned:summary.pages_seen,evidence_added:summary.evidence_added,duplicates:summary.duplicates,failed_pages:summary.failed_pages,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,results}});
+        await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:finalStatus,finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,platforms_scanned:summary.checked,pages_scanned:summary.pages_seen,evidence_added:summary.evidence_added,duplicates:summary.duplicates,failed_pages:summary.failed_pages,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,results}});
         historyUpdated=true;
       } catch(e) {
         historyUpdateError=String(e.message||e).slice(0,240);
