@@ -47,10 +47,10 @@ test("manual run endpoint rejects requests without the trigger secret",async()=>
  assert.equal(response.status,401);
 });
 
-test("initial research batch selects at most two platforms",async()=>{
+test("daily research scan selects every platform without a catalogue cap",async()=>{
  const {selectPlatformsForBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const platforms=Array.from({length:8},(_,i)=>({id:String(i),name:"Platform "+String(i+1).padStart(2,"0")}));
- assert.deepEqual(selectPlatformsForBatch(platforms).map(x=>x.id),["0","1"]);
+ assert.deepEqual(selectPlatformsForBatch(platforms).map(x=>x.id),["0","1","2","3","4","5","6","7"]);
 });
 test("daily research rotation prioritizes never-scanned and oldest platforms",async()=>{
  const {selectPlatformsForBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
@@ -62,7 +62,7 @@ test("daily research rotation prioritizes never-scanned and oldest platforms",as
   {platform_id:"3",last_scanned_at:"2026-12-05T00:00:00Z"},
   {platform_id:"4",last_scanned_at:"2026-12-04T00:00:00Z"}
  ];
- assert.deepEqual(selectPlatformsForBatch(platforms,states).map(x=>x.id),["5","6"]);
+ assert.deepEqual(selectPlatformsForBatch(platforms,states).map(x=>x.id),["5","6","4","3","2","1","0"]);
 });
 
 test("AI response parser accepts strict JSON and ignores malformed output",async()=>{
