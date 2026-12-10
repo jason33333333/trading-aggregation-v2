@@ -1,4 +1,4 @@
-const PLATFORM_SCAN_CONCURRENCY = 12;
+const PLATFORM_SCAN_CONCURRENCY = 2;
 const PLATFORM_BATCHES_PER_DAY = 8;
 const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
@@ -443,7 +443,7 @@ async function run(env){
       stateAvailable=false;
       console.warn("platform scan rotation unavailable; apply the platform research migration",String(e.message||e).slice(0,160));
     }
-    const dailyBatchSize=Math.max(1,Math.ceil(allPlatforms.length/PLATFORM_BATCHES_PER_DAY));
+    const dailyBatchSize=Math.max(1,Math.min(2,Math.ceil(allPlatforms.length/PLATFORM_BATCHES_PER_DAY)));
     const rows=selectPlatformsForBatch(allPlatforms,stateRows,dailyBatchSize);
     const results=new Array(rows.length);
     let cursor=0;
