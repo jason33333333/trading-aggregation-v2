@@ -128,3 +128,30 @@ test("regulator source selection prioritizes never-scanned sources and skips sou
  ];
  assert.deepEqual(selectDueRegulatorSources(sources,now).map(x=>x.source_key),["never","old"]);
 });
+
+test("ESMA M2M parser extracts only active investment firms with active trading permissions",async()=>{
+ const {parseEsmaInvestmentFirmDocs}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const docs=[
+  {id:"firm-1",_root_:"firm-1",type_s:"parent",entity_type:"ae",ae_entityTypeCode:"MIF",ae_entityName:"Example Securities GmbH",ae_commercialName:"Example Markets",ae_status:"Active",ae_homeMemberState:"GERMANY",ae_competentAuthority:"BaFin",ae_lei:"529900TEST00000000001",ae_dbId:101},
+  {id:"act-1",_root_:"firm-1",entity_type:"aeActivity",ac_serviceName:"Execution of orders",ac_status:"Active"},
+  {id:"firm-2",_root_:"firm-2",type_s:"parent",entity_type:"ae",ae_entityTypeCode:"MIF",ae_entityName:"Inactive Broker Ltd",ae_status:"Inactive",ae_homeMemberState:"IRELAND"},
+  {id:"act-2",_root_:"firm-2",entity_type:"aeActivity",ac_serviceName:"Dealing on own account",ac_status:"Active"},
+  {id:"firm-3",_root_:"firm-3",type_s:"parent",entity_type:"ae",ae_entityTypeCode:"MIF",ae_entityName:"Asset Manager SA",ae_status:"Active",ae_homeMemberState:"FRANCE"},
+  {id:"act-3",_root_:"firm-3",entity_type:"aeActivity",ac_serviceName:"Portfolio Management",ac_status:"Active"}
+ ];
+ const rows=parseEsmaInvestmentFirmDocs(docs);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].candidate_name,"Example Markets");
+ assert.equal(rows[0].legal_entity_name,"Example Securities GmbH");
+ assert.equal(rows[0].jurisdiction,"德国");
+ assert.match(rows[0].registration_number,/LEI:/);
+});
+test("an ESMA source with unfinished API pagination remains due even after a recent successful page",async()=>{
+ const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-10T12:00:00Z");
+ const rows=selectDueRegulatorSources([
+  {source_key:"esma",lookup_method:"esma_solr_m2m",adapter_cursor:1000,adapter_total:82345,last_scan_status:"success",last_checked_at:"2026-12-10T11:59:00Z"},
+  {source_key:"other",adapter_cursor:0,adapter_total:0,last_scan_status:"success",last_checked_at:"2026-12-10T11:59:00Z"}
+ ],now);
+ assert.deepEqual(rows.map(x=>x.source_key),["esma"]);
+});
