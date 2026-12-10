@@ -8,7 +8,7 @@ export default async function PlatformSourcesPage() {
   try {
     const db = await createClient();
     const { data, error } = await db.from("platform_regulatory_sources")
-      .select("source_key,regulator_name,regulator_name_en,country_code,jurisdiction,register_name,register_name_en,registry_url,coverage_zh,coverage_en,source_status,source_type,official_domain_verified,last_checked_at")
+      .select("source_key,regulator_name,regulator_name_en,country_code,jurisdiction,register_name,register_name_en,registry_url,coverage_zh,coverage_en,source_status,source_type,official_domain_verified,last_checked_at,last_scan_status,last_scan_error")
       .neq("source_status", "retired")
       .order("country_code")
       .order("regulator_name");
@@ -32,7 +32,7 @@ export default async function PlatformSourcesPage() {
       <p>{source.coverage_zh}</p>
       <p className="muted">{source.coverage_en}</p>
       <p><a href={source.registry_url} target="_blank" rel="noopener noreferrer">打开监管机构官方查询入口 ↗</a></p>
-      <small className="muted">来源状态：{source.source_status === "active" ? "可用" : "维护中"} · 最后核对：{source.last_checked_at ? new Date(source.last_checked_at).toLocaleDateString("zh-CN") : "未记录"}</small>
+      <small className="muted">来源状态：{source.source_status === "active" ? "启用" : "维护中"} · 自动扫描：{source.last_scan_status === "success" ? "成功" : source.last_scan_status === "failed" ? "访问失败，将继续轮转重试" : "等待首次扫描"} · 最后扫描：{source.last_checked_at ? new Date(source.last_checked_at).toLocaleString("zh-CN") : "未记录"}</small>{source.last_scan_status === "failed" && source.last_scan_error && <p className="muted" style={{fontSize:".78rem"}}>最近错误：{source.last_scan_error}</p>}
     </article>)}</div>
     <section className="card"><h2>如何正确理解监管信息</h2>
       <ul>
