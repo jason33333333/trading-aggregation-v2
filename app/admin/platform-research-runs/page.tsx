@@ -7,7 +7,7 @@ export default async function PlatformResearchRunsPage() {
   if(!user)redirect("/login");
   const {data:profile}=await db.from("profiles").select("role,account_status").eq("id",user.id).maybeSingle();
   if(!profile||!["admin","moderator"].includes(profile.role)||profile.account_status!=="active")redirect("/platforms");
-  const [{data:runs,error},{data:candidates,candidatesError}]=await Promise.all([
+  const [{data:runs,error},{data:candidates,error:candidatesError}]=await Promise.all([
     db.from("platform_profile_research_runs")
       .select("id,status,started_at,finished_at,duration_ms,platforms_scanned,pages_scanned,evidence_added,duplicates,failed_pages,regulator_sources_scanned,regulator_sources_failed,discovery_candidates_found,error_summary,results")
       .order("started_at",{ascending:false}).limit(30),
