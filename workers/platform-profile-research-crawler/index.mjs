@@ -303,11 +303,57 @@ async function scanOne(env,platform,sources){
   catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0,error:String(e.message||e).slice(0,240)}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
   return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
+export function classifyDiscoveredMarket(activities){
+  const text=String(activities||"").toLowerCase();
+  if(/crypto.?asset|virtual asset|digital asset service/.test(text))return {category:"crypto",market:"加密资产",market_en:"Crypto assets"};
+  if(/foreign exchange|forex|rolling spot fx|contract for difference|\bcfd\b/.test(text))return {category:"forex",market:"外汇",market_en:"Forex"};
+  if(/futures|commodity derivatives|derivative contracts/.test(text))return {category:"futures",market:"期货",market_en:"Futures"};
+  if(/securities dealing|stockbroker|share dealing|brokerage in securities|investment firm/.test(text))return {category:"stocks",market:"股票",market_en:"Stocks"};
+  return {category:"other",market:"待分类",market_en:"Unclassified"};
+}
+function discoverySlug(value,countryCode,registrationNumber){
+  const base=String(value||"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+    .replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,90);
+  const suffix=String(registrationNumber||countryCode||"official").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,24);
+  return (base||"regulated-entity")+"-"+(suffix||"official");
+}
+async function publishUnverifiedDiscoveryPlatform(env,source,item){
+  const entity=item.legal_entity_name.trim().slice(0,240);
+  const name=entity;
+  const lookup=new URLSearchParams({select:"id",name:"eq."+name,limit:"1"});
+  const existing=await db(env,"platforms?"+lookup.toString());
+  if(existing?.length)return {added:false,reason:"already_exists"};
+  const market=classifyDiscoveredMarket(item.permitted_activities);
+  const slugBase=discoverySlug(entity,source.country_code,item.registration_number);
+  let slug=slugBase;
+  for(let suffix=2;;suffix++){
+    const q=new URLSearchParams({select:"id",slug:"eq."+slug,limit:"1"});
+    const collision=await db(env,"platforms?"+q.toString());
+    if(!collision?.length)break;
+    slug=slugBase+"-"+suffix;
+    if(suffix>20)return {added:false,reason:"slug_collision"};
+  }
+  const registration=item.registration_number||"";
+  const sourceRecord={regulator:source.regulator_name,jurisdiction:source.jurisdiction,
+    registration_number:registration,official_register_url:source.registry_url,source_url:source.registry_url,
+    evidence_quote:item.evidence_quote,permitted_activities:item.permitted_activities,verification_status:"unverified"};
+  const platform={
+    name,name_en:name,slug,category:market.category,region:source.jurisdiction,
+    description_zh:"官方监管登记册自动发现的法律实体候选。该记录仅说明实体名称出现在所列官方来源页面；品牌归属、当前牌照状态、许可业务和客户适用地区仍待人工核验。未核验不代表已获授权，也不代表违规。",
+    description_en:"A legal-entity lead automatically discovered on the cited official register page. Brand mapping, current licence status, permissions and client jurisdiction remain subject to manual verification. Unverified does not mean authorised or unauthorised.",
+    legal_entities:[{legal_name:entity,jurisdiction:source.jurisdiction,registration_number:registration,regulator:source.regulator_name,official_register_url:source.registry_url,evidence_quote:item.evidence_quote,verification_status:"unverified"}],
+    regulators:[sourceRecord],
+    instruments:{market_categories:market.category==="other"?[]:[{market:market.market,market_en:market.market_en,availability:"待核验",verification_status:"unverified"}]},
+    fees:{},risk_records:[],source_urls:[source.registry_url],verification_status:"unverified",published:true
+  };
+  await db(env,"platforms",{method:"POST",prefer:"return=minimal",body:platform});
+  return {added:true,slug,category:market.category};
+}
 async function scanOfficialRegulatorSource(env,source){
   const url=new URL(source.registry_url);
   const page=await readHtml(url.href,url.hostname);
   const text=extractResearchText(page.html).slice(0,MAX_AI_CONTEXT_CHARS);
-  let candidatesAdded=0,candidatesReceived=0,aiStatus="not_run";
+  let candidatesAdded=0,publicPlatformsAdded=0,candidatesReceived=0,aiStatus="not_run";
   const relevant=/broker|investment firm|securities firm|dealer|derivatives|forex|foreign exchange|contract for difference|crypto.?asset|authori[sz]ed|licensed|registered firm|投资公司|证券公司|期货|外汇|持牌|受监管/i.test(text);
   if(env.AI&&typeof env.AI.run==="function"&&relevant&&text.length>300){
     const response=await env.AI.run(AI_MODEL,{
@@ -333,6 +379,7 @@ async function scanOfficialRegulatorSource(env,source){
       const number=rawNumber&&normalizedText.includes(rawNumber.toLowerCase())?rawNumber:"";
       const rawActivities=typeof item.permitted_activities==="string"?item.permitted_activities.trim().slice(0,500):"";
       const activities=rawActivities&&normalizedText.includes(rawActivities.replace(/\s+/g," ").toLowerCase())?rawActivities:"";
+      const candidate={candidate_name:name,legal_entity_name:entity,registration_number:number,permitted_activities:activities,evidence_quote:quote};
       await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
         method:"POST",prefer:"resolution=merge-duplicates,return=minimal",
         body:{source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
@@ -340,6 +387,8 @@ async function scanOfficialRegulatorSource(env,source){
           evidence_quote:quote,source_url:page.url,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}
       });
       candidatesAdded++;
+      const publicAdd=await publishUnverifiedDiscoveryPlatform(env,source,candidate);
+      if(publicAdd.added)publicPlatformsAdded++;
     }
     aiStatus="completed";
   } else if(!env.AI||typeof env.AI.run!=="function") aiStatus="ai_binding_unavailable";
@@ -348,7 +397,7 @@ async function scanOfficialRegulatorSource(env,source){
     method:"PATCH",prefer:"return=minimal",body:{last_checked_at:new Date().toISOString(),updated_at:new Date().toISOString()}
   });
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
-    ok:true,candidates_received:candidatesReceived,candidates_added:candidatesAdded,ai_status:aiStatus};
+    ok:true,candidates_received:candidatesReceived,candidates_added:candidatesAdded,public_platforms_added:publicPlatformsAdded,ai_status:aiStatus};
 }
 async function scanOfficialRegulatorSources(env,sources){
   const results=new Array(sources.length);
@@ -415,6 +464,7 @@ async function run(env){
     const aiExtractionStatus=!env.AI?"ai_binding_unavailable":aiError?"partial":results.some(x=>x.ai_extraction_status==="completed")?"completed":"insufficient_source_context";
     const regulatorSourcesFailed=regulatorSourceResults.filter(x=>!x.ok).length;
     const discoveryCandidatesFound=regulatorSourceResults.reduce((n,x)=>n+(x.candidates_added||0),0);
+    const publicDiscoveryPlatformsAdded=regulatorSourceResults.reduce((n,x)=>n+(x.public_platforms_added||0),0);
     const finalStatus=summary.failed_pages||results.some(x=>!x.ok)||aiError||regulatorSourcesFailed?"partial":"succeeded";
     let historyUpdated=false,historyUpdateError="";
     if(runId) {
@@ -432,7 +482,7 @@ async function run(env){
         console.error("could not update AI research run metadata",String(e.message||e).slice(0,160));
       }
     }
-    return {...summary,regulatory_candidates_added:candidatesAdded,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:"all",scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
+    return {...summary,regulatory_candidates_added:candidatesAdded,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:"all",scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
   } catch(e) {
     if(runId) try { await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:"failed",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,error_summary:String(e.message||e).slice(0,500)}}); } catch {}
     throw e;
