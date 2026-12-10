@@ -95,9 +95,9 @@ export function ChartWorkspace() {
   }
 
   const buttonStyle = (active: boolean): React.CSSProperties => ({
-    border: active ? "1px solid var(--accent, #d6a84f)" : "1px solid var(--border, #354052)",
-    background: active ? "rgba(214,168,79,.14)" : "var(--surface, #171d27)",
-    color: "inherit",
+    border: active ? "1px solid #d6a84f" : "1px solid #d5dee3",
+    background: active ? "#fff5df" : "#f1f4f6",
+    color: active ? "#263746" : "#334b58",
     borderRadius: 8,
     padding: "8px 11px",
     cursor: "pointer",
