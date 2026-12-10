@@ -172,6 +172,16 @@ test("BaFin parser extracts only explicitly listed securities and crypto-service
  assert.deepEqual(parsed.candidates.map(x=>x.candidate_name),["Example Markets GmbH","Example EU Broker Ltd","Example Crypto GmbH"]);
  assert.equal(parsed.candidates[0].evidence_url,"https://portal.mvp.bafin.de/database/InstInfo/detail.do?id=1");
 });
+test("unfinished BaFin row-level cursor remains due without a fabricated total count",async()=>{
+ const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-10T12:00:00Z");
+ const rows=selectDueRegulatorSources([
+  {source_key:"bafin",lookup_method:"bafin_company_database",adapter_cursor:10001,adapter_total:0,last_scan_status:"success",last_checked_at:"2026-12-10T11:59:00Z"},
+  {source_key:"other",adapter_cursor:0,adapter_total:0,last_scan_status:"success",last_checked_at:"2026-12-10T11:59:00Z"}
+ ],now);
+ assert.deepEqual(rows.map(x=>x.source_key),["bafin"]);
+});
+
 test("unfinished BaFin alphabetical pagination remains due after a recent scan",async()=>{
  const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const now=Date.parse("2026-12-10T12:00:00Z");
