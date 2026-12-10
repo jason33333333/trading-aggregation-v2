@@ -400,7 +400,7 @@ async function scanOfficialRegulatorSource(env,source){
   const discoveryOffset=Math.max(0,Number(source.discovery_offset)||0);
   const nextDiscoveryOffset=candidatesReceived?((discoveryOffset+1)%candidatesReceived):discoveryOffset;
   await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
-    method:"PATCH",prefer:"return=minimal",body:{last_checked_at:new Date().toISOString(),discovery_offset:nextDiscoveryOffset,updated_at:new Date().toISOString()}
+    method:"PATCH",prefer:"return=minimal",body:{last_checked_at:new Date().toISOString(),discovery_offset:nextDiscoveryOffset,last_scan_status:"success",last_scan_error:null,updated_at:new Date().toISOString()}
   });
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
     ok:true,candidates_received:candidatesReceived,candidates_added:candidatesAdded,public_platforms_added:publicPlatformsAdded,ai_status:aiStatus};
@@ -413,8 +413,18 @@ async function scanOfficialRegulatorSources(env,sources){
       const index=cursor++,source=sources[index];
       try{results[index]=await scanOfficialRegulatorSource(env,source);}
       catch(error){
+        const errorText=String(error.message||error).slice(0,500);
+        try{
+          const now=new Date().toISOString();
+          await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
+            method:"PATCH",prefer:"return=minimal",
+            body:{last_checked_at:now,last_scan_status:"failed",last_scan_error:errorText,updated_at:now}
+          });
+        }catch(updateError){
+          console.error("could not persist regulator source failure",source.source_key,String(updateError.message||updateError).slice(0,160));
+        }
         results[index]={source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
-          ok:false,error:String(error.message||error).slice(0,220),candidates_received:0,candidates_added:0};
+          ok:false,error:errorText,candidates_received:0,candidates_added:0,public_platforms_added:0};
       }
     }
   }
