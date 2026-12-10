@@ -533,20 +533,20 @@ async function scanBafinCompanyDatabase(env,source){
   const letter=BAFIN_LETTERS[letterIndex];
   const makeUrl=(page)=>{
     const params=new URLSearchParams({institutName:letter,sucheButtonInstitut:"Suche"});
-    if(letter==="Sonstige")params.set("institutName","Sonstige");
+    if(letter==="Sonstige"){params.delete("institutName");params.delete("sucheButtonInstitut");params.set("sondersucheInstitut","true");}
     if(page>1)params.set("d-4012550-p",String(page));
     return "https://portal.mvp.bafin.de/database/InstInfo/sucheForm.do?"+params.toString();
   };
   const first=await readHtml(makeUrl(1),"portal.mvp.bafin.de");
   const firstParsed=parseBafinCompanyPage(first.html,first.url);
-  const pageCount=Math.max(1,Math.ceil(firstParsed.total/50));
-  if(!firstParsed.total)throw new Error("BaFin register returned no total count; refusing to mark an empty scan as complete");
+  const pageCount=firstParsed.total?Math.max(1,Math.ceil(firstParsed.total/50)):(firstParsed.candidates.length?1:0);
+  if(!pageCount)throw new Error("BaFin register returned no recognizable records or total count; refusing to mark an empty scan as complete");
   const lastPage=Math.min(pageCount,pageNo+BAFIN_PAGES_PER_RUN-1);
   let pagesScanned=0,candidatesReceived=0,publicPlatformsAdded=0;
   for(let page=pageNo;page<=lastPage;page++){
     const loaded=page===1?first:await readHtml(makeUrl(page),"portal.mvp.bafin.de");
     const parsed=page===1?firstParsed:parseBafinCompanyPage(loaded.html,loaded.url);
-    if(!parsed.total||(!parsed.page_end&&!parsed.candidates.length&&parsed.page_start===0))
+    if((parsed.total===0&&parsed.candidates.length===0)||(!parsed.page_end&&!parsed.candidates.length&&parsed.page_start===0&&pageCount>1))
       throw new Error("BaFin page structure changed or pagination returned no recognizable records");
     candidatesReceived+=parsed.candidates.length;
     for(const item of parsed.candidates){
