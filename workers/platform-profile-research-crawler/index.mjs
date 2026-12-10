@@ -1,5 +1,5 @@
-const MAX_PLATFORMS = 2;
-const MAX_PLATFORM_CANDIDATES = 500;
+const PLATFORM_SCAN_CONCURRENCY = 6;
+const DB_PAGE_SIZE = 500;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
 const PAGE_TIMEOUT_MS = 12_000;
@@ -41,7 +41,7 @@ export function isOfficialHost(host, officialHost) {
   const h=rootHost(host), o=rootHost(officialHost);
   return h===o||h.endsWith("."+o);
 }
-export function selectPlatformsForBatch(platforms,states=[],limit=MAX_PLATFORMS) {
+export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIVE_INFINITY) {
   const lastScanned=new Map((states||[]).map(x=>[x.platform_id,x.last_scanned_at]));
   return [...(platforms||[])].sort((a,b)=>{
     const at=lastScanned.get(a.id),bt=lastScanned.get(b.id);
@@ -112,6 +112,17 @@ async function readHtml(url,officialHost) {
     return {html:new TextDecoder().decode(bytes),url:current};
   }
   throw new Error("Redirect limit exceeded");
+}
+async function dbAllPages(env,path,pageSize=DB_PAGE_SIZE) {
+  const rows=[];
+  for(let offset=0;;offset+=pageSize) {
+    const separator=path.includes("?")?"&":"?";
+    const page=await db(env,path+separator+"limit="+pageSize+"&offset="+offset);
+    if(!Array.isArray(page))throw new Error("Expected paginated array response from "+path);
+    rows.push(...page);
+    if(page.length<pageSize)break;
+  }
+  return rows;
 }
 async function db(env,path,options={}) {
   const base=new URL(env.SUPABASE_URL);
@@ -301,33 +312,39 @@ async function run(env){
     runId=inserted?.[0]?.id||null;
   } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
   try {
-    const allPlatforms=await db(env,"platforms?select=id,name,website_url,legal_entities,regulators,source_urls&website_url=not.is.null&order=name.asc&limit="+MAX_PLATFORM_CANDIDATES);
+    const allPlatforms=await dbAllPages(env,"platforms?select=id,name,website_url,legal_entities,regulators,source_urls&website_url=not.is.null&order=name.asc");
     let regulatorSources=[];
-    try { regulatorSources=await db(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true&limit=100"); }
+    try { regulatorSources=await dbAllPages(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,jurisdiction,registry_url&source_status=eq.active&official_domain_verified=eq.true"); }
     catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
     let stateRows=[],stateAvailable=true;
     try {
-      stateRows=await db(env,"platform_profile_research_state?select=platform_id,last_scanned_at");
+      stateRows=await dbAllPages(env,"platform_profile_research_state?select=platform_id,last_scanned_at");
     } catch(e) {
       stateAvailable=false;
       console.warn("platform scan rotation unavailable; apply the platform research migration",String(e.message||e).slice(0,160));
     }
-    const rows=selectPlatformsForBatch(allPlatforms,stateRows,MAX_PLATFORMS);
-    const results=[];
-    for(const p of rows){
-      let result;
-      try { result={ok:true,...await scanOne(env,p,regulatorSources)}; }
-      catch(e) { result={ok:false,platform:p.name,error:String(e.message||e).slice(0,180),pages_seen:0,evidence_added:0,duplicates:0,failed:1}; }
-      results.push(result);
-      if(stateAvailable) try {
-        const now=new Date().toISOString();
-        await db(env,"platform_profile_research_state?on_conflict=platform_id",{method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:{
-          platform_id:p.id,last_scanned_at:now,last_status:result.ok?(result.failed?"partial":"succeeded"):"failed",
-          last_pages_seen:result.pages_seen||0,last_evidence_added:result.evidence_added||0,
-          last_duplicates:result.duplicates||0,last_failed_pages:result.failed||0,updated_at:now
-        }});
-      } catch(e) { console.error("could not update platform scan rotation state",p.name,String(e.message||e).slice(0,160)); }
+    const rows=selectPlatformsForBatch(allPlatforms,stateRows,allPlatforms.length);
+    const results=new Array(rows.length);
+    let cursor=0;
+    async function scanWorker(){
+      while(cursor<rows.length){
+        const index=cursor++;
+        const p=rows[index];
+        let result;
+        try { result={ok:true,...await scanOne(env,p,regulatorSources)}; }
+        catch(e) { result={ok:false,platform:p.name,error:String(e.message||e).slice(0,180),pages_seen:0,evidence_added:0,duplicates:0,failed:1}; }
+        results[index]=result;
+        if(stateAvailable) try {
+          const now=new Date().toISOString();
+          await db(env,"platform_profile_research_state?on_conflict=platform_id",{method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:{
+            platform_id:p.id,last_scanned_at:now,last_status:result.ok?(result.failed?"partial":"succeeded"):"failed",
+            last_pages_seen:result.pages_seen||0,last_evidence_added:result.evidence_added||0,
+            last_duplicates:result.duplicates||0,last_failed_pages:result.failed||0,updated_at:now
+          }});
+        } catch(e) { console.error("could not update platform scan rotation state",p.name,String(e.message||e).slice(0,160)); }
+      }
     }
+    await Promise.all(Array.from({length:Math.min(PLATFORM_SCAN_CONCURRENCY,rows.length)},()=>scanWorker()));
     const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
     const candidatesAdded=results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0);
     const aiError=results.some(x=>x.ai_extraction_status==="ai_error"||x.ai_extraction_status==="ai_binding_unavailable");
@@ -349,7 +366,7 @@ async function run(env){
         console.error("could not update AI research run metadata",String(e.message||e).slice(0,160));
       }
     }
-    return {...summary,regulatory_candidates_added:candidatesAdded,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:MAX_PLATFORMS,rotation_enabled:stateAvailable};
+    return {...summary,regulatory_candidates_added:candidatesAdded,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:"all",scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
   } catch(e) {
     if(runId) try { await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:"failed",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,error_summary:String(e.message||e).slice(0,500)}}); } catch {}
     throw e;
