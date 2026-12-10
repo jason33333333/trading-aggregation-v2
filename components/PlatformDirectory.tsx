@@ -242,36 +242,33 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     return { ...market,key:market.key,items,volumeGroups:makeGroups("trading_volume"),userGroups:makeGroups("user_count"),overall,eligibleCount:overall.length,excludedCount:items.length-overall.length };
   }).filter(x=>x.items.length>0);
   const [showMethod,setShowMethod]=useState(false);
-  const renderGroups=(title:string,groups:{key:string;unit:string;period:string|null;entries:{platform:Platform;metric:RankingMetric}[]}[])=> <div style={{marginTop:".65rem"}}>
+  const [selectedMarket,setSelectedMarket]=useState<string|null>(null);
+  const [expandedBoards,setExpandedBoards]=useState<Record<string,boolean>>({});
+  const activeBoard=marketBoards.find(board=>board.key===selectedMarket)??null;
+  const renderGroups=(title:string,groups:{key:string;unit:string;period:string|null;entries:{platform:Platform;metric:RankingMetric}[]}[],boardKey:string,metricKey:string)=> <div style={{marginTop:".65rem"}}>
     <strong>{title}</strong>
     {groups.length===0?<p className="muted" style={{fontSize:".82rem"}}>暂无通过来源核验的数据。</p>:groups.map(group=>{
-      const top=group.entries.slice(0,10);
+      const groupId=boardKey+"-"+metricKey+"-"+group.key;
+      const expanded=!!expandedBoards[groupId];
+      const visible=expanded?group.entries:group.entries.slice(0,10);
       return <div key={group.key} style={{marginTop:".45rem",padding:".55rem",background:"var(--surface-secondary, rgba(127,127,127,.06))",borderRadius:".45rem"}}>
-        <div style={{fontSize:".78rem",fontWeight:700,marginBottom:".3rem"}}>{group.unit} · {group.period} · 显示前 {top.length} 名 / 共 {group.entries.length} 家 {group.entries.length<2&&<span className="muted">· 暂无可比平台，暂不排名</span>}</div>
+        <div style={{fontSize:".78rem",fontWeight:700,marginBottom:".3rem"}}>{group.unit} · {group.period} · {expanded?"显示全部 "+visible.length+" 家":"显示前 "+visible.length+" 名 / 共 "+group.entries.length+" 家"} {group.entries.length<2&&<span className="muted">· 暂无可比平台，暂不排名</span>}</div>
         <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:".82rem",textAlign:"left"}}>
-          <thead><tr>{["名次","平台","披露值","来源"].map(v=><th key={v} style={{padding:".35rem",borderBottom:"1px solid var(--border, #ddd)"}}>{v}</th>)}</tr></thead>
-          <tbody>{top.map((entry,i)=><tr key={entry.platform.id}>
+          <thead><tr>{["名次","平台 / 三级详情","披露值","来源"].map(v=><th key={v} style={{padding:".35rem",borderBottom:"1px solid var(--border, #ddd)"}}>{v}</th>)}</tr></thead>
+          <tbody>{visible.map((entry,i)=><tr key={entry.platform.id}>
             <td style={{padding:".4rem",borderBottom:"1px solid var(--border, #ddd)"}}>{group.entries.length>1?i+1:"—"}</td>
-            <th scope="row" style={{padding:".4rem",borderBottom:"1px solid var(--border, #ddd)"}}><Link href={"/platforms/"+entry.platform.slug}>{entry.platform.name}</Link></th>
+            <td style={{padding:".4rem",borderBottom:"1px solid var(--border, #ddd)",minWidth:220}}><PlatformQuickView platform={entry.platform}/></td>
             <td style={{padding:".4rem",borderBottom:"1px solid var(--border, #ddd)"}}>{Number(entry.metric.metric_value).toLocaleString()} {entry.metric.metric_unit}</td>
             <td style={{padding:".4rem",borderBottom:"1px solid var(--border, #ddd)"}}><a href={entry.metric.source_url} target="_blank" rel="noreferrer">{entry.metric.source_name} ↗</a><small className="muted" style={{display:"block"}}>{entry.metric.methodology}</small></td>
           </tr>)}</tbody>
         </table></div>
+        {group.entries.length>10&&<button type="button" className="btn secondary" style={{marginTop:".55rem"}} onClick={()=>setExpandedBoards(current=>({...current,[groupId]:!current[groupId]}))}>{expanded?"收起排名":"显示更多排名（剩余 "+(group.entries.length-10)+" 家）"}</button>}
       </div>;
     })}
   </div>;
   return <section className="card" aria-labelledby="platform-overall-ranking" style={{marginBottom:"1.25rem"}}>
-    <div style={{marginBottom:"1rem",padding:".8rem",border:"1px solid var(--border, #ddd)",borderRadius:".7rem"}}>
-      <h3 style={{margin:"0 0 .45rem"}}>各市场单项数据排名</h3>
-      <p className="muted" style={{fontSize:".8rem",margin:"0 0 .8rem"}}>每个市场独立排名，每个榜单最多显示前十名；先按相同统计单位和统计周期分组，不同口径不混排。平台可同时进入多个市场榜单。</p>
-      {marketBoards.map(board=><div key={board.key} style={{paddingTop:".7rem",marginTop:".7rem",borderTop:"1px solid var(--border, #ddd)"}}>
-        <div style={{display:"flex",justifyContent:"space-between",gap:".5rem",flexWrap:"wrap"}}><strong>{board.label}</strong><small className="muted">{board.items.length} 家平台</small></div>
-        {renderGroups("交易量排名",board.volumeGroups)}
-        {renderGroups("用户数量排名",board.userGroups)}
-      </div>)}
-    </div>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".7rem",flexWrap:"wrap"}}>
-      <div><h2 id="platform-overall-ranking" style={{margin:"0 0 .25rem"}}>各市场综合排名</h2><p className="muted" style={{margin:0,fontSize:".84rem"}}>每个市场单独计算综合分，只对四项指标均有有效来源数据且统计周期一致的平台排名；每个市场最多显示前十名。</p></div>
+      <div><h2 id="platform-overall-ranking" style={{margin:"0 0 .25rem"}}>平台市场排名</h2><p className="muted" style={{margin:0,fontSize:".84rem"}}>三级浏览：第一级选择市场；第二级查看排名（默认前十，点击显示更多）；第三级悬停或点击平台查看详细属性。</p></div>
       <button type="button" className="btn secondary" onClick={()=>setShowMethod(v=>!v)}>{showMethod?"收起排名规则":"查看排名规则"}</button>
     </div>
     {showMethod&&<div className="notice" style={{marginTop:".8rem"}}>
@@ -281,19 +278,34 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
       <p style={{margin:".35rem 0"}}>交易量和客户数量只接受监管申报、监管披露或经审计的正式报告；监管登记用于核对法律实体、牌照和监管状态。评价数据使用可追溯的评价平台或本站已审核评价，并保留来源链接。不同单位或统计周期不直接混算；没有明确统计周期的数据不参与排名。</p>
       <p style={{margin:".35rem 0"}}>不接受付费排名或平台广告。排名仅作资料比较，不代表监管背书或投资建议。</p>
     </div>}
-    {marketBoards.map(board=>{
-      const top=board.overall.slice(0,10);
-      return <section key={board.key} style={{marginTop:"1rem",paddingTop:".8rem",borderTop:"1px solid var(--border, #ddd)"}}>
+    <div style={{marginTop:"1rem"}}>
+      <h3 style={{margin:"0 0 .6rem"}}>第一级：选择市场</h3>
+      <div style={{display:"flex",flexWrap:"wrap",gap:".55rem"}}>
+        {marketBoards.map(board=><button key={board.key} type="button" aria-pressed={selectedMarket===board.key} onClick={()=>setSelectedMarket(current=>current===board.key?null:board.key)}
+          style={{display:"inline-flex",alignItems:"center",gap:".45rem",padding:".6rem .85rem",border:"1px solid "+(selectedMarket===board.key?"var(--foreground, #222)":"var(--border, #cbd5e1)"),borderRadius:8,background:selectedMarket===board.key?"var(--muted, #f1f5f9)":"var(--card, #fff)",color:"inherit",font:"inherit",fontWeight:700,cursor:"pointer"}}>
+          <span>{board.label}</span><small className="muted">{board.items.length} 家</small><span aria-hidden="true">{selectedMarket===board.key?"▾":"›"}</span>
+        </button>)}
+      </div>
+    </div>
+    {activeBoard&&<section style={{marginTop:"1rem",paddingTop:".9rem",borderTop:"1px solid var(--border, #ddd)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".6rem",flexWrap:"wrap"}}>
+        <h3 style={{margin:0}}>第二级：{activeBoard.label}排名</h3>
+        <button type="button" className="btn secondary" onClick={()=>setSelectedMarket(null)}>返回市场列表</button>
+      </div>
+      <p className="muted" style={{fontSize:".8rem",margin:".4rem 0 .7rem"}}>每个排名默认只展示前十名；点击“显示更多排名”可展开其余名次。悬停或点击平台名称可查看第三级属性详情。</p>
+      {renderGroups("交易量排名",activeBoard.volumeGroups,activeBoard.key,"volume")}
+      {renderGroups("用户数量排名",activeBoard.userGroups,activeBoard.key,"users")}
+      <section style={{marginTop:"1rem",paddingTop:".8rem",borderTop:"1px solid var(--border, #ddd)"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:".5rem",flexWrap:"wrap"}}>
-          <h3 style={{margin:0}}>{board.label}综合排名</h3>
-          <small className="muted">显示前 {top.length} 名 / 符合完整条件 {board.eligibleCount} 家 · 暂不参与 {board.excludedCount} 家</small>
+          <h3 style={{margin:0}}>{activeBoard.label}综合排名</h3>
+          <small className="muted">符合完整条件 {activeBoard.eligibleCount} 家 · 暂不参与 {activeBoard.excludedCount} 家</small>
         </div>
-        <div style={{overflowX:"auto",marginTop:".65rem"}}><table style={{width:"100%",borderCollapse:"collapse",textAlign:"left",fontSize:".88rem"}}>
-          <thead><tr>{["综合序号","平台","综合分","交易量排名 / 数值（×5）","用户数量排名 / 数值（×4）","正面评价（+1）","负面评价（-1）","评价统计 / 引用来源"].map(v=><th key={v} style={{padding:".55rem",borderBottom:"1px solid var(--border, #ddd)",whiteSpace:"nowrap"}}>{v}</th>)}</tr></thead>
-          <tbody>
-            {top.map((row,i)=><tr key={row.platform.id}>
+        {activeBoard.overall.length===0?<p className="muted" style={{marginTop:".6rem"}}>目前没有满足四项完整数据和来源核验要求的平台，因此暂不公布综合名次。</p>:<>
+          <div style={{overflowX:"auto",marginTop:".65rem"}}><table style={{width:"100%",borderCollapse:"collapse",textAlign:"left",fontSize:".88rem"}}>
+            <thead><tr>{["综合序号","平台 / 三级详情","综合分","交易量排名 / 数值（×5）","用户数量排名 / 数值（×4）","正面评价（+1）","负面评价（-1）","评价统计 / 引用来源"].map(v=><th key={v} style={{padding:".55rem",borderBottom:"1px solid var(--border, #ddd)",whiteSpace:"nowrap"}}>{v}</th>)}</tr></thead>
+            <tbody>{(expandedBoards[activeBoard.key+"-overall"]?activeBoard.overall:activeBoard.overall.slice(0,10)).map((row,i)=><tr key={row.platform.id}>
               <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",fontWeight:800}}>{i+1}</td>
-              <th scope="row" style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}><Link href={"/platforms/"+row.platform.slug}>{row.platform.name}</Link></th>
+              <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",minWidth:220}}><PlatformQuickView platform={row.platform}/></td>
               <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.score.toFixed(1)} / 100</td>
               <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>第 {row.volumeRank} 名 · {Number(row.volume.metric_value).toLocaleString()} {row.volume.metric_unit}{row.volume.period_label&&<small className="muted" style={{display:"block"}}>{row.volume.period_label}</small>}</td>
               <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>第 {row.userRank} 名 · {Number(row.users.metric_value).toLocaleString()} {row.users.metric_unit}</td>
@@ -303,14 +315,15 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
                 <div>本站已审核评价：{row.community?.total??0} 条（正面 {row.community?.positive??0} / 负面 {row.community?.negative??0}）</div>
                 {row.sources.map(source=><div key={source.source_url}><a href={source.source_url} target="_blank" rel="noreferrer">{source.source_name} 原始引用 ↗</a></div>)}
               </td>
-            </tr>)}
-            {top.length===0&&<tr><td colSpan={8} style={{padding:"1rem .6rem"}} className="muted">目前没有满足四项完整数据和来源核验要求的平台，因此暂不公布该市场综合名次。</td></tr>}
-          </tbody>
-        </table></div>
-        {board.excludedCount>0&&<p className="muted" style={{fontSize:".78rem",margin:".5rem 0 0"}}>有 {board.excludedCount} 家平台因缺少已核验的完整数据、统计周期不一致或单位不可比，暂不进入该市场综合排名。</p>}
-      </section>;
-    })}
-    <p className="muted" style={{fontSize:".78rem",marginBottom:0}}>所有进入排名的数据均展示统计口径、更新时间和来源；未核验或来源类型不符合要求的数据不参与计算。每个市场各榜单只展示前十名，完整档案仍可在平台详情页查看。</p>
+            </tr>)}</tbody>
+          </table></div>
+          {activeBoard.overall.length>10&&<button type="button" className="btn secondary" style={{marginTop:".55rem"}} onClick={()=>setExpandedBoards(current=>({...current,[activeBoard.key+"-overall"]:!current[activeBoard.key+"-overall"]}))}>{expandedBoards[activeBoard.key+"-overall"]?"收起排名":"显示更多排名（剩余 "+(activeBoard.overall.length-10)+" 家）"}</button>}
+        </>}
+        {activeBoard.excludedCount>0&&<p className="muted" style={{fontSize:".78rem",margin:".5rem 0 0"}}>有 {activeBoard.excludedCount} 家平台因缺少已核验的完整数据、统计周期不一致或单位不可比，暂不进入该市场综合排名。</p>}
+      </section>
+    </section>}
+    {!activeBoard&&<p className="muted" style={{marginTop:".8rem",fontSize:".82rem"}}>请选择一个市场，进入该市场的交易量、用户数量和综合排名。</p>}
+    <p className="muted" style={{fontSize:".78rem",marginBottom:0,marginTop:".8rem"}}>每个市场的各项排名独立计算。所有进入排名的数据均展示统计口径和来源；未核验或来源类型不符合要求的数据不参与计算。完整平台档案仍可查看，不受前十显示限制。</p>
   </section>;
 }
 export function PlatformDirectory({platforms,rankingMetrics=[],reviewCounts=[]}:{platforms:Platform[];rankingMetrics?:RankingMetric[];reviewCounts?:ReviewCount[]}) {
