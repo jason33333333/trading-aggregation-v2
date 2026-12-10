@@ -195,7 +195,24 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     if(!current||new Date(metric.observed_at).getTime()>new Date(current.observed_at).getTime()) bucket.set(metric.metric_type,metric);
     latest.set(metric.platform_id,bucket);
   }
-  const values=(type:RankingMetric["metric_type"])=>new Map([...latest.entries()].flatMap(([id,bucket])=>{const metric=bucket.get(type);return metric?[[id,Number(metric.metric_value)] as [string,number]]:[]}));
+  const metricTypes:RankingMetric["metric_type"][]=["trading_volume","user_count","positive_reviews","negative_reviews"];
+  // Compare only platforms reporting the same unit and period for each metric.
+  // Metrics without an explicit period are not eligible for cross-platform ranking.
+  const comparable=new Map<RankingMetric["metric_type"],Map<string,RankingMetric>>();
+  for(const type of metricTypes) {
+    const groups=new Map<string,RankingMetric[]>();
+    for(const [platformId,bucket] of latest.entries()) {
+      const metric=bucket.get(type);
+      if(!metric||!metric.metric_unit?.trim()||!metric.period_label?.trim()) continue;
+      const key=JSON.stringify([metric.metric_unit.trim().toLocaleLowerCase(),metric.period_label.trim().toLocaleLowerCase()]);
+      const group=groups.get(key)??[];
+      group.push(metric);
+      groups.set(key,group);
+    }
+    const selected=[...groups.entries()].sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]))[0];
+    comparable.set(type,new Map((selected?.[1]??[]).map(metric=>[metric.platform_id,metric])));
+  }
+  const values=(type:RankingMetric["metric_type"])=>new Map([...(comparable.get(type)?.entries()??[])].map(([id,metric])=>[id,Number(metric.metric_value)] as [string,number]));
   const volumeValues=values("trading_volume"), userValues=values("user_count");
   const positiveValues=values("positive_reviews"), negativeValues=values("negative_reviews");
   const percentileScores=(input:Map<string,number>,reverse=false)=>{
@@ -207,8 +224,9 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
   const ordinalRanks=(input:Map<string,number>)=>new Map([...input.entries()].sort((a,b)=>b[1]-a[1]).map(([id],index)=>[id,index+1]));
   const volumeRanks=ordinalRanks(volumeValues), userRanks=ordinalRanks(userValues);
   const rows=platforms.map(platform=>{
-    const bucket=latest.get(platform.id);
-    const complete=Boolean(bucket?.has("trading_volume")&&bucket?.has("user_count")&&bucket?.has("positive_reviews")&&bucket?.has("negative_reviews"));
+    const bucket=new Map(metricTypes.flatMap(type=>{const metric=comparable.get(type)?.get(platform.id);return metric?[[type,metric] as [RankingMetric["metric_type"],RankingMetric]]:[]}));
+    const periods=new Set([...bucket.values()].map(metric=>metric.period_label?.trim().toLocaleLowerCase()).filter(Boolean));
+    const complete=metricTypes.every(type=>bucket.has(type))&&periods.size===1;
     if(!complete) return null;
     const score=((volumeScore.get(platform.id)??0)*5+(userScore.get(platform.id)??0)*4+(positiveScore.get(platform.id)??0)-(negativePenalty.get(platform.id)??0))/11;
     const positive=bucket!.get("positive_reviews")!, negative=bucket!.get("negative_reviews")!;
@@ -217,7 +235,12 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     return {platform,score,volume:bucket!.get("trading_volume")!,users:bucket!.get("user_count")!,volumeRank:volumeRanks.get(platform.id),userRank:userRanks.get(platform.id),positive:Number(positive.metric_value),negative:Number(negative.metric_value),sources,community};
   }).filter((x):x is NonNullable<typeof x>=>x!==null).sort((a,b)=>b.score-a.score);
   const rankedIds=new Set(rows.map(x=>x.platform.id));
-  const excluded=platforms.map(platform=>({platform,missing:(["trading_volume","user_count","positive_reviews","negative_reviews"] as const).filter(type=>!latest.get(platform.id)?.has(type))})).filter(x=>!rankedIds.has(x.platform.id));
+  const excluded=platforms.map(platform=>({
+    platform,
+    missing:metricTypes.filter(type=>!latest.get(platform.id)?.has(type)),
+    incomparable:metricTypes.filter(type=>latest.get(platform.id)?.has(type)&&!comparable.get(type)?.has(platform.id)),
+    periodMismatch:metricTypes.every(type=>comparable.get(type)?.has(platform.id))&&new Set(metricTypes.map(type=>comparable.get(type)!.get(platform.id)!.period_label?.trim().toLocaleLowerCase())).size!==1
+  })).filter(x=>!rankedIds.has(x.platform.id));
   const [showMethod,setShowMethod]=useState(false);
   return <section className="card" aria-labelledby="platform-overall-ranking" style={{marginBottom:"1.25rem"}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".7rem",flexWrap:"wrap"}}>
@@ -227,8 +250,8 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     {showMethod&&<div className="notice" style={{marginTop:".8rem"}}>
       <strong>综合评分权重：5 / 4 / +1 / -1</strong>
       <ul style={{margin:".35rem 0",paddingLeft:"1.25rem"}}><li>交易量：+5（最高权重）</li><li>用户数量：+4</li><li>正面评价数量：+1</li><li>负面评价数量：-1（扣分）</li></ul>
-      <p style={{margin:".35rem 0"}}>各项先按参与比较的平台换算为百分位分数，再按上述系数计算：(交易量分×5 + 用户数分×4 + 正面评价分 - 负面评价分) ÷ 11。交易量和用户数量另显示独立名次。四项数据必须全部存在且通过来源核验，否则平台不进入综合排名。</p>
-      <p style={{margin:".35rem 0"}}>交易量和客户数量只接受监管申报、监管披露或经审计的正式报告；监管登记用于核对法律实体、牌照和监管状态。评价数据使用可追溯的评价平台或本站已审核评价，并保留来源链接。不同周期、币种或口径不直接混算。</p>
+      <p style={{margin:".35rem 0"}}>每项只在统计单位和统计周期一致的可比组内换算为百分位分数；四项指标还必须采用同一统计周期，再按上述系数计算：(交易量分×5 + 用户数分×4 + 正面评价分 - 负面评价分) ÷ 11。交易量和用户数量另显示独立名次。四项数据必须全部存在且通过来源核验，否则平台不进入综合排名。</p>
+      <p style={{margin:".35rem 0"}}>交易量和客户数量只接受监管申报、监管披露或经审计的正式报告；监管登记用于核对法律实体、牌照和监管状态。评价数据使用可追溯的评价平台或本站已审核评价，并保留来源链接。不同单位或统计周期不直接混算；没有明确统计周期的数据不参与排名。</p>
       <p style={{margin:".35rem 0"}}>不接受付费排名或平台广告。排名仅作资料比较，不代表监管背书或投资建议。</p>
     </div>}
     <div style={{overflowX:"auto",marginTop:".8rem"}}>
@@ -254,7 +277,7 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     </div>
     <div style={{marginTop:".9rem"}}>
       <strong>暂不参与排名（{excluded.length} 家）</strong>
-      {excluded.length===0?<p className="muted">暂无。</p>:<ul style={{margin:".35rem 0",paddingLeft:"1.25rem"}}>{excluded.map(x=><li key={x.platform.id}>{x.platform.name}：缺少或未核验 {x.missing.map(k=>({trading_volume:"交易量",user_count:"用户数量",positive_reviews:"正面评价",negative_reviews:"负面评价"}[k])).join("、")||"符合要求的来源数据"}</li>)}</ul>}
+      {excluded.length===0?<p className="muted">暂无。</p>:<ul style={{margin:".35rem 0",paddingLeft:"1.25rem"}}>{excluded.map(x=><li key={x.platform.id}>{x.platform.name}：{x.missing.length>0?("缺少或未核验 "+x.missing.map(k=>({trading_volume:"交易量",user_count:"用户数量",positive_reviews:"正面评价",negative_reviews:"负面评价"}[k])).join("、")):""}{x.incomparable.length>0?("；统计单位或周期不一致："+x.incomparable.map(k=>({trading_volume:"交易量",user_count:"用户数量",positive_reviews:"正面评价",negative_reviews:"负面评价"}[k])).join("、")):""}{x.periodMismatch?"；四项指标统计周期不一致":""}</li>)}</ul>}
     </div>
     <p className="muted" style={{fontSize:".78rem",marginBottom:0}}>所有进入排名的数据均展示统计口径、更新时间和来源；未核验或来源类型不符合要求的数据不参与计算。</p>
   </section>;
