@@ -124,13 +124,14 @@ function PlatformQuickView({platform}:{platform:Platform}) {
       onMouseEnter={()=>setOpen(true)}
       onMouseLeave={()=>{if(!pinned){setOpen(false);clearDetail();}}}
       onContextMenu={e=>{e.preventDefault();closeAll();}}
-      style={{position:"absolute",zIndex:40,top:"calc(100% + .25rem)",left:0,width:"min(680px, 92vw)",maxWidth:"92vw",maxHeight:"min(76vh, 680px)",overflow:"auto",background:"var(--card, #fff)",color:"var(--foreground, #171717)",border:"1px solid var(--border, #cbd5e1)",borderRadius:10,boxShadow:"0 14px 38px rgba(0,0,0,.2)",padding:".9rem"}}>
+      style={{position:"absolute",zIndex:40,top:"calc(100% + .25rem)",left:0,width:"min(1040px, 96vw)",maxWidth:"96vw",maxHeight:"min(76vh, 680px)",overflow:"auto",background:"var(--card, #fff)",color:"var(--foreground, #171717)",border:"1px solid var(--border, #cbd5e1)",borderRadius:10,boxShadow:"0 14px 38px rgba(0,0,0,.2)",padding:".9rem"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".7rem",marginBottom:".55rem"}}>
         <strong>{platform.name} · 平台属性</strong>
         <button type="button" className="btn secondary" onClick={closeAll}>关闭</button>
       </div>
       <p className="muted" style={{fontSize:".8rem",marginTop:0}}>悬停或点击任一属性查看详细资料；点击后详情固定。右键可取消详情固定。手机端请点击操作。</p>
-      <div style={{overflowX:"auto"}}>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(min(100%, 300px), 1fr))",gap:".85rem",alignItems:"start"}}>
+      <div style={{overflowX:"auto",minWidth:0}}>
         <table style={{width:"100%",borderCollapse:"collapse",textAlign:"left",fontSize:".88rem"}}>
           <thead><tr><th style={{padding:".5rem",borderBottom:"1px solid var(--border, #ddd)"}}>平台属性</th><th style={{padding:".5rem",borderBottom:"1px solid var(--border, #ddd)"}}>内容</th><th style={{padding:".5rem",borderBottom:"1px solid var(--border, #ddd)"}}>操作</th></tr></thead>
           <tbody>{rows.map(row=>{
@@ -167,6 +168,7 @@ function PlatformQuickView({platform}:{platform:Platform}) {
         </div>
         <div style={{marginTop:".7rem",fontSize:".92rem",lineHeight:1.65,minHeight:36}}><DetailContent value={selected.value} emptyText={selected.emptyText}/></div>
       </aside>}
+      </div>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".5rem",marginTop:".65rem"}}>
         {platform.website_url?<a href={platform.website_url} target="_blank" rel="noreferrer">平台官网 ↗</a>:<span className="muted">平台官网待补充</span>}
         <Link href={`/platforms/${platform.slug}`}>完整档案 →</Link>
