@@ -7,6 +7,7 @@ const DAILY_SCAN_AGE_MS = 24 * 60 * 60 * 1000;
 const ESMA_PAGE_SIZE = 1000;
 const ESMA_PAGES_PER_RUN = 5;
 const ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN = 15;
+const REGAFI_PAGE_SIZE = 50;
 const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
@@ -606,8 +607,89 @@ async function scanBafinCompanyDatabase(env,source){
     sync_complete:syncComplete,next_cursor:nextCursor};
 }
 
+export function parseRegafiInvestmentEntities(records=[]) {
+  const rows=[];
+  for(const record of Array.isArray(records)?records:[]){
+    const name=String(record?.denomination||"").trim();
+    const country=String(record?.pays||"").trim().toUpperCase();
+    const entityType=String(record?.type_entite||"").trim().toLowerCase();
+    const category=String(record?.categorie||"").trim();
+    const psiValue=record?.indicateur_psi;
+    const isPsi=psiValue===true||["true","1","oui","yes"].includes(String(psiValue??"").trim().toLowerCase());
+    // REGAFI also contains payment agents, e-money firms and foreign passport entries.
+    // Keep only French-domiciled legal persons explicitly flagged as investment-services providers.
+    if(name.length<3||country!=="FRANCE"||entityType!=="personne morale"||!isPsi)continue;
+    const authorization=String(record?.nature_autorisation||"").trim();
+    const lei=String(record?.lei||"").trim();
+    const siren=String(record?.siren||"").trim();
+    const reference=String(record?.id_referentiel??"").trim();
+    const identifiers=[siren?"SIREN: "+siren:"",lei?"LEI: "+lei:"",reference?"REGAFI ID: "+reference:""].filter(Boolean);
+    const activities=["Prestataire de services d'investissement (indicateur_psi=true)",category,authorization?"Nature d'autorisation: "+authorization:""].filter(Boolean);
+    const evidenceQuote=[name,"Pays: "+country,"Type: "+String(record?.type_entite||""),"Catégorie: "+category,
+      "Indicateur PSI: "+String(psiValue),authorization?"Nature d'autorisation: "+authorization:"",...identifiers].filter(Boolean).join(" | ").slice(0,900);
+    const detailUrl=reference
+      ?"https://www.regafi.fr/pages/fiche-banque/?refine.id_referentiel="+encodeURIComponent(reference)
+      :"https://www.regafi.fr/pages/resultats/?flg=fr-fr";
+    rows.push({
+      candidate_name:name,legal_entity_name:name,registration_number:identifiers.join(" | "),
+      permitted_activities:activities.join("; ").slice(0,500),evidence_quote:evidenceQuote,
+      source_url:detailUrl
+    });
+  }
+  return rows;
+}
+
+async function scanRegafiInvestmentRegister(env,source) {
+  let cursor=Math.max(0,Number(source.adapter_cursor)||0);
+  let total=Math.max(0,Number(source.adapter_total)||0);
+  if(total>0&&cursor>=total)cursor=0;
+  const params=new URLSearchParams({
+    limit:String(REGAFI_PAGE_SIZE),offset:String(cursor),
+    select:"id_referentiel,denomination,type_entite,pays,categorie,nature_autorisation,indicateur_psi,lei,siren"
+  });
+  const apiUrl="https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/records?"+params.toString();
+  const response=await fetch(apiUrl,{
+    headers:{Accept:"application/json","User-Agent":"TradingAggregationOfficialRegisterResearch/1.0"},
+    signal:AbortSignal.timeout(25000)
+  });
+  if(!response.ok)throw new Error("REGAFI official API HTTP "+response.status);
+  const payload=await response.json();
+  if(!Array.isArray(payload?.results)||!Number.isFinite(Number(payload?.total_count)))
+    throw new Error("REGAFI API returned an unexpected response; refusing to advance the register cursor");
+  total=Math.max(0,Number(payload.total_count));
+  const records=payload.results;
+  if(!records.length&&cursor<total)
+    throw new Error("REGAFI API returned an empty page before the reported end of the register");
+  const candidates=parseRegafiInvestmentEntities(records);
+  if(candidates.length){
+    const now=new Date().toISOString();
+    const rows=candidates.map(item=>({
+      source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
+      candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,
+      registration_number:item.registration_number,permitted_activities:item.permitted_activities,
+      evidence_quote:item.evidence_quote,source_url:item.source_url,last_seen_at:now,updated_at:now
+    }));
+    await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
+      method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:rows
+    });
+  }
+  const nextCursor=Math.min(cursor+records.length,total);
+  const now=new Date().toISOString();
+  await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
+    method:"PATCH",prefer:"return=minimal",body:{
+      adapter_cursor:nextCursor,adapter_total:total,last_checked_at:now,
+      last_scan_status:"success",last_scan_error:null,updated_at:now
+    }
+  });
+  return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
+    ok:true,adapter:"regafi_explore_api_v2_1",records_total:total,records_scanned:records.length,
+    candidates_received:candidates.length,next_cursor:nextCursor,sync_complete:nextCursor>=total,
+    public_platforms_added:0};
+}
+
 async function scanOfficialRegulatorSource(env,source){
   if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
+  if(source.lookup_method==="regafi_explore_api_v2_1")return scanRegafiInvestmentRegister(env,source);
   if(source.lookup_method==="bafin_company_database")return scanBafinCompanyDatabase(env,source);
   const url=new URL(source.registry_url);
   const page=await readHtml(url.href,url.hostname);
