@@ -9,7 +9,7 @@ export default async function PlatformResearchRunsPage() {
   if(!profile||!["admin","moderator"].includes(profile.role)||profile.account_status!=="active")redirect("/platforms");
   const [{data:runs,error},{data:candidates,error:candidatesError}]=await Promise.all([
     db.from("platform_profile_research_runs")
-      .select("id,status,started_at,finished_at,duration_ms,platforms_scanned,pages_scanned,evidence_added,duplicates,failed_pages,regulator_sources_scanned,regulator_sources_failed,discovery_candidates_found,public_discovery_platforms_added,error_summary,results")
+      .select("id,status,started_at,finished_at,duration_ms,platforms_scanned,platforms_total,platforms_due,platforms_remaining_due,platforms_without_website,platform_scan_batch_limit,platform_scan_capacity_per_day,scheduled_interval_minutes,regulator_sources_scanned,regulator_sources_failed,regulator_sources_total,regulator_sources_due,regulator_sources_remaining_due,regulator_source_batch_limit,regulator_source_capacity_per_day,coverage_status,discovery_candidates_found,public_discovery_platforms_added,error_summary,results")
       .order("started_at",{ascending:false}).limit(30),
     db.from("platform_regulatory_discovery_candidates")
       .select("id,source_key,regulator_name,jurisdiction,candidate_name,legal_entity_name,registration_number,permitted_activities,evidence_quote,source_url,candidate_status,first_seen_at,last_seen_at")
@@ -18,9 +18,19 @@ export default async function PlatformResearchRunsPage() {
   const statusLabel:Record<string,string>={running:"运行中",succeeded:"成功",partial:"部分失败",failed:"失败"};
   return <main className="container content-page">
     <p><a href="/admin">← 返回管理控制台</a></p>
-    <div className="admin-heading"><div><span className="section-kicker">GLOBAL PLATFORM DISCOVERY</span><h1>全球平台官方来源扫描</h1><p className="muted">每日扫描已登记的官方监管来源和平台官网。AI 只提取原文中明确出现的候选名称，候选不会被自动标记为持牌或已核验。</p></div><span className="tag">授权人员专用</span></div>
+    <div className="admin-heading"><div><span className="section-kicker">GLOBAL PLATFORM DISCOVERY</span><h1>全球平台官方来源扫描</h1><p className="muted">每 15 分钟调度一次，按 24 小时到期队列轮转平台和监管来源；单轮最多处理 20 家平台官网，持续运行以完成每日覆盖。只对有官网 URL 的平台执行官网资料扫描；无官网记录单独统计。候选不会被自动标记为持牌或已核验。</p></div><span className="tag">授权人员专用</span></div>
     {error&&<div className="notice">运行历史暂不可用：{error.message}。请确认已执行平台资料采集运行历史迁移。</div>}
     {candidatesError&&<div className="notice">监管候选队列暂不可用：{candidatesError.message}。请确认已执行 20261210_global_platform_discovery.sql。</div>}
+    {!!runs?.length&&<section className="content-section">
+      <h2>扫描覆盖监控</h2>
+      <div className="card">
+        <p><strong>平台官网：</strong>本轮 {runs[0].platforms_scanned??0} / {runs[0].platforms_due??0} 家到期平台已处理；剩余到期 {runs[0].platforms_remaining_due??0} 家。</p>
+        <p><strong>平台目录：</strong>可扫描官网记录 {runs[0].platforms_total??0} 家；无官网 URL {runs[0].platforms_without_website??0} 家。</p>
+        <p><strong>官方监管来源：</strong>本轮 {runs[0].regulator_sources_scanned??0} / {runs[0].regulator_sources_due??0} 个到期来源已处理；剩余到期 {runs[0].regulator_sources_remaining_due??0} 个。</p>
+        <p><strong>运行节奏：</strong>每 {runs[0].scheduled_interval_minutes??15} 分钟；平台单轮上限 {runs[0].platform_scan_batch_limit??0} 家；按当前配置理论处理能力最多 {runs[0].platform_scan_capacity_per_day??0} 家/日。覆盖状态：{runs[0].coverage_status==="complete"?"本轮到期队列已清空":runs[0].coverage_status==="in_progress"?"仍有待处理积压":"历史记录未提供"}</p>
+        <p className="muted">这是调度容量，不是“全球全部平台已覆盖”的承诺。超过日处理能力的记录会保留在到期队列中；无官网平台需要通过监管登记册专用适配器或人工核验。</p>
+      </div>
+    </section>}
     <section className="content-section">
       <h2>待核验平台候选（{candidates?.length??0}）</h2>
       <p className="muted">候选来自官方登记册页面的原文抽取。只有核对法律实体、许可业务、品牌关系及适用地区后，才应转为公开平台档案。</p>
@@ -36,8 +46,8 @@ export default async function PlatformResearchRunsPage() {
       <h2>每日扫描运行记录</h2>
       {error&&<div className="notice">运行历史暂不可用。</div>}
       {!error&&!runs?.length&&<div className="notice">暂无采集运行记录。定时任务执行后会自动生成记录。</div>}
-      {!!runs?.length&&<div className="table-wrap"><table><thead><tr><th>开始时间</th><th>状态</th><th>已扫描平台</th><th>监管来源</th><th>候选线索</th><th>新增公开档案</th><th>页面</th><th>新增证据</th><th>失败页</th><th>耗时</th></tr></thead><tbody>
-        {runs.map((run:any)=><tr key={run.id}><td>{new Date(run.started_at).toLocaleString("zh-CN")}</td><td>{statusLabel[run.status]||run.status}</td><td>{run.platforms_scanned}</td><td>{run.regulator_sources_scanned??0}（失败 {run.regulator_sources_failed??0}）</td><td>{run.discovery_candidates_found??0}</td><td>{run.public_discovery_platforms_added??0}</td><td>{run.pages_scanned}</td><td>{run.evidence_added}</td><td>{run.failed_pages}</td><td>{run.duration_ms==null?"—":(run.duration_ms/1000).toFixed(1)+" 秒"}</td></tr>)}
+      {!!runs?.length&&<div className="table-wrap"><table><thead><tr><th>开始时间</th><th>状态</th><th>已扫描平台</th><th>平台积压</th><th>监管来源</th><th>来源积压</th><th>候选线索</th><th>新增公开档案</th><th>页面</th><th>新增证据</th><th>失败页</th><th>耗时</th></tr></thead><tbody>
+        {runs.map((run:any)=><tr key={run.id}><td>{new Date(run.started_at).toLocaleString("zh-CN")}</td><td>{statusLabel[run.status]||run.status}</td><td>{run.platforms_scanned} / {run.platforms_due??0}</td><td>{run.platforms_remaining_due??0}</td><td>{run.regulator_sources_scanned??0}（失败 {run.regulator_sources_failed??0}）</td><td>{run.regulator_sources_remaining_due??0}</td><td>{run.discovery_candidates_found??0}</td><td>{run.public_discovery_platforms_added??0}</td><td>{run.pages_scanned}</td><td>{run.evidence_added}</td><td>{run.failed_pages}</td><td>{run.duration_ms==null?"—":(run.duration_ms/1000).toFixed(1)+" 秒"}</td></tr>)}
       </tbody></table></div>}
     </section>
     {!!runs?.length&&<section className="content-section"><h2>逐平台扫描结果</h2>{runs.map((run:any)=><article className="card" key={run.id}><h3>{new Date(run.started_at).toLocaleString("zh-CN")} · {statusLabel[run.status]||run.status}</h3>{run.error_summary&&<p className="notice">{run.error_summary}</p>}<div className="table-wrap"><table><thead><tr><th>平台</th><th>结果</th><th>页面</th><th>新增证据</th><th>重复</th><th>失败</th><th>错误</th></tr></thead><tbody>{(Array.isArray(run.results)?run.results:[]).map((item:any,i:number)=><tr key={i}><td>{item.platform||"—"}</td><td>{item.ok?"完成":"失败"}</td><td>{item.pages_seen??"—"}</td><td>{item.evidence_added??"—"}</td><td>{item.duplicates??"—"}</td><td>{item.failed??"—"}</td><td>{item.error||"—"}</td></tr>)}</tbody></table></div></article>)}</section>}
