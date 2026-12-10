@@ -207,6 +207,9 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
   }
   const volumeScore=percentileScores(volumeValues);
   const userScore=percentileScores(userValues);
+  const ordinalRanks=(values:Map<string,number>)=>new Map([...values.entries()].sort((a,b)=>b[1]-a[1]).map(([id],index)=>[id,index+1]));
+  const volumeRanks=ordinalRanks(volumeValues);
+  const userRanks=ordinalRanks(userValues);
   const sentimentScore=percentileScores(sentimentValues);
   const rows=platforms.map(platform=>{
     const available=[{score:volumeScore.get(platform.id),weight:60},{score:userScore.get(platform.id),weight:30},{score:sentimentScore.get(platform.id),weight:10}].filter(x=>x.score!==undefined);
@@ -218,7 +221,7 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     const positive=Number(bucket?.get("positive_reviews")?.metric_value??0);
     const negative=Number(bucket?.get("negative_reviews")?.metric_value??0);
     const total=positive+negative;
-    return {platform,score,coverage:weight,volume:bucket?.get("trading_volume"),users:bucket?.get("user_count"),positive,negative,total,sources,community};
+    return {platform,score,coverage:weight,volume:bucket?.get("trading_volume"),users:bucket?.get("user_count"),volumeRank:volumeRanks.get(platform.id),userRank:userRanks.get(platform.id),positive,negative,total,sources,community};
   }).filter(x=>x.score!==null).sort((a,b)=>(b.score??0)-(a.score??0));
   const [showMethod,setShowMethod]=useState(false);
   return <section className="card" aria-labelledby="platform-overall-ranking" style={{marginBottom:"1.25rem"}}>
@@ -234,14 +237,14 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     </div>}
     <div style={{overflowX:"auto",marginTop:".8rem"}}>
       <table style={{width:"100%",borderCollapse:"collapse",textAlign:"left",fontSize:".88rem"}}>
-        <thead><tr>{["序号","平台","综合分","交易量（60%）","用户数量（30%）","正面评价（10%）","负面评价","评价统计 / 引用来源"].map(x=><th key={x} style={{padding:".55rem",borderBottom:"1px solid var(--border, #ddd)",whiteSpace:"nowrap"}}>{x}</th>)}</tr></thead>
+        <thead><tr>{["综合序号","平台","综合分","交易量排名 / 数值（60%）","用户数量排名 / 数值（30%）","正面评价（10%）","负面评价","评价统计 / 引用来源"].map(x=><th key={x} style={{padding:".55rem",borderBottom:"1px solid var(--border, #ddd)",whiteSpace:"nowrap"}}>{x}</th>)}</tr></thead>
         <tbody>
           {rows.map((row,index)=><tr key={row.platform.id}>
             <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",fontWeight:800}}>{index+1}</td>
             <th scope="row" style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}><Link href={`/platforms/${row.platform.slug}`}>{row.platform.name}</Link></th>
             <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.score?.toFixed(1)} / 100 <small className="muted">覆盖 {row.coverage}%</small></td>
-            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.volume? `${Number(row.volume.metric_value).toLocaleString()} ${row.volume.metric_unit}`:"暂无可核验数据"}{row.volume?.period_label&&<small className="muted" style={{display:"block"}}>{row.volume.period_label}</small>}</td>
-            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.users?`${Number(row.users.metric_value).toLocaleString()} ${row.users.metric_unit}`:"暂无可核验数据"}</td>
+            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.volume? `第 ${row.volumeRank} 名 · ${Number(row.volume.metric_value).toLocaleString()} ${row.volume.metric_unit}`:"暂无可核验数据"}{row.volume?.period_label&&<small className="muted" style={{display:"block"}}>{row.volume.period_label}</small>}</td>
+            <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.users?`第 ${row.userRank} 名 · ${Number(row.users.metric_value).toLocaleString()} ${row.users.metric_unit}`:"暂无可核验数据"}</td>
             <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.total? `${row.positive.toLocaleString()}（${Math.round(row.positive/row.total*100)}%）`:"暂无统计"}</td>
             <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>{row.total?row.negative.toLocaleString():"暂无统计"}</td>
             <td style={{padding:".6rem .55rem",borderBottom:"1px solid var(--border, #e5e7eb)",minWidth:190}}>
