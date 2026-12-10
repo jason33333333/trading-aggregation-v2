@@ -16,7 +16,7 @@ export default async function Platforms() {
     if (rows.length) {
       const ids = rows.map((p:any) => p.id);
       const [metricsResult, reviewsResult] = await Promise.all([
-        db.from("platform_ranking_metrics").select("platform_id,metric_type,metric_value,metric_unit,period_label,source_name,source_url,methodology,sample_size,observed_at,verification_status").in("platform_id", ids).in("verification_status", ["verified", "corroborated"]).order("observed_at", {ascending:false}),
+        db.from("platform_ranking_metrics").select("platform_id,metric_type,metric_value,metric_unit,period_label,source_name,source_url,source_category,methodology,sample_size,observed_at,verification_status").in("platform_id", ids).in("verification_status", ["verified", "corroborated"]).order("observed_at", {ascending:false}),
         db.from("platform_reviews").select("platform_id,rating").in("platform_id", ids).eq("status", "approved")
       ]);
       rankingMetrics = metricsResult.data ?? [];
