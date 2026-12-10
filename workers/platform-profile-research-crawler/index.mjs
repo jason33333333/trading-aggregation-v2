@@ -379,9 +379,6 @@ async function publishUnverifiedDiscoveryPlatform(env,source,item){
   await db(env,"platforms",{method:"POST",prefer:"return=minimal",body:platform});
   return {added:true,slug,category:market.category};
 }
-async function scanOfficialRegulatorSource(env,source){
-  if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
-
 const ESMA_TRADING_ACTIVITY = /reception and transmission of orders|execution of orders|dealing on own account|operation of a multilateral trading facility|operation of an organised trading facility|operation of a regulated market|placing of financial instruments|underwriting of financial instruments/i;
 const ESMA_COUNTRIES = {
   AUSTRIA:["AT","奥地利"],BELGIUM:["BE","比利时"],BULGARIA:["BG","保加利亚"],CROATIA:["HR","克罗地亚"],
@@ -502,6 +499,7 @@ async function scanEsmaMifidSource(env,source) {
     sync_complete:cursor>=total,next_cursor:cursor,page_summaries:pageSummaries};
 }
 async function scanOfficialRegulatorSource(env,source){
+  if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
   const url=new URL(source.registry_url);
   const page=await readHtml(url.href,url.hostname);
   const text=extractResearchText(page.html).slice(0,MAX_AI_CONTEXT_CHARS);
