@@ -98,3 +98,12 @@ test("structured regulatory leads ignore unsupported regulators instead of guess
  const sources=[{source_key:"UK_FCA_REGISTER",regulator_name:"英国金融行为监管局",jurisdiction:"英国",registry_url:"https://www.fca.org.uk/firms/financial-services-register"}];
  assert.deepEqual(normalizeRegulatoryLeads(platform,sources),[]);
 });
+
+test("official register discovery classifies markets only from explicit activity wording",async()=>{
+ const {classifyDiscoveredMarket}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(classifyDiscoveredMarket("Foreign exchange dealing and CFDs").category,"forex");
+ assert.equal(classifyDiscoveredMarket("Crypto-asset services").category,"crypto");
+ assert.equal(classifyDiscoveredMarket("Futures and commodity derivatives").category,"futures");
+ assert.equal(classifyDiscoveredMarket("Securities dealing and investment firm").category,"stocks");
+ assert.equal(classifyDiscoveredMarket("Financial services").category,"other");
+});
