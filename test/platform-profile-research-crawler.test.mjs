@@ -232,3 +232,14 @@ test("REGAFI records with a non-French home country or no explicit PSI flag are 
   {denomination:"Example Bank SA",type_entite:"Personne morale",pays:"FRANCE",categorie:"Établissement de Crédit",indicateur_psi:false}
  ]),[]);
 });
+
+
+test("ESMA scan batch stays within a bounded subrequest budget", async () => {
+ const {getEsmaBatchLimits}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.deepEqual(getEsmaBatchLimits(), {
+  pageSize:500,
+  pagesPerRun:1,
+  maxPublicAdditionsPerRun:3,
+  maxPublicationAttemptsPerRun:5
+ });
+});
