@@ -5,9 +5,10 @@ const MAX_REGULATOR_SOURCE_BATCH = 10;
 const DAILY_SCAN_INTERVAL_MINUTES = 15;
 const DAILY_SCAN_AGE_MS = 24 * 60 * 60 * 1000;
 const FAILED_REGULATOR_RETRY_AGE_MS = 60 * 60 * 1000;
-const ESMA_PAGE_SIZE = 1000;
-const ESMA_PAGES_PER_RUN = 5;
-const ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN = 15;
+const ESMA_PAGE_SIZE = 500;
+const ESMA_PAGES_PER_RUN = 1;
+const ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN = 3;
+const ESMA_MAX_PUBLICATION_ATTEMPTS_PER_RUN = 5;
 const REGAFI_PAGE_SIZE = 50;
 const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
@@ -448,6 +449,10 @@ export function parseEsmaInvestmentFirmDocs(docs=[]) {
   }
   return candidates;
 }
+export function getEsmaBatchLimits() {
+  return { pageSize: ESMA_PAGE_SIZE, pagesPerRun: ESMA_PAGES_PER_RUN, maxPublicAdditionsPerRun: ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN, maxPublicationAttemptsPerRun: ESMA_MAX_PUBLICATION_ATTEMPTS_PER_RUN };
+}
+
 export function getEsmaRetryDelayMs(status,retryAfter,attempt) {
   if(![429,500,502,503,504].includes(Number(status))||attempt>=2)return null;
   const raw=String(retryAfter||"").trim();
@@ -467,6 +472,7 @@ async function scanEsmaMifidSource(env,source) {
   if(total>0&&cursor>=total)cursor=0;
   let pagesScanned=0,candidatesSeen=0,publicPlatformsAdded=0;
   const pageSummaries=[];
+  let publicationAttempts=0;
   for(let pageNo=0;pageNo<ESMA_PAGES_PER_RUN;pageNo++){
     const params=new URLSearchParams({
       q:"{!join from=id to=_root_}+(ae_entityTypeCode:MIF)",
@@ -502,7 +508,8 @@ async function scanEsmaMifidSource(env,source) {
         method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:candidateRows
       });
       for(const item of candidates){
-        if(publicPlatformsAdded>=ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN)break;
+        if(publicPlatformsAdded>=ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN||publicationAttempts>=ESMA_MAX_PUBLICATION_ATTEMPTS_PER_RUN)break;
+        publicationAttempts++;
         const entitySource={...source,regulator_name:item.regulator_name,jurisdiction:item.jurisdiction,country_code:item.country_code,registry_url:apiUrl};
         const added=await publishUnverifiedDiscoveryPlatform(env,entitySource,item);
         if(added.added)publicPlatformsAdded++;
