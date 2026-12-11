@@ -198,7 +198,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add -- components/
+          git add -- components/ lib/ingestion/feed-parser.mjs
           git commit -m "fix: apply verified AI frontend repair"
           git push origin "$branch"
           PR_BODY="$(cat <<EOF
@@ -207,12 +207,12 @@ jobs:
           ${REPAIR_DIAGNOSIS}
 
           ## 自动验证
-          - AI 补丁仅允许修改白名单中的现有前端组件。
+          - AI 补丁仅允许修改白名单中的现有前端组件，或单一 RSS/Atom 解析模块 `lib/ingestion/feed-parser.mjs`；解析测试只读。
           - 补丁通过路径和操作类型校验。
           - 全部 Node 测试、语法检查及 Next.js 生产构建已重新通过。
 
           ## 安全边界
-          本 PR 不会自动合并或部署。认证、后台 API、数据库、监管核验、Worker 和工作流文件均不允许由本自动修复器修改。
+          本 PR 不会自动合并或部署。认证、后台 API、数据库、资讯筛查/自动发布、监管核验、平台状态、Worker 和工作流文件均不允许由本自动修复器修改。
           EOF
           )"
           gh pr create --base main --head "$branch" --title "AI 自动巡检修复：前端组件" --body "$PR_BODY"
