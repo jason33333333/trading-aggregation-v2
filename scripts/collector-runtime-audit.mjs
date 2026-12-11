@@ -21,7 +21,7 @@ export function evaluateCollectorHealth({ researchRuns = [], regulatorSources = 
   const failedResearch = researchRuns.filter(row => row.status === "failed");
   if (failedResearch.length >= 2) findings.push({
     severity: "warning", area: "平台资料研究", message: "过去 24 小时出现至少 2 次失败。",
-    evidence: failedResearch.slice(0, 5).map(row => `${row.started_at}: ${row.error_summary || "无错误摘要"}`).join("\\n")
+    evidence: failedResearch.slice(0, 5).map(row => `${row.started_at}: ${row.error_summary || "无错误摘要"}`).join("\n")
   });
 
   const staleRegulators = regulatorSources.filter(row =>
@@ -54,7 +54,7 @@ export function evaluateCollectorHealth({ researchRuns = [], regulatorSources = 
   if (failedIngestion.length >= 5) findings.push({
     severity: "warning", area: "金融资讯采集",
     message: "过去 24 小时累计失败达到 5 次；需检查来源级失败分布。",
-    evidence: failedIngestion.slice(0, 8).map(row => `${row.source_key_snapshot}: ${row.started_at}: ${row.error_summary || "无错误摘要"}`).join("\\n")
+    evidence: failedIngestion.slice(0, 8).map(row => `${row.source_key_snapshot}: ${row.started_at}: ${row.error_summary || "无错误摘要"}`).join("\n")
   });
 
   return {
@@ -112,15 +112,15 @@ const lines = [
   ...Object.entries(report.metrics).map(([key, value]) => `- ${key}: ${value ?? "无"}`),
   "",
   `## 异常项（${report.findings.length}）`,
-  ...(report.findings.length ? report.findings.map((item, index) => `${index + 1}. [${item.severity}] **${item.area}**：${item.message}\\n   证据：${item.evidence}`) : ["未发现超过阈值的运行异常。"]),
+  ...(report.findings.length ? report.findings.map((item, index) => `${index + 1}. [${item.severity}] **${item.area}**：${item.message}\n   证据：${item.evidence}`) : ["未发现超过阈值的运行异常。"]),
   "",
   "本审计只读数据库运行记录，不修改来源状态、平台核验状态、候选记录或资讯发布状态。"
 ];
-const markdown = lines.join("\\n");
-if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown + "\\n");
+const markdown = lines.join("\n");
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown + "\n");
 if (process.env.GITHUB_OUTPUT) {
-  fs.appendFileSync(process.env.GITHUB_OUTPUT, `findings_count=${report.findings.length}\\n`);
-  fs.appendFileSync(process.env.GITHUB_OUTPUT, `report<<REPORT\\n${markdown}\\nREPORT\\n`);
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, `findings_count=${report.findings.length}\n`);
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, `report<<REPORT\n${markdown}\nREPORT\n`);
 }
 console.log(markdown);
 
