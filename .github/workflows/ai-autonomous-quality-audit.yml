@@ -1,0 +1,232 @@
+name: AI autonomous quality audit and safe repair
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ai-autonomous-quality-audit.yml"
+      - ".github/workflows/build.yml"
+      - "scripts/ai-autofix-components.mjs"
+      - "test/ai-autofix-components.test.mjs"
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+  issues: write
+  models: read
+
+concurrency:
+  group: ai-autonomous-quality-audit
+  cancel-in-progress: false
+
+jobs:
+  audit-and-repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        id: install
+        run: npm ci
+        continue-on-error: true
+
+      - name: Run repository tests, build and live health checks
+        id: quality
+        shell: bash
+        run: |
+          set +e
+          LOG=/tmp/ai-audit.log
+          : > "$LOG"
+          status=0
+          run_check() {
+            echo -e "\\n===== $* =====" | tee -a "$LOG"
+            "$@" >> "$LOG" 2>&1
+            code=$?
+            if [ "$code" -eq 0 ]; then
+              echo "PASS: $*" | tee -a "$LOG"
+            else
+              echo "FAIL ($code): $*" | tee -a "$LOG"
+              status=1
+            fi
+          }
+
+          if [ "${{ steps.install.outcome }}" != "success" ]; then
+            echo "FAIL: npm ci did not complete successfully." | tee -a "$LOG"
+            status=1
+          else
+            run_check node --check workers/news-collector/index.mjs
+            run_check node --check workers/platform-download-crawler/index.mjs
+            run_check node --check workers/platform-profile-research-crawler/index.mjs
+            mapfile -d '' test_files < <(find test -type f -name '*.test.mjs' -print0)
+            if [ "${#test_files[@]}" -gt 0 ]; then
+              run_check node --test "${test_files[@]}"
+            else
+              echo "FAIL: no test files were found." | tee -a "$LOG"
+              status=1
+            fi
+            export NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co
+            export NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-placeholder-anon-key
+            run_check npm run build
+          fi
+
+          for route in / /platforms /news /academy /charts; do
+            code="$(curl --location --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 25 "https://trading-aggregation-v2.bruno19353883732.workers.dev$route" 2>>"$LOG")"
+            if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then
+              echo "PASS: live route $route returned $code" | tee -a "$LOG"
+            else
+              echo "FAIL: live route $route returned ${code:-no response}" | tee -a "$LOG"
+              status=1
+            fi
+          done
+
+          health="$(curl --fail --silent --show-error --max-time 20 https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health 2>>"$LOG")"
+          if printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);process.exit(x.ok===true&&x.aiEnabled===true&&x.databaseConfigured===true?0:1)}catch{process.exit(1)}})'; then
+            echo "PASS: platform research Worker health, AI and database bindings" | tee -a "$LOG"
+          else
+            echo "FAIL: platform research Worker health or required bindings are unavailable" | tee -a "$LOG"
+            status=1
+          fi
+
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -eq 0 ]; then
+            {
+              echo "## AI 自动巡检：正常"
+              echo "仓库语法、测试、生产构建、网站关键页面及平台研究 Worker 健康检查均通过。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## AI 自动巡检：发现异常"
+              echo "已收集测试、构建和生产页面检查结果，进入受限 AI 修复流程。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Ask AI to prepare a guarded frontend repair
+        id: repair
+        if: steps.quality.outputs.status == '1'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AI_AUDIT_LOG: /tmp/ai-audit.log
+        run: node scripts/ai-autofix-components.mjs
+
+      - name: Re-run tests and production build after AI repair
+        id: verify
+        if: steps.quality.outputs.status == '1' && steps.repair.outputs.applied == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --check
+          node --check workers/news-collector/index.mjs
+          node --check workers/platform-download-crawler/index.mjs
+          node --check workers/platform-profile-research-crawler/index.mjs
+          mapfile -d '' test_files < <(find test -type f -name '*.test.mjs' -print0)
+          node --test "${test_files[@]}"
+          NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-placeholder-anon-key npm run build
+          for route in / /platforms /news /academy /charts; do
+            code="$(curl --location --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 25 "https://trading-aggregation-v2.bruno19353883732.workers.dev$route")"
+            [[ "$code" =~ ^2[0-9][0-9]$ ]] || { echo "Live route $route still fails with $code"; exit 1; }
+          done
+          health="$(curl --fail --silent --show-error --max-time 20 https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health)"
+          printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);process.exit(x.ok===true&&x.aiEnabled===true&&x.databaseConfigured===true?0:1)}catch{process.exit(1)}})'
+
+      - name: Create a reviewable AI repair pull request
+        id: create_pr
+        continue-on-error: true
+        if: steps.quality.outputs.status == '1' && steps.repair.outputs.applied == 'true' && steps.verify.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPAIR_FILES: ${{ steps.repair.outputs.files }}
+          REPAIR_DIAGNOSIS: ${{ steps.repair.outputs.diagnosis }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch="ai/quality-autofix-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -- components/
+          git commit -m "fix: apply verified AI frontend repair"
+          git push origin "$branch"
+          PR_BODY="$(cat <<EOF
+          ## 自动巡检发现的问题
+
+          ${REPAIR_DIAGNOSIS}
+
+          ## 自动验证
+          - AI 补丁仅允许修改白名单中的现有前端组件。
+          - 补丁通过路径和操作类型校验。
+          - 全部 Node 测试、语法检查及 Next.js 生产构建已重新通过。
+
+          ## 安全边界
+          本 PR 不会自动合并或部署。认证、后台 API、数据库、监管核验、Worker 和工作流文件均不允许由本自动修复器修改。
+          EOF
+          )"
+          gh pr create --base main --head "$branch" --title "AI 自动巡检修复：前端组件" --body "$PR_BODY"
+          gh workflow run build.yml --ref "$branch"
+
+      - name: Record unresolved findings for the AI engineering desk
+        if: always() && steps.quality.outputs.status == '1' && (steps.repair.outputs.applied != 'true' || steps.verify.outcome != 'success' || steps.create_pr.outcome == 'failure')
+        uses: actions/github-script@v7
+        env:
+          REPAIR_REASON: ${{ steps.repair.outputs.reason }}
+          CREATE_PR_OUTCOME: ${{ steps.create_pr.outcome }}
+        with:
+          script: |
+            const fs = require("fs");
+            const title = "[AI自动巡检] 质量检查发现待处理问题";
+            const log = fs.existsSync("/tmp/ai-audit.log")
+              ? fs.readFileSync("/tmp/ai-audit.log", "utf8").slice(-7000)
+              : "巡检日志未生成。";
+            const repairReason = process.env.REPAIR_REASON || (process.env.CREATE_PR_OUTCOME === "failure" ? "AI 补丁复测已通过，但 GitHub 未能自动创建 PR 或触发复测工作流；请检查仓库 Actions 权限设置。" : "未能生成通过安全校验的修复补丁，或复测未通过。");
+            const runUrl = "https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId;
+            const body = [
+              "## 自动巡检发现异常",
+              "",
+              "- 工作流运行：" + runUrl,
+              "- Commit：" + context.sha,
+              "- AI 修复结果：" + (repairReason || "未能生成通过安全校验的修复补丁，或复测未通过。"),
+              "",
+              "## 检查日志（末尾）",
+              "```text",
+              log,
+              "```",
+              "",
+              "此任务由定时质量巡检创建。请在管理员 AI 工程任务中心读取仓库代码并分析。AI 自动修复当前仅允许修改白名单前端组件；涉及 API、数据库、监管核验或 Worker 的问题必须由受控工程流程处理。"
+            ].join("\n");
+            const open = await github.rest.issues.listForRepo({
+              ...context.repo, state: "open", per_page: 100
+            });
+            const existing = open.data.find(issue => !issue.pull_request && issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                ...context.repo, issue_number: existing.number,
+                body: "本轮再次检测到问题。\n\n" + body
+              });
+              core.notice("Updated existing audit issue #" + existing.number);
+            } else {
+              const created = await github.rest.issues.create({
+                ...context.repo, title, body
+              });
+              core.notice("Created audit issue #" + created.data.number);
+            }
+            await core.summary
+              .addHeading("AI 自动巡检：需要人工工程处理")
+              .addLink("打开本轮运行记录", runUrl)
+              .addParagraph(repairReason || "AI 未能安全修复，已创建或更新 GitHub Issue。")
+              .write();
