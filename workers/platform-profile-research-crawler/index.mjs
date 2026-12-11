@@ -13,6 +13,7 @@ const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
 const PAGE_TIMEOUT_MS = 12_000;
+const DB_REQUEST_TIMEOUT_MS = 20_000;
 const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const MAX_AI_CONTEXT_CHARS = 20_000;
 const KEYWORDS = /(regulat|license|licen[cs]e|legal|entity|about|company|fee|pricing|spread|commission|swap|instrument|product|market|execution|slippage|deposit|withdraw|risk|complaint|terms|account)/i;
@@ -168,7 +169,7 @@ async function db(env,path,options={}) {
   const res=await fetch(url,{method:options.method||"GET",headers:{
     apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json",
     ...(options.prefer?{Prefer:options.prefer}:{})
-  },body:options.body===undefined?undefined:JSON.stringify(options.body)});
+  },body:options.body===undefined?undefined:JSON.stringify(options.body),signal:AbortSignal.timeout(DB_REQUEST_TIMEOUT_MS)});
   const raw=await res.text();if(!res.ok)throw new Error("Supabase "+res.status+": "+raw.slice(0,180));
   return raw?JSON.parse(raw):null;
 }

@@ -36,7 +36,7 @@ jobs:
           node-version: 22
       - name: Test audit thresholds
         run: node --test test/collector-runtime-audit.test.mjs
-      - name: Read-only collector runtime audit
+      - name: Collector runtime audit and stale-run cleanup
         if: github.event_name != 'pull_request'
         id: audit
         env:
@@ -59,7 +59,7 @@ jobs:
               "",
               "工作流记录：" + runUrl,
               "",
-              "此任务由只读巡检创建。AI/工程流程可据证据诊断并提出代码修复 PR；不得自动修改监管核验状态、平台 verified 状态、来源授权状态或资讯自动发布规则。"
+              "此任务由自动巡检创建。巡检以只读检查为主，仅对超过 45 分钟且没有结束时间的平台研究遗留运行记录执行条件清理；AI/工程流程可据证据诊断并提出代码修复 PR，不得自动修改监管核验状态、平台 verified 状态、来源授权状态或资讯自动发布规则。"
             ].join("\n");
             const open = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
             const existing = open.data.find(issue => !issue.pull_request && issue.title === title);
