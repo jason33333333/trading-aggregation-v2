@@ -47,7 +47,20 @@ jobs:
           cp .upstream/wickline/LICENSE public/wickline/LICENSE
           test -s public/wickline/index.html
           test -s public/wickline/LICENSE
-          echo "Wickline static app staged at /wickline/"
+          # The upstream page uses relative css/, js/ and favicon paths. Set an
+          # explicit base so those requests stay under /wickline/ when embedded.
+          python3 - <<'PY'
+          from pathlib import Path
+          page = Path("public/wickline/index.html")
+          html = page.read_text()
+          if '<base href="/wickline/">' not in html:
+              html = html.replace('<meta name="viewport"', '<base href="/wickline/">\n  <meta name="viewport"', 1)
+          html = html.replace("base-uri 'none'", "base-uri 'self'", 1)
+          page.write_text(html)
+          PY
+          grep -q '<base href="/wickline/">' public/wickline/index.html
+          grep -q "base-uri 'self'" public/wickline/index.html
+          echo "Wickline static app staged with an explicit /wickline/ asset base."
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -142,7 +155,7 @@ jobs:
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          for path in /wickline/ /wickline/index.html /wickline/js/app.js /wickline/css/style.css /wickline/css/community.css /wickline/css/options.css; do
+          for path in /wickline/ /wickline/index.html /wickline/js/app.js /wickline/js/first-paint.js /wickline/css/style.css /wickline/css/community.css /wickline/css/options.css; do
             echo "Checking $path"
             body="$(mktemp)"
             status="$(curl --silent --show-error --location --retry 12 --retry-delay 5 --retry-all-errors -o "$body" -w '%{http_code}' "$BASE_URL$path")"
