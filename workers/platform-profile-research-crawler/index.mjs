@@ -447,7 +447,7 @@ export function parseEsmaInvestmentFirmDocs(docs=[]) {
 export function getEsmaRetryDelayMs(status,retryAfter,attempt) {
   if(![429,500,502,503,504].includes(Number(status))||attempt>=2)return null;
   const raw=String(retryAfter||"").trim();
-  let requested=Number(raw)*1000;
+  let requested=raw?Number(raw)*1000:NaN;
   if(raw&&!Number.isFinite(requested)){
     const date=Date.parse(raw);
     requested=Number.isFinite(date)?date-Date.now():NaN;
