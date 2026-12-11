@@ -20,7 +20,7 @@ test("abandoned research run records are grouped into one actionable finding", (
     error_summary: "Watchdog: stale run record closed."
   }));
   const result = evaluateCollectorHealth({
-    researchRuns: abandoned, abandonedResearchRuns: abandoned, regulatorSources: [], ingestionRuns: []
+    researchRuns: [{ id: "latest", status: "succeeded", started_at: fresh }, ...abandoned], abandonedResearchRuns: abandoned, regulatorSources: [], ingestionRuns: []
   }, now);
   assert.equal(result.findings.filter(x => x.area === "平台资料研究").length, 1);
   assert.equal(result.metrics.researchAbandonedRuns, 67);
