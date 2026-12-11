@@ -748,7 +748,7 @@ export function parseCysecInvestmentFirmCandidates(html, pageUrl) {
   if (sourceUrl.hostname !== "www.cysec.gov.cy" || !sourceUrl.pathname.includes("/entities/investment-firms/cypriot")) {
     throw new Error("CySEC adapter requires the official CySEC Cypriot investment-firms register");
   }
-  const pattern = /<a\\b([^>]*?)href\\s*=\\s*(["'])(.*?)\\2([^>]*)>([\\s\\S]*?)<\\/a\\s*>/gi;
+  const pattern = /<a\b([^>]*?)href\s*=\s*(["'])(.*?)\2([^>]*)>([\s\S]*?)<\/a\s*>/gi;
   const anchors = [];
   let match;
   while ((match = pattern.exec(String(html || "")))) {
@@ -756,7 +756,7 @@ export function parseCysecInvestmentFirmCandidates(html, pageUrl) {
     try { href = new URL(match[3], pageUrl).href; } catch { continue; }
     const target = new URL(href);
     if (target.hostname !== "www.cysec.gov.cy" ||
-      !/^\\/en-GB\\/entities\\/investment-firms\\/cypriot\\/\\d+\\/?$/i.test(target.pathname)) continue;
+      !/^\/en-GB\/entities\/investment-firms\/cypriot\/\d+\/?$/i.test(target.pathname)) continue;
     anchors.push({ start: match.index, end: pattern.lastIndex, href: target.href, name: decodeText(match[5]).trim() });
   }
   const candidates = [];
@@ -764,8 +764,8 @@ export function parseCysecInvestmentFirmCandidates(html, pageUrl) {
     const anchor = anchors[i];
     const nextStart = anchors[i + 1]?.start ?? String(html || "").length;
     const details = decodeText(String(html || "").slice(anchor.end, nextStart)).slice(0, 1600);
-    const licence = details.match(/Licence\\s+Number\\s*:\\s*([A-Z0-9./-]+)/i)?.[1] || "";
-    const companyNumber = details.match(/Company\\s+Registration\\s+Number\\s*:\\s*([A-Z0-9\\s-]{3,40})/i)?.[1]?.trim() || "";
+    const licence = details.match(/Licence\s+Number\s*:\s*([A-Z0-9./-]+)/i)?.[1] || "";
+    const companyNumber = details.match(/Company\s+Registration\s+Number\s*:\s*([A-Z0-9\s-]{3,40})/i)?.[1]?.trim() || "";
     if (anchor.name.length < 3 || !licence) continue;
     const quote = (anchor.name + " Licence Number: " + licence).slice(0, 700);
     candidates.push({
