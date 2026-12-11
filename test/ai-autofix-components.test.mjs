@@ -44,7 +44,7 @@ test("accepts a minimal patch to the exact pure feed parser file", () => {
     "@@ -1 +1 @@",
     "-old",
     "+new"
-  ].join("\\n");
+  ].join("\n");
   assert.deepEqual(validateUnifiedDiff(patch), { ok: true, files: ["lib/ingestion/feed-parser.mjs"] });
 });
 
