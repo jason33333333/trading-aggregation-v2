@@ -130,6 +130,12 @@ jobs:
           mapfile -d '' test_files < <(find test -type f -name '*.test.mjs' -print0)
           node --test "${test_files[@]}"
           NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-placeholder-anon-key npm run build
+          for route in / /platforms /news /academy /charts; do
+            code="$(curl --location --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 25 "https://trading-aggregation-v2.bruno19353883732.workers.dev$route")"
+            [[ "$code" =~ ^2[0-9][0-9]$ ]] || { echo "Live route $route still fails with $code"; exit 1; }
+          done
+          health="$(curl --fail --silent --show-error --max-time 20 https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health)"
+          printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);process.exit(x.ok===true&&x.aiEnabled===true&&x.databaseConfigured===true?0:1)}catch{process.exit(1)}})'
 
       - name: Create a reviewable AI repair pull request
         if: steps.quality.outputs.status == '1' && steps.repair.outputs.applied == 'true' && steps.verify.outcome == 'success'
