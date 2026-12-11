@@ -41,7 +41,7 @@ jobs:
 
       - name: Install dependencies
         id: install
-        run: npm ci
+        run: npm install --no-audit --no-fund
         continue-on-error: true
 
       - name: Run repository tests, build and live health checks
