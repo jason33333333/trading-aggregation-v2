@@ -33,7 +33,7 @@ export function extractUnifiedDiff(response) {
 
 export function validateUnifiedDiff(patch) {
   if (!patch || patch.length > MAX_PATCH_CHARS) return { ok: false, reason: "补丁为空或超过长度限制。" };
-  if (/GIT binary patch|new file mode|deleted file mode|rename from|rename to|copy from|copy to|\x00/.test(patch)) {
+  if (/GIT binary patch|new file mode|deleted file mode|rename from|rename to|copy from|copy to|old mode|new mode|\x00/.test(patch)) {
     return { ok: false, reason: "补丁包含不允许的二进制、新建、删除或重命名操作。" };
   }
   const headers = [...patch.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm)];
@@ -46,6 +46,10 @@ export function validateUnifiedDiff(patch) {
     files.push(match[1]);
   }
   const targets = [...patch.matchAll(/^\+\+\+ b\/(.+)$/gm)].map(match => match[1]);
+  const originals = [...patch.matchAll(/^--- a\/(.+)$/gm)].map(match => match[1]);
+  if (originals.length !== files.length || originals.some((original, index) => original !== files[index])) {
+    return { ok: false, reason: "补丁包含新建/删除文件或源文件路径不一致。" };
+  }
   if (targets.length !== files.length || targets.some((target, index) => target !== files[index])) {
     return { ok: false, reason: "补丁目标文件头不一致。" };
   }
