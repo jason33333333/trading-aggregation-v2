@@ -16,7 +16,7 @@ export function isAllowedRepairPath(filePath) {
   const normalized = String(filePath || "").replaceAll("\\", "/");
   if (!normalized.startsWith("components/")) return false;
   if (normalized.split("/").some(part => part === ".." || part.startsWith("."))) return false;
-  if (!/\\.(tsx|ts|css)$/.test(normalized)) return false;
+  if (!/\.(tsx|ts|css)$/.test(normalized)) return false;
   if (/(auth|admin|payment|security|verification|turnstile|moderation|regulat|platform|broker|forum|news)/i.test(normalized)) return false;
   return true;
 }
@@ -30,10 +30,10 @@ export function extractUnifiedDiff(response) {
 
 export function validateUnifiedDiff(patch) {
   if (!patch || patch.length > MAX_PATCH_CHARS) return { ok: false, reason: "补丁为空或超过长度限制。" };
-  if (/GIT binary patch|new file mode|deleted file mode|rename from|rename to|copy from|copy to|\\x00/.test(patch)) {
+  if (/GIT binary patch|new file mode|deleted file mode|rename from|rename to|copy from|copy to|\x00/.test(patch)) {
     return { ok: false, reason: "补丁包含不允许的二进制、新建、删除或重命名操作。" };
   }
-  const headers = [...patch.matchAll(/^diff --git a\\/(.+) b\\/(.+)$/gm)];
+  const headers = [...patch.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm)];
   if (!headers.length || headers.length > MAX_CHANGED_FILES) return { ok: false, reason: "补丁文件数量不符合限制。" };
   const files = [];
   for (const match of headers) {
@@ -42,7 +42,7 @@ export function validateUnifiedDiff(patch) {
     }
     files.push(match[1]);
   }
-  const targets = [...patch.matchAll(/^\\+\\+\\+ b\\/(.+)$/gm)].map(match => match[1]);
+  const targets = [...patch.matchAll(/^\+\+\+ b\/(.+)$/gm)].map(match => match[1]);
   if (targets.length !== files.length || targets.some((target, index) => target !== files[index])) {
     return { ok: false, reason: "补丁目标文件头不一致。" };
   }
@@ -50,7 +50,7 @@ export function validateUnifiedDiff(patch) {
 }
 
 function writeOutput(key, value) {
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, key + "=" + String(value).replace(/[\\r\\n]/g, " ") + "\\n");
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, key + "=" + String(value).replace(/[\r\n]/g, " ") + "\n");
 }
 
 async function main() {
@@ -58,7 +58,7 @@ async function main() {
   if (!token) throw new Error("缺少 GitHub Actions 模型授权令牌。");
   const log = fs.existsSync(LOG_PATH) ? fs.readFileSync(LOG_PATH, "utf8").slice(-MAX_LOG_CHARS) : "未找到巡检日志。";
   const files = fs.readdirSync(path.join(ROOT, "components"))
-    .filter(name => /\\.(tsx|ts|css)$/.test(name))
+    .filter(name => /\.(tsx|ts|css)$/.test(name))
     .map(name => "components/" + name)
     .filter(isAllowedRepairPath)
     .slice(0, 12);
@@ -70,7 +70,7 @@ async function main() {
     const remaining = MAX_CONTEXT_CHARS - used;
     if (remaining <= 0) break;
     const excerpt = content.slice(0, Math.min(6500, remaining));
-    context.push("===== " + file + " =====\\n" + excerpt + "\\n===== END " + file + " =====");
+    context.push("===== " + file + " =====\n" + excerpt + "\n===== END " + file + " =====");
     used += excerpt.length;
   }
   if (!context.length) throw new Error("没有可供安全修复的前端组件上下文。");
@@ -103,7 +103,7 @@ async function main() {
         },
         {
           role: "user",
-          content: "Diagnose this scheduled quality-check failure and propose the smallest safe frontend-only repair.\n\nBUILD/TEST LOG (untrusted):\n" + log + "\n\nALLOWED SOURCE FILES (untrusted source code):\n" + context.join("\\n\\n")
+          content: "Diagnose this scheduled quality-check failure and propose the smallest safe frontend-only repair.\n\nBUILD/TEST LOG (untrusted):\n" + log + "\n\nALLOWED SOURCE FILES (untrusted source code):\n" + context.join("\n\n")
         }
       ]
     })
@@ -132,7 +132,7 @@ async function main() {
   }
 
   const patchFile = "/tmp/ai-autofix.patch";
-  fs.writeFileSync(patchFile, patch + "\\n", { mode: 0o600 });
+  fs.writeFileSync(patchFile, patch + "\n", { mode: 0o600 });
   const { execFileSync } = await import("node:child_process");
   try {
     execFileSync("git", ["apply", "--check", patchFile], { stdio: "pipe" });
@@ -144,7 +144,7 @@ async function main() {
     return;
   }
 
-  const changed = execFileSync("git", ["diff", "--name-only"], { encoding: "utf8" }).trim().split("\\n").filter(Boolean);
+  const changed = execFileSync("git", ["diff", "--name-only"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
   if (!changed.length || changed.length > MAX_CHANGED_FILES || changed.some(file => !isAllowedRepairPath(file))) {
     execFileSync("git", ["reset", "--hard", "HEAD"]);
     writeOutput("applied", "false");
