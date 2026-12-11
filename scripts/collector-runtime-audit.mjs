@@ -21,7 +21,7 @@ export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRu
   if (abandonedResearchRuns.length) findings.push({
     severity: "warning", area: "平台资料研究",
     message: `已将 ${abandonedResearchRuns.length} 条超过 45 分钟且没有结束时间的遗留运行记录标记为失败；这说明任务未正常完成记录，但不单独证明 Worker 的具体中断原因。`,
-    evidence: abandonedResearchRuns.slice(0, 8).map(row => `run=${row.id}; started_at=${row.started_at}`).join("\\n")
+    evidence: abandonedResearchRuns.slice(0, 8).map(row => `run=${row.id}; started_at=${row.started_at}`).join("\n")
   });
   const failedResearch = researchRuns.filter(row => row.status === "failed" && !String(row.error_summary || "").startsWith("Watchdog:"));
   if (failedResearch.length >= 2) findings.push({
