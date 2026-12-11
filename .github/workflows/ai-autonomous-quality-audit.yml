@@ -75,7 +75,9 @@ jobs:
             echo "FAIL: npm install did not complete successfully." | tee -a "$LOG"
             status=1
           else
-            mapfile -d '' worker_files < <(find workers -type f -name '*.mjs' -print0)
+            run_check node --check scripts/ai-autofix-components.mjs
+            node --check scripts/ai-autofix-components.mjs
+          mapfile -d '' worker_files < <(find workers -type f -name '*.mjs' -print0)
             if [ "${#worker_files[@]}" -gt 0 ]; then
               for worker_file in "${worker_files[@]}"; do
                 run_check node --check "$worker_file"
@@ -265,5 +267,5 @@ jobs:
             await core.summary
               .addHeading("AI 自动巡检：需要人工工程处理")
               .addLink("打开本轮运行记录", runUrl)
-              .addParagraph(repairReason || "AI 未能安全修复，已创建或更新 GitHub Issue。")
+              .addRaw("\n\n" + (repairReason || "AI 未能安全修复，已创建或更新 GitHub Issue。"))
               .write();

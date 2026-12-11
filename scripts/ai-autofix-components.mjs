@@ -120,7 +120,17 @@ async function main() {
     const detail = (await response.text()).slice(0, 800);
     throw new Error("GitHub Models 请求失败 HTTP " + response.status + ": " + detail);
   }
-  const payload = await response.json();
+  const responseText = await response.text();
+  let payload;
+  try {
+    payload = JSON.parse(responseText);
+  } catch {
+    const detail = responseText.replace(/\s+/g, " ").slice(0, 240) || "empty response";
+    writeOutput("applied", "false");
+    writeOutput("reason", "GitHub Models 返回非 JSON 响应（HTTP " + response.status + "）：" + detail);
+    console.error("GitHub Models returned a non-JSON response: " + detail);
+    return;
+  }
   const answer = payload?.choices?.[0]?.message?.content;
   if (typeof answer !== "string" || !answer.trim() || answer.includes("NO_SAFE_PATCH")) {
     writeOutput("applied", "false");
