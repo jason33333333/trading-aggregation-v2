@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan } from "../workers/platform-profile-research-crawler/index.mjs";
+import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate } from "../workers/platform-profile-research-crawler/index.mjs";
 
 test("only follows HTTPS links on official host and subdomains",()=>{
  const html='<a href="/regulation">Regulation</a><a href="https://support.example.com/fees">Fees</a><a href="https://other.example.net/license">License</a><a href="http://example.com/about">About</a>';
@@ -297,4 +297,17 @@ test("generic regulator scans are not successful when a page loads without evide
  assert.equal(isUsableGenericRegisterScan({aiStatus:"completed",candidatesReceived:3,candidatesAdded:0}),false);
  assert.equal(isUsableGenericRegisterScan({aiStatus:"ai_binding_unavailable",candidatesReceived:0,candidatesAdded:0}),false);
  assert.equal(isUsableGenericRegisterScan({aiStatus:"completed",candidatesReceived:3,candidatesAdded:1}),true);
+});
+
+
+test("generic regulator candidate validation skips an invalid first AI candidate and selects the next evidence-backed firm",()=>{
+ const text="Example Capital Ltd Licence Number: 123/45; Sample Markets Plc Licence Number: 678/90";
+ const rows=[
+  {candidate_name:"Invented Broker",legal_entity_name:"Invented Broker Ltd",evidence_quote:"Invented Broker Ltd Licence Number: 999/99",registration_number:"999/99"},
+  {candidate_name:"Example Capital Ltd",legal_entity_name:"Example Capital Ltd",evidence_quote:"Example Capital Ltd Licence Number: 123/45",registration_number:"123/45"}
+ ];
+ const selected=selectEvidenceValidatedRegulatoryCandidate(rows,text,0);
+ assert.equal(selected.index,1);
+ assert.equal(selected.candidate.registration_number,"123/45");
+ assert.equal(selectEvidenceValidatedRegulatoryCandidate(rows,"no matching firms",0),null);
 });
