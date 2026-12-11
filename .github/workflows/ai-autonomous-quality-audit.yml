@@ -75,7 +75,9 @@ jobs:
             echo "FAIL: npm install did not complete successfully." | tee -a "$LOG"
             status=1
           else
-            mapfile -d '' worker_files < <(find workers -type f -name '*.mjs' -print0)
+            run_check node --check scripts/ai-autofix-components.mjs
+            node --check scripts/ai-autofix-components.mjs
+          mapfile -d '' worker_files < <(find workers -type f -name '*.mjs' -print0)
             if [ "${#worker_files[@]}" -gt 0 ]; then
               for worker_file in "${worker_files[@]}"; do
                 run_check node --check "$worker_file"
