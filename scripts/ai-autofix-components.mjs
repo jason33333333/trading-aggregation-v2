@@ -25,8 +25,10 @@ export function extractUnifiedDiff(response) {
   const value = String(response || "");
   const start = value.indexOf("diff --git ");
   if (start < 0) return "";
-  return value.slice(start).trim();
-}
+  let diff = value.slice(start);
+  const closingFence = diff.lastIndexOf("\n```");
+  if (closingFence >= 0) diff = diff.slice(0, closingFence);
+  return diff.trim();
 
 export function validateUnifiedDiff(patch) {
   if (!patch || patch.length > MAX_PATCH_CHARS) return { ok: false, reason: "补丁为空或超过长度限制。" };
