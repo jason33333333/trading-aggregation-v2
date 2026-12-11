@@ -118,15 +118,17 @@ test("daily platform scan selection respects the 24-hour due window",async()=>{
  ];
  assert.deepEqual(selectPlatformsForBatch(platforms,states,10,now,24*60*60*1000).map(x=>x.id),["new","old"]);
 });
-test("regulator source selection prioritizes never-scanned sources and skips sources checked within 24 hours",async()=>{
+test("regulator source selection retries failures after one hour and prioritizes them without retrying too frequently",async()=>{
  const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const now=Date.parse("2026-12-10T12:00:00Z");
  const sources=[
-  {source_key:"recent",last_scan_status:"success",last_checked_at:"2026-12-10T11:00:00Z"},
+  {source_key:"recent-success",last_scan_status:"success",last_checked_at:"2026-12-10T11:00:00Z"},
   {source_key:"never",last_scan_status:"never_scanned",last_checked_at:"2026-12-10T11:00:00Z"},
-  {source_key:"old",last_scan_status:"failed",last_checked_at:"2026-12-09T11:59:59Z"}
+  {source_key:"failed-due",last_scan_status:"failed",last_checked_at:"2026-12-10T10:30:00Z"},
+  {source_key:"failed-cooldown",last_scan_status:"failed",last_checked_at:"2026-12-10T11:30:00Z"},
+  {source_key:"old-failed",last_scan_status:"failed",last_checked_at:"2026-12-09T11:59:59Z"}
  ];
- assert.deepEqual(selectDueRegulatorSources(sources,now).map(x=>x.source_key),["never","old"]);
+ assert.deepEqual(selectDueRegulatorSources(sources,now).map(x=>x.source_key),["never","old-failed","failed-due"]);
 });
 
 test("ESMA retries only transient throttling and server errors with bounded delays",async()=>{

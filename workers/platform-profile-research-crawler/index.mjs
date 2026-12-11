@@ -4,6 +4,7 @@ const MAX_PLATFORM_SCAN_BATCH = 20;
 const MAX_REGULATOR_SOURCE_BATCH = 10;
 const DAILY_SCAN_INTERVAL_MINUTES = 15;
 const DAILY_SCAN_AGE_MS = 24 * 60 * 60 * 1000;
+const FAILED_REGULATOR_RETRY_AGE_MS = 60 * 60 * 1000;
 const ESMA_PAGE_SIZE = 1000;
 const ESMA_PAGES_PER_RUN = 5;
 const ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN = 15;
@@ -74,11 +75,13 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     if(source.lookup_method==="bafin_company_database"&&adapterCursor>0)return true;
     if(source.last_scan_status==="never_scanned"||!source.last_checked_at)return true;
     const checkedAt=Date.parse(source.last_checked_at);
-    return !Number.isFinite(checkedAt)||nowMs-checkedAt>=minimumAgeMs;
+    if(!Number.isFinite(checkedAt))return true;
+    const retryAge=source.last_scan_status==="failed"?FAILED_REGULATOR_RETRY_AGE_MS:minimumAgeMs;
+    return nowMs-checkedAt>=retryAge;
   }).sort((a,b)=>{
-    const aNever=a.last_scan_status==="never_scanned"?0:1;
-    const bNever=b.last_scan_status==="never_scanned"?0:1;
-    if(aNever!==bNever)return aNever-bNever;
+    const priority=source=>source.last_scan_status==="never_scanned"?0:source.last_scan_status==="failed"?1:2;
+    const priorityDiff=priority(a)-priority(b);
+    if(priorityDiff!==0)return priorityDiff;
     const at=a.last_checked_at?Date.parse(a.last_checked_at):0;
     const bt=b.last_checked_at?Date.parse(b.last_checked_at):0;
     return at-bt||a.source_key.localeCompare(b.source_key);
