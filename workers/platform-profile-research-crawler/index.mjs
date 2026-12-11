@@ -866,7 +866,9 @@ async function scanOfficialRegulatorSource(env,source){
     candidatesReceived=parsed.length;
     const discoveryOffset=Math.max(0,Number(source.discovery_offset)||0);
     const selected=selectEvidenceValidatedRegulatoryCandidate(parsed,text,discoveryOffset);
+    let selectedCandidateIndex=discoveryOffset;
     if(selected){
+      selectedCandidateIndex=selected.index;
       const candidate=selected.candidate;
       await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
         method:"POST",prefer:"resolution=merge-duplicates,return=minimal",
@@ -886,7 +888,7 @@ async function scanOfficialRegulatorSource(env,source){
     throw new Error("Official register page loaded but no firm entries passed evidence validation; page-read success is not a completed register scan (AI status: "+aiStatus+", candidates returned: "+candidatesReceived+", accepted: "+candidatesAdded+")");
   }
   const discoveryOffset=Math.max(0,Number(source.discovery_offset)||0);
-  const nextDiscoveryOffset=(discoveryOffset+1)%candidatesReceived;
+  const nextDiscoveryOffset=(selectedCandidateIndex+1)%candidatesReceived;
   await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
     method:"PATCH",prefer:"return=minimal",body:{last_checked_at:new Date().toISOString(),discovery_offset:nextDiscoveryOffset,last_scan_status:"success",last_scan_error:null,updated_at:new Date().toISOString()}
   });
