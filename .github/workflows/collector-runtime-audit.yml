@@ -60,6 +60,6 @@ jobs:
               await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
               core.notice("Updated collector audit issue #" + existing.number);
             } else {
-              const created = await github.rest.issues.create({ ...context.repo, title, body, labels: ["bug"] });
+              const created = await github.rest.issues.create({ ...context.repo, title, body });
               core.notice("Created collector audit issue #" + created.data.number);
             }
