@@ -35,17 +35,21 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node.js
+        id: setup_node
+        continue-on-error: true
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Install dependencies
         id: install
+        if: steps.setup_node.outcome == 'success'
         run: npm install --no-audit --no-fund
         continue-on-error: true
 
       - name: Run repository tests, build and live health checks
         id: quality
+        if: always()
         shell: bash
         run: |
           set +e
@@ -64,8 +68,11 @@ jobs:
             fi
           }
 
-          if [ "${{ steps.install.outcome }}" != "success" ]; then
-            echo "FAIL: npm ci did not complete successfully." | tee -a "$LOG"
+          if [ "${{ steps.setup_node.outcome }}" != "success" ]; then
+            echo "FAIL: Node.js setup did not complete successfully." | tee -a "$LOG"
+            status=1
+          elif [ "${{ steps.install.outcome }}" != "success" ]; then
+            echo "FAIL: npm install did not complete successfully." | tee -a "$LOG"
             status=1
           else
             run_check node --check workers/news-collector/index.mjs
@@ -116,7 +123,7 @@ jobs:
 
       - name: Ask AI to prepare a guarded frontend repair
         id: repair
-        if: steps.quality.outputs.status == '1'
+        if: steps.quality.outputs.status == '1' && steps.setup_node.outcome == 'success'
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -180,11 +187,12 @@ jobs:
           gh workflow run build.yml --ref "$branch"
 
       - name: Record unresolved findings for the AI engineering desk
-        if: always() && steps.quality.outputs.status == '1' && (steps.repair.outputs.applied != 'true' || steps.verify.outcome != 'success' || steps.create_pr.outcome == 'failure')
+        if: always() && (steps.quality.outputs.status == '1' || steps.setup_node.outcome == 'failure') && (steps.repair.outputs.applied != 'true' || steps.verify.outcome != 'success' || steps.create_pr.outcome == 'failure')
         uses: actions/github-script@v7
         env:
           REPAIR_REASON: ${{ steps.repair.outputs.reason }}
           CREATE_PR_OUTCOME: ${{ steps.create_pr.outcome }}
+          SETUP_NODE_OUTCOME: ${{ steps.setup_node.outcome }}
         with:
           script: |
             const fs = require("fs");
@@ -192,7 +200,7 @@ jobs:
             const log = fs.existsSync("/tmp/ai-audit.log")
               ? fs.readFileSync("/tmp/ai-audit.log", "utf8").slice(-7000)
               : "巡检日志未生成。";
-            const repairReason = process.env.REPAIR_REASON || (process.env.CREATE_PR_OUTCOME === "failure" ? "AI 补丁复测已通过，但 GitHub 未能自动创建 PR 或触发复测工作流；请检查仓库 Actions 权限设置。" : "未能生成通过安全校验的修复补丁，或复测未通过。");
+            const repairReason = process.env.REPAIR_REASON || (process.env.SETUP_NODE_OUTCOME === "failure" ? "Node.js 环境初始化失败，AI 修复未执行；请检查 Runner/Actions 环境。" : process.env.CREATE_PR_OUTCOME === "failure" ? "AI 补丁复测已通过，但 GitHub 未能自动创建 PR 或触发复测工作流；请检查仓库 Actions 权限设置。" : "未能生成通过安全校验的修复补丁，或复测未通过。");
             const runUrl = "https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId;
             const body = [
               "## 自动巡检发现异常",
