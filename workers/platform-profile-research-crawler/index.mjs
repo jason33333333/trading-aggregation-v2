@@ -814,6 +814,31 @@ async function scanCysecInvestmentFirmRegister(env, source) {
     public_platforms_added: publicPlatformsAdded, adapter: "cysec_html_register", next_offset: nextOffset };
 }
 
+export function selectEvidenceValidatedRegulatoryCandidate(candidates,pageText,startIndex=0) {
+  const rows=Array.isArray(candidates)?candidates:[];
+  if(!rows.length)return null;
+  const normalizedText=String(pageText||"").replace(/\s+/g," ").toLowerCase();
+  const start=((Math.max(0,Number(startIndex)||0)%rows.length)+rows.length)%rows.length;
+  for(let offset=0;offset<rows.length;offset++){
+    const index=(start+offset)%rows.length;
+    const item=rows[index]||{};
+    const name=typeof item.candidate_name==="string"?item.candidate_name.trim().slice(0,240):"";
+    const entity=typeof item.legal_entity_name==="string"?item.legal_entity_name.trim().slice(0,240):name;
+    const quote=typeof item.evidence_quote==="string"?item.evidence_quote.trim().slice(0,900):"";
+    const normalizedQuote=quote.replace(/\s+/g," ").toLowerCase();
+    if(name.length<3||entity.length<3||!quote||!normalizedText.includes(name.toLowerCase())||
+      !normalizedText.includes(entity.toLowerCase())||!normalizedQuote.includes(name.toLowerCase())||
+      !normalizedQuote.includes(entity.toLowerCase())||
+      !normalizedText.includes(normalizedQuote.slice(0,Math.min(80,normalizedQuote.length))))continue;
+    const rawNumber=typeof item.registration_number==="string"?item.registration_number.trim().slice(0,160):"";
+    const number=rawNumber&&normalizedText.includes(rawNumber.toLowerCase())?rawNumber:"";
+    const rawActivities=typeof item.permitted_activities==="string"?item.permitted_activities.trim().slice(0,500):"";
+    const activities=rawActivities&&normalizedText.includes(rawActivities.replace(/\s+/g," ").toLowerCase())?rawActivities:"";
+    return {index,candidate:{candidate_name:name,legal_entity_name:entity,registration_number:number,permitted_activities:activities,evidence_quote:quote}};
+  }
+  return null;
+}
+
 export function isUsableGenericRegisterScan({aiStatus,candidatesReceived,candidatesAdded}={}) {
   return aiStatus === "completed" && Number(candidatesReceived) > 0 && Number(candidatesAdded) > 0;
 }
@@ -840,27 +865,15 @@ async function scanOfficialRegulatorSource(env,source){
     const parsed=parseRegulatoryAiResponse(response?.response);
     candidatesReceived=parsed.length;
     const discoveryOffset=Math.max(0,Number(source.discovery_offset)||0);
-    const selectedCandidate=parsed.length?parsed[discoveryOffset%parsed.length]:null;
-    for(const item of selectedCandidate?[selectedCandidate]:[]){
-      const name=typeof item.candidate_name==="string"?item.candidate_name.trim().slice(0,240):"";
-      const entity=typeof item.legal_entity_name==="string"?item.legal_entity_name.trim().slice(0,240):name;
-      const quote=typeof item.evidence_quote==="string"?item.evidence_quote.trim().slice(0,900):"";
-      const normalizedText=text.replace(/\s+/g," ").toLowerCase();
-      const normalizedQuote=quote.replace(/\s+/g," ").toLowerCase();
-      if(name.length<3||entity.length<3||!quote||!normalizedText.includes(name.toLowerCase())||
-        !normalizedText.includes(entity.toLowerCase())||!normalizedQuote.includes(name.toLowerCase())||
-        !normalizedQuote.includes(entity.toLowerCase())||
-        !normalizedText.includes(normalizedQuote.slice(0,Math.min(80,normalizedQuote.length))))continue;
-      const rawNumber=typeof item.registration_number==="string"?item.registration_number.trim().slice(0,160):"";
-      const number=rawNumber&&normalizedText.includes(rawNumber.toLowerCase())?rawNumber:"";
-      const rawActivities=typeof item.permitted_activities==="string"?item.permitted_activities.trim().slice(0,500):"";
-      const activities=rawActivities&&normalizedText.includes(rawActivities.replace(/\s+/g," ").toLowerCase())?rawActivities:"";
-      const candidate={candidate_name:name,legal_entity_name:entity,registration_number:number,permitted_activities:activities,evidence_quote:quote};
+    const selected=selectEvidenceValidatedRegulatoryCandidate(parsed,text,discoveryOffset);
+    if(selected){
+      const candidate=selected.candidate;
       await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
         method:"POST",prefer:"resolution=merge-duplicates,return=minimal",
         body:{source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
-          candidate_name:name,legal_entity_name:entity,registration_number:number,permitted_activities:activities,
-          evidence_quote:quote,source_url:page.url,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}
+          candidate_name:candidate.candidate_name,legal_entity_name:candidate.legal_entity_name,
+          registration_number:candidate.registration_number,permitted_activities:candidate.permitted_activities,
+          evidence_quote:candidate.evidence_quote,source_url:page.url,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}
       });
       candidatesAdded++;
       const publicAdd=await publishUnverifiedDiscoveryPlatform(env,source,candidate);
