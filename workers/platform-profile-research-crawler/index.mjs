@@ -781,6 +781,79 @@ export function parseCysecInvestmentFirmCandidates(html, pageUrl) {
   return candidates;
 }
 
+async function scanCysecApprovedDomainsRegister(env, source) {
+  const page = await readHtml(source.registry_url, "www.cysec.gov.cy");
+  const candidates = parseCysecApprovedDomainCandidates(page.html, page.url);
+  if (!candidates.length) throw new Error("CySEC official approved-domains register returned no parseable supervised entities");
+  const offset = Math.max(0, Number(source.discovery_offset) || 0);
+  const selected = candidates.slice(offset, offset + 20);
+  let added = 0, publicPlatformsAdded = 0;
+  for (const item of selected) {
+    await db(env, "platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number", {
+      method: "POST", prefer: "resolution=merge-duplicates,return=minimal",
+      body: {
+        source_key: source.source_key, regulator_name: source.regulator_name, jurisdiction: source.jurisdiction,
+        candidate_name: item.candidate_name, legal_entity_name: item.legal_entity_name,
+        registration_number: item.registration_number, permitted_activities: item.permitted_activities,
+        evidence_quote: item.evidence_quote, source_url: item.evidence_url,
+        last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      }
+    });
+    added++;
+    const published = await publishUnverifiedDiscoveryPlatform(env, source, item);
+    if (published.added) publicPlatformsAdded++;
+  }
+  const nextOffset = offset + selected.length >= candidates.length ? 0 : offset + selected.length;
+  await db(env, "platform_regulatory_sources?source_key=eq." + encodeURIComponent(source.source_key), {
+    method: "PATCH", prefer: "return=minimal",
+    body: { last_checked_at: new Date().toISOString(), discovery_offset: nextOffset,
+      last_scan_status: "success", last_scan_error: null, updated_at: new Date().toISOString() }
+  });
+  return { source_key: source.source_key, regulator: source.regulator_name, jurisdiction: source.jurisdiction,
+    ok: true, candidates_received: candidates.length, candidates_added: added,
+    public_platforms_added: publicPlatformsAdded, adapter: "cysec_approved_domains_html", next_offset: nextOffset };
+}
+
+
+
+export function parseCysecApprovedDomainCandidates(html, pageUrl) {
+  const sourceUrl = new URL(pageUrl);
+  if (sourceUrl.hostname !== "www.cysec.gov.cy" ||
+      !/^\\/(?:en-GB\\/)?entities\\/investment-firms\\/approved-domains\\/?$/i.test(sourceUrl.pathname)) {
+    throw new Error("CySEC approved-domains adapter requires the official CySEC approved domains register");
+  }
+  const rows = [];
+  const seen = new Set();
+  const rowPattern = /<tr\\b[^>]*>([\\s\\S]*?)<\\/tr\\s*>/gi;
+  let rowMatch;
+  while ((rowMatch = rowPattern.exec(String(html || "")))) {
+    const cells = [];
+    const cellPattern = /<t[dh]\\b[^>]*>([\\s\\S]*?)<\\/t[dh]\\s*>/gi;
+    let cellMatch;
+    while ((cellMatch = cellPattern.exec(rowMatch[1]))) cells.push(cellMatch[1]);
+    if (cells.length < 2) continue;
+    const first = decodeText(cells[0]).trim();
+    const nameCell = /^\\d+\\.?$/.test(first) ? cells[1] : cells[0];
+    const name = decodeText(nameCell).replace(/\\s+/g, " ").trim().slice(0, 240);
+    if (name.length < 3 || /^(supervised entity|entity|name)$/i.test(name)) continue;
+    const domainCell = cells.length >= 3 ? cells[2] : "";
+    const domains = decodeText(domainCell).replace(/\\s+/g, " ").trim().slice(0, 500);
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const quote = (domains ? name + " — " + domains : name + " — listed in CySEC approved domains register").slice(0, 900);
+    rows.push({
+      candidate_name: name,
+      legal_entity_name: name,
+      registration_number: "",
+      permitted_activities: "",
+      evidence_quote: quote,
+      evidence_url: sourceUrl.href
+    });
+  }
+  return rows;
+}
+
 async function scanCysecInvestmentFirmRegister(env, source) {
   const page = await readHtml(source.registry_url, "www.cysec.gov.cy");
   const candidates = parseCysecInvestmentFirmCandidates(page.html, page.url);
@@ -844,6 +917,7 @@ export function isUsableGenericRegisterScan({aiStatus,candidatesReceived,candida
 }
 
 async function scanOfficialRegulatorSource(env,source){
+  if (source.lookup_method === "cysec_approved_domains_html") return scanCysecApprovedDomainsRegister(env, source);
   if (source.lookup_method === "cysec_investment_firms_html") return scanCysecInvestmentFirmRegister(env, source);
   if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
   if(source.lookup_method==="regafi_explore_api_v2_1")return scanRegafiInvestmentRegister(env,source);
