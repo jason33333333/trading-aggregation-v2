@@ -2,8 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { extractUnifiedDiff, isAllowedRepairPath, validateUnifiedDiff } from "../scripts/ai-autofix-components.mjs";
 
-test("AI repair allowlist accepts presentational components only", () => {
+test("AI repair allowlist accepts presentational components and one pure feed parser", () => {
   assert.equal(isAllowedRepairPath("components/ChartWorkspace.tsx"), true);
+  assert.equal(isAllowedRepairPath("lib/ingestion/feed-parser.mjs"), true);
+  assert.equal(isAllowedRepairPath("test/ingestion/feed-parser.test.mjs"), false);
+  assert.equal(isAllowedRepairPath("lib/ingestion/screening.mjs"), false);
+  assert.equal(isAllowedRepairPath("lib/ingestion/source-validation.mjs"), false);
   assert.equal(isAllowedRepairPath("components/CopilotReviewPanel.tsx"), false);
   assert.equal(isAllowedRepairPath("app/page.tsx"), false);
   assert.equal(isAllowedRepairPath("workers/platform-profile-research-crawler/index.mjs"), false);
@@ -30,6 +34,18 @@ test("accepts a minimal patch to one allowed component", () => {
     "+new"
   ].join("\n");
   assert.deepEqual(validateUnifiedDiff(patch), { ok: true, files: ["components/ChartWorkspace.tsx"] });
+});
+
+test("accepts a minimal patch to the exact pure feed parser file", () => {
+  const patch = [
+    "diff --git a/lib/ingestion/feed-parser.mjs b/lib/ingestion/feed-parser.mjs",
+    "--- a/lib/ingestion/feed-parser.mjs",
+    "+++ b/lib/ingestion/feed-parser.mjs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new"
+  ].join("\n");
+  assert.deepEqual(validateUnifiedDiff(patch), { ok: true, files: ["lib/ingestion/feed-parser.mjs"] });
 });
 
 test("rejects patches that touch sensitive paths or multiple files", () => {
