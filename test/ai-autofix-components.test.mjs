@@ -28,7 +28,7 @@ test("accepts a minimal patch to one allowed component", () => {
     "@@ -1 +1 @@",
     "-old",
     "+new"
-  ].join("\\n");
+  ].join("\n");
   assert.deepEqual(validateUnifiedDiff(patch), { ok: true, files: ["components/ChartWorkspace.tsx"] });
 });
 
@@ -40,7 +40,7 @@ test("rejects patches that touch sensitive paths or multiple files", () => {
     "@@ -1 +1 @@",
     "-old",
     "+new"
-  ].join("\\n");
+  ].join("\n");
   assert.equal(validateUnifiedDiff(sensitive).ok, false);
   const multiple = [
     "diff --git a/components/ChartWorkspace.tsx b/components/ChartWorkspace.tsx",
@@ -67,7 +67,7 @@ test("rejects patches that touch sensitive paths or multiple files", () => {
     "@@ -1 +1 @@",
     "-old",
     "+new"
-  ].join("\\n");
+  ].join("\n");
   assert.equal(validateUnifiedDiff(multiple).ok, false);
 });
 
