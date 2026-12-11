@@ -29,6 +29,8 @@ jobs:
         run: node --test test/platform-profile-research-crawler.test.mjs
       - name: Test official download URL discovery
         run: node --test test/platform-download-crawler.test.mjs
+      - name: Test AI repair safety guard
+        run: node --test test/ai-autofix-components.test.mjs
       - name: Run ingestion parser and screening tests
         run: node --test test/ingestion/*.test.mjs
       - name: Install dependencies
