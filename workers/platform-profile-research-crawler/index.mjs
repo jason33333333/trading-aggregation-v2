@@ -95,6 +95,7 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
 export function selectRegulatorSourceBatch(dueSources,batchSize) {
   const limit=Math.max(0,Math.floor(Number(batchSize)||0));
   if(limit===0)return [];
+  if(limit===1)return (dueSources||[]).slice(0,1);
   const isResumable=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
     (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0);
   const resumable=(dueSources||[]).filter(isResumable);
