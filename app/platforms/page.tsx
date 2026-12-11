@@ -24,8 +24,13 @@ export default async function Platforms() {
   let rankingMetrics:any[]=[];
   let reviewCounts:{platform_id:string;total:number;positive:number;negative:number}[]=[];
   let ready=false;
+  let pendingCandidateCount=0;
   try {
     const db=await createClient();
+    const candidateCountResult=await db.from("platform_regulatory_discovery_candidates")
+      .select("*",{count:"exact",head:true}).eq("candidate_status","pending_review");
+    if(candidateCountResult.error) console.error("Regulatory discovery candidate count query failed",candidateCountResult.error);
+    else pendingCandidateCount=candidateCountResult.count??0;
     rows=await fetchAllRows<any>(()=>db.from("platforms")
       .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
       .eq("published",true).order("name"));
@@ -87,7 +92,7 @@ export default async function Platforms() {
     {ready&&rows.length===0&&<div className="notice">平台档案库目前没有已公开档案。官方来源扫描发现的候选将先进入核验流程。</div>}
     {ready&&rows.length>0&&<>
       <div className="notice">排名和搜索只显示已收录平台；未完成独立核验的档案会明确标记。监管登记信息只适用于对应法律实体、牌照和司法辖区。</div>
-      <PlatformDirectory platforms={rows} rankingMetrics={rankingMetrics} reviewCounts={reviewCounts}/>
+      <PlatformDirectory platforms={rows} rankingMetrics={rankingMetrics} reviewCounts={reviewCounts} pendingCandidateCount={pendingCandidateCount}/>
     </>}
   </main>;
 }
