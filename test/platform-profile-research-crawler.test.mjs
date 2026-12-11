@@ -271,3 +271,22 @@ test("resumable regulator adapters outrank retrying portals and manual-only sour
  ],now);
  assert.deepEqual(rows.map(x=>x.source_key),["bafin","esma","failed-portal"]);
 });
+
+test("CySEC official HTML adapter extracts only listed firms with explicit licence numbers", async () => {
+ const {parseCysecInvestmentFirmCandidates}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const html='<a href="/en-GB/entities/investment-firms/cypriot/96061/">26 Degrees Global Markets (EU) Ltd</a><div>Licence Number: 435/23</div><div>Company Registration Number: HE 427102</div>'+
+  '<a href="/en-GB/entities/investment-firms/cypriot/96062/">3D Global Financial Services Ltd</a><div>Licence Number: 063/06</div><div>Company Registration Number: 86659</div>'+
+  '<a href="/en-GB/entities/investment-firms/cypriot/96063/">Unstructured Firm Ltd</a><div>Telephone: +357 123</div>';
+ const rows=parseCysecInvestmentFirmCandidates(html,"https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/");
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].candidate_name,"26 Degrees Global Markets (EU) Ltd");
+ assert.equal(rows[0].registration_number,"435/23");
+ assert.equal(rows[0].company_registration_number,"HE 427102");
+ assert.match(rows[0].evidence_url,/96061/);
+ assert.equal(rows[1].registration_number,"063/06");
+});
+
+test("CySEC HTML adapter rejects non-official register hosts", async () => {
+ const {parseCysecInvestmentFirmCandidates}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.throws(()=>parseCysecInvestmentFirmCandidates("<p>data</p>","https://example.com/en-GB/entities/investment-firms/cypriot/"));
+});
