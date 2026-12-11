@@ -743,7 +743,79 @@ async function scanRegafiInvestmentRegister(env,source) {
     public_platforms_added:0};
 }
 
+export function parseCysecInvestmentFirmCandidates(html, pageUrl) {
+  const sourceUrl = new URL(pageUrl);
+  if (sourceUrl.hostname !== "www.cysec.gov.cy" || !sourceUrl.pathname.includes("/entities/investment-firms/cypriot")) {
+    throw new Error("CySEC adapter requires the official CySEC Cypriot investment-firms register");
+  }
+  const pattern = /<a\b([^>]*?)href\s*=\s*(["'])(.*?)\2([^>]*)>([\s\S]*?)<\/a\s*>/gi;
+  const anchors = [];
+  let match;
+  while ((match = pattern.exec(String(html || "")))) {
+    let href = "";
+    try { href = new URL(match[3], pageUrl).href; } catch { continue; }
+    const target = new URL(href);
+    if (target.hostname !== "www.cysec.gov.cy" ||
+      !/^\/en-GB\/entities\/investment-firms\/cypriot\/\d+\/?$/i.test(target.pathname)) continue;
+    anchors.push({ start: match.index, end: pattern.lastIndex, href: target.href, name: decodeText(match[5]).trim() });
+  }
+  const candidates = [];
+  for (let i = 0; i < anchors.length; i++) {
+    const anchor = anchors[i];
+    const nextStart = anchors[i + 1]?.start ?? String(html || "").length;
+    const details = decodeText(String(html || "").slice(anchor.end, nextStart)).slice(0, 1600);
+    const licence = details.match(/Licence\s+Number\s*:\s*([A-Z0-9./-]+)/i)?.[1] || "";
+    const companyNumber = details.match(/Company\s+Registration\s+Number\s*:\s*([A-Z0-9\s-]{3,40})/i)?.[1]?.trim() || "";
+    if (anchor.name.length < 3 || !licence) continue;
+    const quote = (anchor.name + " Licence Number: " + licence).slice(0, 700);
+    candidates.push({
+      candidate_name: anchor.name.slice(0, 240),
+      legal_entity_name: anchor.name.slice(0, 240),
+      registration_number: licence,
+      company_registration_number: companyNumber,
+      permitted_activities: "",
+      evidence_quote: quote,
+      evidence_url: anchor.href
+    });
+  }
+  return candidates;
+}
+
+async function scanCysecInvestmentFirmRegister(env, source) {
+  const page = await readHtml(source.registry_url, "www.cysec.gov.cy");
+  const candidates = parseCysecInvestmentFirmCandidates(page.html, page.url);
+  if (!candidates.length) throw new Error("CySEC official register page returned no parseable investment-firm entries");
+  const offset = Math.max(0, Number(source.discovery_offset) || 0);
+  const selected = candidates.slice(offset, offset + 20);
+  let added = 0, publicPlatformsAdded = 0;
+  for (const item of selected) {
+    await db(env, "platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number", {
+      method: "POST", prefer: "resolution=merge-duplicates,return=minimal",
+      body: {
+        source_key: source.source_key, regulator_name: source.regulator_name, jurisdiction: source.jurisdiction,
+        candidate_name: item.candidate_name, legal_entity_name: item.legal_entity_name,
+        registration_number: item.registration_number, permitted_activities: item.permitted_activities,
+        evidence_quote: item.evidence_quote, source_url: item.evidence_url,
+        last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      }
+    });
+    added++;
+    const published = await publishUnverifiedDiscoveryPlatform(env, source, item);
+    if (published.added) publicPlatformsAdded++;
+  }
+  const nextOffset = offset + selected.length >= candidates.length ? 0 : offset + selected.length;
+  await db(env, "platform_regulatory_sources?source_key=eq." + encodeURIComponent(source.source_key), {
+    method: "PATCH", prefer: "return=minimal",
+    body: { last_checked_at: new Date().toISOString(), discovery_offset: nextOffset,
+      last_scan_status: "success", last_scan_error: null, updated_at: new Date().toISOString() }
+  });
+  return { source_key: source.source_key, regulator: source.regulator_name, jurisdiction: source.jurisdiction,
+    ok: true, candidates_received: candidates.length, candidates_added: added,
+    public_platforms_added: publicPlatformsAdded, adapter: "cysec_html_register", next_offset: nextOffset };
+}
+
 async function scanOfficialRegulatorSource(env,source){
+  if (source.lookup_method === "cysec_investment_firms_html") return scanCysecInvestmentFirmRegister(env, source);
   if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
   if(source.lookup_method==="regafi_explore_api_v2_1")return scanRegafiInvestmentRegister(env,source);
   if(source.lookup_method==="bafin_company_database")return scanBafinCompanyDatabase(env,source);
