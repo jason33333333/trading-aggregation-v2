@@ -183,7 +183,7 @@ function percentileScores(values:Map<string,number>) {
   sorted.forEach(([id],index)=>scores.set(id,sorted.length<=1?100:Math.round(index/(sorted.length-1)*100)));
   return scores;
 }
-function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];metrics:RankingMetric[];reviewCounts:ReviewCount[]}) {
+function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:{platforms:Platform[];metrics:RankingMetric[];reviewCounts:ReviewCount[];pendingCandidateCount:number}) {
   const latest=new Map<string,Map<string,RankingMetric>>();
   for(const metric of metrics) {
     if(!["verified","corroborated"].includes(metric.verification_status)) continue;
@@ -238,6 +238,7 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     return {...market,key:market.key,items,volumeGroups:makeGroups("trading_volume"),userGroups:makeGroups("user_count"),overall,
       eligibleCount:overall.length,excludedCount:items.length-overall.length};
   }).filter(board=>board.items.length>0);
+  const unclassifiedCount=platforms.filter(platform=>platform.category==="other"&&!((platform.instruments as {market_categories?:MarketItem[]}|null)?.market_categories?.length)).length;
   const [selectedMarket,setSelectedMarket]=useState<string|null>(null);
   const [expanded,setExpanded]=useState<Record<string,boolean>>({});
   const activeBoard=marketBoards.find(board=>board.key===selectedMarket)??null;
@@ -260,6 +261,11 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     </section>;
   };
   return <section className="card" aria-labelledby="platform-overall-ranking" style={{marginBottom:"1rem"}}>
+    <div aria-label="平台目录收录与发现统计" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,190px),1fr))",gap:".6rem",marginBottom:"1rem"}}>
+      <div style={{padding:".8rem",border:"1px solid var(--border, #cbd5e1)",borderRadius:8}}><small className="muted">已公开平台档案</small><div style={{fontSize:"1.45rem",fontWeight:800}}>{platforms.length.toLocaleString()}</div><small className="muted">不代表全部全球平台</small></div>
+      <div style={{padding:".8rem",border:"1px solid #fcd34d",borderRadius:8,background:"#fffbeb"}}><small style={{color:"#92400e"}}>已收录但待市场分类</small><div style={{fontSize:"1.45rem",fontWeight:800,color:"#92400e"}}>{unclassifiedCount.toLocaleString()}</div><small style={{color:"#92400e"}}>不会擅自归入具体市场</small></div>
+      <div style={{padding:".8rem",border:"1px solid #93c5fd",borderRadius:8,background:"#eff6ff"}}><small style={{color:"#1e40af"}}>监管来源待核验候选</small><div style={{fontSize:"1.45rem",fontWeight:800,color:"#1e40af"}}>{pendingCandidateCount.toLocaleString()}</div><small style={{color:"#1e40af"}}>不是已确认交易平台数量</small></div>
+    </div>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".7rem",flexWrap:"wrap"}}>
       <div><h2 id="platform-overall-ranking" style={{margin:"0 0 .2rem"}}>全球平台排名</h2><p className="muted" style={{margin:0,fontSize:".82rem"}}>按市场查看排名；每个榜单默认前十名，只显示名次和平台标志。点击标志查看平台属性。</p></div>
       <small className="muted">平台总数：{platforms.length.toLocaleString()} · 不设收录上限</small>
@@ -287,7 +293,7 @@ function PlatformRanking({platforms,metrics,reviewCounts}:{platforms:Platform[];
     <p className="muted" style={{fontSize:".75rem",marginBottom:0,marginTop:".75rem"}}>数据按来源、单位及统计周期核验；不接受付费排名或平台广告。每日扫描不代表所有来源都能自动公开查询，无法访问或需要人工验证码的登记册会标记为未完成。</p>
   </section>;
 }
-export function PlatformDirectory({platforms,rankingMetrics=[],reviewCounts=[]}:{platforms:Platform[];rankingMetrics?:RankingMetric[];reviewCounts?:ReviewCount[]}) {
+export function PlatformDirectory({platforms,rankingMetrics=[],reviewCounts=[],pendingCandidateCount=0}:{platforms:Platform[];rankingMetrics?:RankingMetric[];reviewCounts?:ReviewCount[];pendingCandidateCount?:number}) {
   const [query,setQuery]=useState("");
   const normalizedQuery=query.trim().toLocaleLowerCase();
   const filtered=useMemo(()=>{
@@ -302,7 +308,7 @@ export function PlatformDirectory({platforms,rankingMetrics=[],reviewCounts=[]}:
     });
   },[platforms,normalizedQuery]);
   return <>
-    <PlatformRanking platforms={platforms} metrics={rankingMetrics} reviewCounts={reviewCounts}/>
+    <PlatformRanking platforms={platforms} metrics={rankingMetrics} reviewCounts={reviewCounts} pendingCandidateCount={pendingCandidateCount}/>
     <section className="card" aria-label="全球平台搜索" style={{marginTop:"1rem"}}>
       <h2 style={{marginTop:0}}>查找平台</h2>
       <label htmlFor="platform-search">输入平台品牌、法律实体、国家、监管机构或牌照编号</label>
