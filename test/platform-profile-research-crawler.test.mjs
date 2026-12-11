@@ -245,6 +245,21 @@ test("ESMA scan batch stays within a bounded subrequest budget", async () => {
 });
 
 
+test("regulator source batch reserves a slot for first-time or retrying portals while resumable registers continue",async()=>{
+ const {selectDueRegulatorSources,selectRegulatorSourceBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-11T12:00:00Z");
+ const due=selectDueRegulatorSources([
+  {source_key:"esma",lookup_method:"esma_solr_m2m",adapter_cursor:1000,adapter_total:82341,last_scan_status:"success",last_checked_at:"2026-12-11T11:50:00Z"},
+  {source_key:"bafin",lookup_method:"bafin_company_database",adapter_cursor:107,adapter_total:0,last_scan_status:"success",last_checked_at:"2026-12-11T11:55:00Z"},
+  {source_key:"regafi",lookup_method:"regafi_explore_api_v2_1",adapter_cursor:350,adapter_total:26081,last_scan_status:"success",last_checked_at:"2026-12-11T11:58:00Z"},
+  {source_key:"malta-new",lookup_method:"search_portal",adapter_cursor:0,adapter_total:0,last_scan_status:"never_scanned",last_checked_at:null},
+  {source_key:"cyprus-retry",lookup_method:"search_portal",adapter_cursor:0,adapter_total:0,last_scan_status:"failed",last_checked_at:"2026-12-11T10:00:00Z"}
+ ],now);
+ const batch=selectRegulatorSourceBatch(due,2);
+ assert.equal(batch.length,2);
+ assert.ok(["esma","bafin","regafi"].includes(batch[0].source_key));
+ assert.equal(batch[1].source_key,"malta-new");
+});
 test("resumable regulator adapters outrank retrying portals and manual-only sources are excluded",async()=>{
  const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const now=Date.parse("2026-12-11T12:00:00Z");
