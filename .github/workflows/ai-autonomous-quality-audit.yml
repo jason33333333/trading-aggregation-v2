@@ -160,11 +160,21 @@ jobs:
           git add -- components/
           git commit -m "fix: apply verified AI frontend repair"
           git push origin "$branch"
-          gh pr create \\
-            --base main \\
-            --head "$branch" \\
-            --title "AI 自动巡检修复：前端组件" \\
-            --body "## 自动巡检发现的问题\\n\\n${REPAIR_DIAGNOSIS}\\n\\n## 自动验证\\n- AI 补丁仅允许修改白名单中的现有前端组件。\\n- 补丁通过路径和操作类型校验。\\n- 全部 Node 测试、语法检查及 Next.js 生产构建已重新通过。\\n\\n## 安全边界\\n本 PR 不会自动合并或部署。认证、后台 API、数据库、监管核验、Worker 和工作流文件均不允许由本自动修复器修改。"
+          PR_BODY="$(cat <<EOF
+          ## 自动巡检发现的问题
+
+          ${REPAIR_DIAGNOSIS}
+
+          ## 自动验证
+          - AI 补丁仅允许修改白名单中的现有前端组件。
+          - 补丁通过路径和操作类型校验。
+          - 全部 Node 测试、语法检查及 Next.js 生产构建已重新通过。
+
+          ## 安全边界
+          本 PR 不会自动合并或部署。认证、后台 API、数据库、监管核验、Worker 和工作流文件均不允许由本自动修复器修改。
+          EOF
+          )"
+          gh pr create --base main --head "$branch" --title "AI 自动巡检修复：前端组件" --body "$PR_BODY"
           gh workflow run build.yml --ref "$branch"
 
       - name: Record unresolved findings for the AI engineering desk
@@ -194,7 +204,7 @@ jobs:
               "```",
               "",
               "此任务由定时质量巡检创建。请在管理员 AI 工程任务中心读取仓库代码并分析。AI 自动修复当前仅允许修改白名单前端组件；涉及 API、数据库、监管核验或 Worker 的问题必须由受控工程流程处理。"
-            ].join("\\n");
+            ].join("\n");
             const open = await github.rest.issues.listForRepo({
               ...context.repo, state: "open", per_page: 100
             });
@@ -202,7 +212,7 @@ jobs:
             if (existing) {
               await github.rest.issues.createComment({
                 ...context.repo, issue_number: existing.number,
-                body: "本轮再次检测到问题。\\n\\n" + body
+                body: "本轮再次检测到问题。\n\n" + body
               });
               core.notice("Updated existing audit issue #" + existing.number);
             } else {
