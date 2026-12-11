@@ -256,3 +256,16 @@ test("resumable regulator adapters outrank retrying portals and manual-only sour
  ],now);
  assert.deepEqual(rows.map(x=>x.source_key),["bafin","esma","failed-portal"]);
 });
+
+
+test("regulator scan batch advances a resumable register without starving new portals",async()=>{
+ const {selectDueRegulatorSources,selectRegulatorSourceBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-11T12:00:00Z");
+ const due=selectDueRegulatorSources([
+  {source_key:"esma",lookup_method:"esma_solr_m2m",adapter_cursor:500,adapter_total:82341,last_scan_status:"success",last_checked_at:"2026-12-11T11:59:00Z"},
+  {source_key:"regafi",lookup_method:"regafi_explore_api_v2_1",adapter_cursor:250,adapter_total:26081,last_scan_status:"success",last_checked_at:"2026-12-11T11:58:00Z"},
+  {source_key:"new-hk",lookup_method:"search_portal",adapter_cursor:0,adapter_total:0,last_scan_status:"never_scanned",last_checked_at:null},
+  {source_key:"failed-cy",lookup_method:"search_portal",adapter_cursor:0,adapter_total:0,last_scan_status:"failed",last_checked_at:"2026-12-11T11:00:00Z"}
+ ],now);
+ assert.deepEqual(selectRegulatorSourceBatch(due,2).map(x=>x.source_key),["regafi","new-hk"]);
+});
