@@ -186,6 +186,13 @@ jobs:
               /wickline/|/wickline/index.html)
                 grep -qi '<!doctype html' "$body" || { echo "::error::Wickline entry route did not return HTML for $path"; cat "$body"; rm -f "$body"; exit 1; }
                 grep -qi 'Wickline' "$body" || { echo "::error::Wickline entry HTML marker missing for $path"; rm -f "$body"; exit 1; }
+                grep -q '<base href="/wickline/">' "$body" || { echo "::error::Wickline base path is missing for $path"; rm -f "$body"; exit 1; }
+                ;;
+              /wickline/js/app.js)
+                grep -q "const EMBED = " "$body" || { echo "::error::Embedded Wickline JavaScript patch is missing"; rm -f "$body"; exit 1; }
+                ;;
+              /wickline/css/style.css)
+                grep -q 'font-family' "$body" || { echo "::error::Wickline stylesheet content is missing"; rm -f "$body"; exit 1; }
                 ;;
             esac
             rm -f "$body"
