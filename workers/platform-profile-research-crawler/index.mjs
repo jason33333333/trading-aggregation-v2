@@ -92,6 +92,20 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     return at-bt||a.source_key.localeCompare(b.source_key);
   });
 }
+export function selectRegulatorSourceBatch(sources,limit) {
+  const ordered=[...(sources||[])];
+  const isResumable=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
+    (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0);
+  const resumable=ordered.filter(isResumable);
+  const firstTimeOrRetrying=ordered.filter(source=>!isResumable(source));
+  if(limit>=2&&resumable.length&&firstTimeOrRetrying.length){
+    const selected=[resumable[0],firstTimeOrRetrying[0]];
+    const selectedKeys=new Set(selected.map(source=>source.source_key));
+    return [...selected,...ordered.filter(source=>!selectedKeys.has(source.source_key))].slice(0,limit);
+  }
+  return ordered.slice(0,limit);
+}
+
 export function classifyPage(url,label="") {
   const v=(url+" "+label).toLowerCase();
   // Match the most specific evidence classes before broader commercial/risk terms.
@@ -836,7 +850,7 @@ async function run(env){
     const regulatorSourceBatchSize=dueRegulatorSources.length
       ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY),hasResumableRegulatorSource?2:1))
       :0;
-    const regulatorSources=dueRegulatorSources.slice(0,regulatorSourceBatchSize);
+    const regulatorSources=selectRegulatorSourceBatch(dueRegulatorSources,regulatorSourceBatchSize);
     const regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources):[];
     let stateRows=[],stateAvailable=true;
     try {
