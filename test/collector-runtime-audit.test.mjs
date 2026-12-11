@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluateCollectorHealth } from "../scripts/collector-runtime-audit.mjs";
+import { evaluateCollectorHealth, selectAbandonedResearchRuns } from "../scripts/collector-runtime-audit.mjs";
 
 const now = Date.parse("2026-12-11T04:00:00Z");
 const fresh = "2026-12-11T03:50:00Z";
@@ -14,16 +14,27 @@ test("healthy recent runs and a successful zero-insert news run do not create fa
   assert.equal(result.findings.length, 0);
 });
 
-test("stale running tasks, old regulator failures, stalled cursors and stale news collection are detected", () => {
+test("abandoned research run records are grouped into one actionable finding", () => {
+  const abandoned = Array.from({ length: 67 }, (_, i) => ({
+    id: `r${i}`, status: "failed", started_at: "2026-12-10T03:00:00Z",
+    error_summary: "Watchdog: stale run record closed."
+  }));
   const result = evaluateCollectorHealth({
-    researchRuns: [{ id: "r1", status: "running", started_at: "2026-12-11T03:00:00Z" }],
+    researchRuns: [{ id: "latest", status: "succeeded", started_at: fresh }, ...abandoned], abandonedResearchRuns: abandoned, regulatorSources: [], ingestionRuns: []
+  }, now);
+  assert.equal(result.findings.filter(x => x.area === "平台资料研究").length, 1);
+  assert.equal(result.metrics.researchAbandonedRuns, 67);
+});
+
+test("old regulator failures, stalled cursors and stale news collection are detected", () => {
+  const result = evaluateCollectorHealth({
+    researchRuns: [{ id: "r1", status: "succeeded", started_at: fresh }],
     regulatorSources: [
       { source_key: "ESMA", lookup_method: "esma_solr_m2m", last_scan_status: "failed", last_scan_error: "HTTP 503", last_checked_at: "2026-12-11T02:00:00Z", adapter_cursor: 0, adapter_total: 0 },
       { source_key: "REGAFI", lookup_method: "regafi_explore_api_v2_1", last_scan_status: "success", last_checked_at: "2026-12-11T01:00:00Z", adapter_cursor: 50, adapter_total: 500 }
     ],
     ingestionRuns: []
   }, now);
-  assert.ok(result.findings.some(x => x.message.includes("运行超过 30 分钟")));
   assert.ok(result.findings.some(x => x.evidence.includes("ESMA")));
   assert.ok(result.findings.some(x => x.evidence.includes("REGAFI")));
   assert.ok(result.findings.some(x => x.area === "金融资讯采集"));
@@ -36,4 +47,14 @@ test("one isolated news failure and a partial research run are not automatically
     ingestionRuns: [{ id: "n1", status: "failed", source_key_snapshot: "FCA", started_at: fresh }]
   }, now);
   assert.equal(result.findings.length, 0);
+});
+
+test("watchdog selects only running records older than 45 minutes without a finish timestamp", () => {
+  const rows = [
+    { id: "old", status: "running", started_at: "2026-12-11T03:00:00Z", finished_at: null },
+    { id: "recent", status: "running", started_at: "2026-12-11T03:30:00Z", finished_at: null },
+    { id: "finished", status: "running", started_at: "2026-12-11T02:00:00Z", finished_at: "2026-12-11T02:01:00Z" },
+    { id: "failed", status: "failed", started_at: "2026-12-11T02:00:00Z", finished_at: null }
+  ];
+  assert.deepEqual(selectAbandonedResearchRuns(rows, now).map(row => row.id), ["old"]);
 });

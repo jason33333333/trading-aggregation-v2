@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "41 */3 * * *"
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/collector-runtime-audit.yml"
+      - "scripts/collector-runtime-audit.mjs"
+      - "test/collector-runtime-audit.test.mjs"
   push:
     branches: [main]
     paths:
@@ -31,13 +37,14 @@ jobs:
       - name: Test audit thresholds
         run: node --test test/collector-runtime-audit.test.mjs
       - name: Read-only collector runtime audit
+        if: github.event_name != 'pull_request'
         id: audit
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: node scripts/collector-runtime-audit.mjs
       - name: Create or update engineering issue for verified findings
-        if: steps.audit.outputs.findings_count != '0'
+        if: github.event_name != 'pull_request' && steps.audit.outputs.findings_count != '0'
         uses: actions/github-script@v7
         env:
           AUDIT_REPORT: ${{ steps.audit.outputs.report }}
