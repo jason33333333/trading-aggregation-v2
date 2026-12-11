@@ -30,7 +30,21 @@ async function serveWicklineAsset(request: Request) {
   // Fetch directly from the Worker's static asset binding. This avoids
   // falling through to the Next.js 404 page when a nested public asset
   // path is routed through the OpenNext worker.
-  return assets.fetch(assetRequest(request));
+  const primaryResponse = await assets.fetch(assetRequest(request));
+  if (primaryResponse.status !== 404) {
+    return primaryResponse;
+  }
+
+  // Some Cloudflare asset manifests may expose copied public files at their
+  // original public-root path. Retry that canonical path before returning 404.
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith("/wickline/")) {
+    return primaryResponse;
+  }
+  url.pathname = url.pathname.slice("/wickline".length);
+  const fallbackRequest = new Request(url, request);
+  const fallbackResponse = await assets.fetch(fallbackRequest);
+  return fallbackResponse.status === 404 ? primaryResponse : fallbackResponse;
 }
 
 export const GET = serveWicklineAsset;
