@@ -311,3 +311,24 @@ test("generic regulator candidate validation skips an invalid first AI candidate
  assert.equal(selected.candidate.registration_number,"123/45");
  assert.equal(selectEvidenceValidatedRegulatoryCandidate(rows,"no matching firms",0),null);
 });
+
+
+test("CySEC approved-domains adapter extracts supervised entities and their listed domains as unverified leads", async () => {
+ const {parseCysecApprovedDomainCandidates}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const html='<table><tr><th>#</th><th>Supervised Entity</th><th>Websites</th></tr>'+
+  '<tr><td>1.</td><td>Example Markets Ltd</td><td><a href="https://examplemarkets.eu">www.examplemarkets.eu</a></td></tr>'+
+  '<tr><td>2.</td><td>Sample Securities Plc</td><td>sample-securities.com; www.sample-sec.eu</td></tr>'+
+  '<tr><td>3.</td><td>Empty Domain Ltd</td><td></td></tr></table>';
+ const rows=parseCysecApprovedDomainCandidates(html,"https://www.cysec.gov.cy/entities/investment-firms/approved-domains/");
+ assert.equal(rows.length,3);
+ assert.equal(rows[0].candidate_name,"Example Markets Ltd");
+ assert.match(rows[0].evidence_quote,/examplemarkets.eu/);
+ assert.equal(rows[0].registration_number,"");
+ assert.equal(rows[1].legal_entity_name,"Sample Securities Plc");
+ assert.match(rows[2].evidence_quote,/listed in CySEC approved domains register/);
+});
+
+test("CySEC approved-domains adapter rejects non-official URLs", async () => {
+ const {parseCysecApprovedDomainCandidates}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.throws(()=>parseCysecApprovedDomainCandidates("<table></table>","https://evil.example/entities/investment-firms/approved-domains/"));
+});
