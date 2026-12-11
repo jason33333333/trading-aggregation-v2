@@ -243,3 +243,16 @@ test("ESMA scan batch stays within a bounded subrequest budget", async () => {
   maxPublicationAttemptsPerRun:5
  });
 });
+
+
+test("resumable regulator adapters outrank retrying portals and manual-only sources are excluded",async()=>{
+ const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-11T12:00:00Z");
+ const rows=selectDueRegulatorSources([
+  {source_key:"canada-manual",lookup_method:"manual_verification_required",last_scan_status:"manual_review_required",last_checked_at:"2026-12-10T00:00:00Z"},
+  {source_key:"failed-portal",lookup_method:"search_portal",last_scan_status:"failed",last_checked_at:"2026-12-10T00:00:00Z"},
+  {source_key:"esma",lookup_method:"esma_solr_m2m",adapter_cursor:500,adapter_total:82341,last_scan_status:"success",last_checked_at:"2026-12-11T11:59:00Z"},
+  {source_key:"bafin",lookup_method:"bafin_company_database",adapter_cursor:106,adapter_total:0,last_scan_status:"success",last_checked_at:"2026-12-11T11:58:00Z"}
+ ],now);
+ assert.deepEqual(rows.map(x=>x.source_key),["bafin","esma","failed-portal"]);
+});
