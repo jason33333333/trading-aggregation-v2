@@ -4,6 +4,6 @@
   "main": ".open-next/worker.js",
   "compatibility_date": "2025-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": ".open-next/assets", "binding": "ASSETS", "run_worker_first": ["/wickline/*"], "html_handling": "none", "not_found_handling": "none" },
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none" },
   "ai": { "binding": "AI" }
 }
