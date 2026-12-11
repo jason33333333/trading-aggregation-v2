@@ -107,7 +107,7 @@ jobs:
           done
 
           # Private admin APIs must reject anonymous callers; a 200 would be a security regression.
-          for api_route in /api/admin/copilot /api/admin/copilot/tasks /api/admin/copilot/operations /api/admin/batch-workspace; do
+          for api_route in /api/admin/copilot /api/admin/copilot/tasks /api/admin/copilot/operations; do
             code="$(curl --location --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://trading-aggregation-v2.bruno19353883732.workers.dev$api_route" 2>>"$LOG")"
             if [[ "$code" == "401" || "$code" == "403" ]]; then
               echo "PASS: anonymous access to $api_route rejected with $code" | tee -a "$LOG"
@@ -116,6 +116,13 @@ jobs:
               status=1
             fi
           done
+          batch_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 -X POST -H 'Origin: https://trading-aggregation-v2.bruno19353883732.workers.dev' -H 'Content-Type: application/json' -d '{}' 'https://trading-aggregation-v2.bruno19353883732.workers.dev/api/admin/batch-workspace' 2>>"$LOG")"
+          if [[ "$batch_code" == "401" || "$batch_code" == "403" ]]; then
+            echo "PASS: anonymous POST to /api/admin/batch-workspace rejected with $batch_code" | tee -a "$LOG"
+          else
+            echo "FAIL: anonymous POST to /api/admin/batch-workspace returned ${batch_code:-no response}; expected 401 or 403" | tee -a "$LOG"
+            status=1
+          fi
 
           health="$(curl --fail --silent --show-error --max-time 20 https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health 2>>"$LOG")"
           if printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);process.exit(x.ok===true&&x.aiEnabled===true&&x.databaseConfigured===true?0:1)}catch{process.exit(1)}})'; then
@@ -165,10 +172,12 @@ jobs:
             code="$(curl --location --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 25 "https://trading-aggregation-v2.bruno19353883732.workers.dev$route")"
             [[ "$code" =~ ^2[0-9][0-9]$ ]] || { echo "Live route $route still fails with $code"; exit 1; }
           done
-          for api_route in /api/admin/copilot /api/admin/copilot/tasks /api/admin/copilot/operations /api/admin/batch-workspace; do
+          for api_route in /api/admin/copilot /api/admin/copilot/tasks /api/admin/copilot/operations; do
             code="$(curl --location --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://trading-aggregation-v2.bruno19353883732.workers.dev$api_route")"
             [[ "$code" == "401" || "$code" == "403" ]] || { echo "Anonymous access to $api_route returned $code; expected 401 or 403"; exit 1; }
           done
+          batch_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 -X POST -H 'Origin: https://trading-aggregation-v2.bruno19353883732.workers.dev' -H 'Content-Type: application/json' -d '{}' 'https://trading-aggregation-v2.bruno19353883732.workers.dev/api/admin/batch-workspace')"
+          [[ "$batch_code" == "401" || "$batch_code" == "403" ]] || { echo "Anonymous POST to /api/admin/batch-workspace returned $batch_code; expected 401 or 403"; exit 1; }
           health="$(curl --fail --silent --show-error --max-time 20 https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health)"
           printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);process.exit(x.ok===true&&x.aiEnabled===true&&x.databaseConfigured===true?0:1)}catch{process.exit(1)}})'
 
