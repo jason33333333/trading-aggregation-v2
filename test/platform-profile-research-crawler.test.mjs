@@ -129,6 +129,16 @@ test("regulator source selection prioritizes never-scanned sources and skips sou
  assert.deepEqual(selectDueRegulatorSources(sources,now).map(x=>x.source_key),["never","old"]);
 });
 
+test("ESMA retries only transient throttling and server errors with bounded delays",async()=>{
+ const {getEsmaRetryDelayMs}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(getEsmaRetryDelayMs(503,"",0),1000);
+ assert.equal(getEsmaRetryDelayMs(503,"",1),2000);
+ assert.equal(getEsmaRetryDelayMs(503,"",2),null);
+ assert.equal(getEsmaRetryDelayMs(429,"10",0),5000);
+ assert.equal(getEsmaRetryDelayMs(404,"",0),null);
+ assert.equal(getEsmaRetryDelayMs(401,"",0),null);
+});
+
 test("ESMA M2M parser extracts only active investment firms with active trading permissions",async()=>{
  const {parseEsmaInvestmentFirmDocs}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const docs=[

@@ -444,6 +444,19 @@ export function parseEsmaInvestmentFirmDocs(docs=[]) {
   }
   return candidates;
 }
+export function getEsmaRetryDelayMs(status,retryAfter,attempt) {
+  if(![429,500,502,503,504].includes(Number(status))||attempt>=2)return null;
+  const raw=String(retryAfter||"").trim();
+  let requested=raw?Number(raw)*1000:NaN;
+  if(raw&&!Number.isFinite(requested)){
+    const date=Date.parse(raw);
+    requested=Number.isFinite(date)?date-Date.now():NaN;
+  }
+  const fallback=1000*(2**attempt);
+  const delay=Number.isFinite(requested)&&requested>=0?requested:fallback;
+  return Math.max(250,Math.min(5000,delay));
+}
+
 async function scanEsmaMifidSource(env,source) {
   let cursor=Math.max(0,Number(source.adapter_cursor)||0);
   let total=Math.max(0,Number(source.adapter_total)||0);
@@ -457,8 +470,15 @@ async function scanEsmaMifidSource(env,source) {
       start:String(cursor),rows:String(ESMA_PAGE_SIZE),wt:"json",indent:"false"
     });
     const apiUrl="https://registers.esma.europa.eu/solr/esma_registers_upreg/select?"+params.toString();
-    const response=await fetch(apiUrl,{headers:{Accept:"application/json","User-Agent":"TradingAggregationOfficialRegisterResearch/1.0"},signal:AbortSignal.timeout(25000)});
-    if(!response.ok)throw new Error("ESMA M2M API HTTP "+response.status);
+    let response;
+    for(let attempt=0;attempt<3;attempt++){
+      response=await fetch(apiUrl,{headers:{Accept:"application/json","User-Agent":"TradingAggregationOfficialRegisterResearch/1.0"},signal:AbortSignal.timeout(25000)});
+      if(response.ok)break;
+      const delay=getEsmaRetryDelayMs(response.status,response.headers.get("retry-after"),attempt);
+      if(delay===null)throw new Error("ESMA M2M API HTTP "+response.status);
+      if(attempt===2)throw new Error("ESMA M2M API HTTP "+response.status+" after 3 attempts");
+      await new Promise(resolve=>setTimeout(resolve,delay));
+    }
     const payload=await response.json();
     const result=payload?.response;
     if(!result||!Array.isArray(result.docs))throw new Error("ESMA M2M API returned an unexpected response");
