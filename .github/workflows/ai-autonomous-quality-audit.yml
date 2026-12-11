@@ -265,5 +265,5 @@ jobs:
             await core.summary
               .addHeading("AI 自动巡检：需要人工工程处理")
               .addLink("打开本轮运行记录", runUrl)
-              .addRaw("\\n\\n" + (repairReason || "AI 未能安全修复，已创建或更新 GitHub Issue。"))
+              .addRaw("\n\n" + (repairReason || "AI 未能安全修复，已创建或更新 GitHub Issue。"))
               .write();
