@@ -3,8 +3,13 @@ import { pathToFileURL } from "node:url";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const RESEARCH_RUN_TIMEOUT_MS = 45 * MINUTE;
 
-export function evaluateCollectorHealth({ researchRuns = [], regulatorSources = [], ingestionRuns = [] }, now = Date.now()) {
+export function selectAbandonedResearchRuns(rows = [], now = Date.now()) {
+  return rows.filter(row => row.status === "running" && !row.finished_at && now - Date.parse(row.started_at) > RESEARCH_RUN_TIMEOUT_MS);
+}
+
+export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRuns = [], regulatorSources = [], ingestionRuns = [] }, now = Date.now()) {
   const findings = [];
   const age = value => value ? now - Date.parse(value) : Number.POSITIVE_INFINITY;
   const latest = rows => [...rows].sort((a, b) => Date.parse(b.started_at || 0) - Date.parse(a.started_at || 0))[0];
@@ -13,12 +18,12 @@ export function evaluateCollectorHealth({ researchRuns = [], regulatorSources = 
   if (!latestResearch || age(latestResearch.started_at) > 90 * MINUTE) {
     findings.push({ severity: "critical", area: "平台资料研究", message: "最近一次研究任务超过 90 分钟未启动。", evidence: latestResearch?.started_at || "无运行记录" });
   }
-  const staleResearch = researchRuns.filter(row => row.status === "running" && age(row.started_at) > 30 * MINUTE);
-  for (const row of staleResearch) findings.push({
-    severity: "warning", area: "平台资料研究", message: "发现运行超过 30 分钟仍未结束的任务。",
-    evidence: `run=${row.id}; started_at=${row.started_at}`
+  if (abandonedResearchRuns.length) findings.push({
+    severity: "warning", area: "平台资料研究",
+    message: `已将 ${abandonedResearchRuns.length} 条超过 45 分钟且没有结束时间的遗留运行记录标记为失败；这说明任务未正常完成记录，但不单独证明 Worker 的具体中断原因。`,
+    evidence: abandonedResearchRuns.slice(0, 8).map(row => `run=${row.id}; started_at=${row.started_at}`).join("\\n")
   });
-  const failedResearch = researchRuns.filter(row => row.status === "failed");
+  const failedResearch = researchRuns.filter(row => row.status === "failed" && !String(row.error_summary || "").startsWith("Watchdog:"));
   if (failedResearch.length >= 2) findings.push({
     severity: "warning", area: "平台资料研究", message: "过去 24 小时出现至少 2 次失败。",
     evidence: failedResearch.slice(0, 5).map(row => `${row.started_at}: ${row.error_summary || "无错误摘要"}`).join("\n")
@@ -62,7 +67,8 @@ export function evaluateCollectorHealth({ researchRuns = [], regulatorSources = 
     metrics: {
       researchRuns24h: researchRuns.length,
       researchFailed24h: failedResearch.length,
-      researchStaleRunning: staleResearch.length,
+      researchStaleRunning: researchRuns.filter(row => row.status === "running" && age(row.started_at) > RESEARCH_RUN_TIMEOUT_MS).length,
+      researchAbandonedRuns: abandonedResearchRuns.length,
       regulatorySources: regulatorSources.length,
       regulatoryFailedOverCooldown: staleRegulators.length,
       regulatoryStalledAdapters: stalledAdapters.length,
@@ -87,14 +93,53 @@ async function readRows(baseUrl, serviceKey, table, query) {
   return rows;
 }
 
+async function markAbandonedResearchRuns(baseUrl, serviceKey, rows, now = Date.now()) {
+  const abandoned = selectAbandonedResearchRuns(rows, now);
+  const completed = [];
+  for (let offset = 0; offset < abandoned.length; offset += 4) {
+    const batch = abandoned.slice(offset, offset + 4);
+    const results = await Promise.all(batch.map(async row => {
+      const url = new URL(`/rest/v1/platform_profile_research_runs`, baseUrl);
+      url.searchParams.set("id", `eq.${row.id}`);
+      url.searchParams.set("status", "eq.running");
+      url.searchParams.set("finished_at", "is.null");
+      const finishedAt = new Date(now).toISOString();
+      const response = await fetch(url, {
+        method: "PATCH",
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+          "Content-Type": "application/json",
+          Prefer: "return=representation"
+        },
+        body: JSON.stringify({
+          status: "failed",
+          finished_at: finishedAt,
+          duration_ms: Math.max(0, Math.floor(now - Date.parse(row.started_at))),
+          error_summary: "Watchdog: marked abandoned after 45 minutes without a completion timestamp; inspect Worker execution logs for the original interruption."
+        }),
+        signal: AbortSignal.timeout(20_000)
+      });
+      if (!response.ok) throw new Error(`Supabase watchdog update failed for ${row.id}: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`);
+      const changed = await response.json();
+      return Array.isArray(changed) && changed.length ? { ...row, status: "failed", finished_at: finishedAt, error_summary: "Watchdog: marked abandoned after 45 minutes without a completion timestamp; inspect Worker execution logs for the original interruption." } : null;
+    }));
+    completed.push(...results.filter(Boolean));
+  }
+  return completed;
+}
+
 async function main() {
 const baseUrl = process.env.SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!baseUrl || !serviceKey) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required");
 const cutoff = new Date(Date.now() - 24 * HOUR).toISOString();
-const [researchRuns, regulatorSources, ingestionRuns] = await Promise.all([
+const [researchRuns, runningResearchRuns, regulatorSources, ingestionRuns] = await Promise.all([
   readRows(baseUrl, serviceKey, "platform_profile_research_runs", {
     select: "id,status,started_at,finished_at,error_summary", started_at: `gte.${cutoff}`, order: "started_at.desc", limit: "250"
+  }),
+  readRows(baseUrl, serviceKey, "platform_profile_research_runs", {
+    select: "id,status,started_at,finished_at,error_summary", status: "eq.running", finished_at: "is.null", order: "started_at.asc", limit: "500"
   }),
   readRows(baseUrl, serviceKey, "platform_regulatory_sources", {
     select: "source_key,lookup_method,last_scan_status,last_scan_error,last_checked_at,adapter_cursor,adapter_total", order: "source_key.asc", limit: "500"
@@ -103,7 +148,12 @@ const [researchRuns, regulatorSources, ingestionRuns] = await Promise.all([
     select: "id,source_key_snapshot,status,started_at,finished_at,error_summary", started_at: `gte.${cutoff}`, order: "started_at.desc", limit: "500"
   })
 ]);
-const report = evaluateCollectorHealth({ researchRuns, regulatorSources, ingestionRuns });
+const abandonedResearchRuns = await markAbandonedResearchRuns(baseUrl, serviceKey, runningResearchRuns);
+const abandonedIds = new Set(abandonedResearchRuns.map(row => row.id));
+const normalizedResearchRuns = researchRuns.map(row => abandonedIds.has(row.id)
+  ? { ...row, status: "failed", error_summary: "Watchdog: stale run record closed after 45 minutes without completion." }
+  : row);
+const report = evaluateCollectorHealth({ researchRuns: normalizedResearchRuns, abandonedResearchRuns, regulatorSources, ingestionRuns });
 const lines = [
   "# 采集器运行健康审计",
   `检查时间：${new Date().toISOString()}`,
@@ -114,7 +164,7 @@ const lines = [
   `## 异常项（${report.findings.length}）`,
   ...(report.findings.length ? report.findings.map((item, index) => `${index + 1}. [${item.severity}] **${item.area}**：${item.message}\n   证据：${item.evidence}`) : ["未发现超过阈值的运行异常。"]),
   "",
-  "本审计只读数据库运行记录，不修改来源状态、平台核验状态、候选记录或资讯发布状态。"
+  "本审计只读检查采集状态；仅将超过 45 分钟且仍为 running、没有 finished_at 的平台研究遗留运行记录关闭为 failed。不会修改监管来源、平台核验状态、候选记录或资讯发布状态。"
 ];
 const markdown = lines.join("\n");
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown + "\n");
