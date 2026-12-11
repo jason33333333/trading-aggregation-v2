@@ -814,6 +814,10 @@ async function scanCysecInvestmentFirmRegister(env, source) {
     public_platforms_added: publicPlatformsAdded, adapter: "cysec_html_register", next_offset: nextOffset };
 }
 
+export function isUsableGenericRegisterScan({aiStatus,candidatesReceived,candidatesAdded}={}) {
+  return aiStatus === "completed" && Number(candidatesReceived) > 0 && Number(candidatesAdded) > 0;
+}
+
 async function scanOfficialRegulatorSource(env,source){
   if (source.lookup_method === "cysec_investment_firms_html") return scanCysecInvestmentFirmRegister(env, source);
   if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
@@ -865,8 +869,11 @@ async function scanOfficialRegulatorSource(env,source){
     aiStatus="completed";
   } else if(!env.AI||typeof env.AI.run!=="function") aiStatus="ai_binding_unavailable";
   else aiStatus="no_listed_firms_or_search_only";
+  if(!isUsableGenericRegisterScan({aiStatus,candidatesReceived,candidatesAdded})) {
+    throw new Error("Official register page loaded but no firm entries passed evidence validation; page-read success is not a completed register scan (AI status: "+aiStatus+", candidates returned: "+candidatesReceived+", accepted: "+candidatesAdded+")");
+  }
   const discoveryOffset=Math.max(0,Number(source.discovery_offset)||0);
-  const nextDiscoveryOffset=candidatesReceived?((discoveryOffset+1)%candidatesReceived):discoveryOffset;
+  const nextDiscoveryOffset=(discoveryOffset+1)%candidatesReceived;
   await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
     method:"PATCH",prefer:"return=minimal",body:{last_checked_at:new Date().toISOString(),discovery_offset:nextDiscoveryOffset,last_scan_status:"success",last_scan_error:null,updated_at:new Date().toISOString()}
   });
