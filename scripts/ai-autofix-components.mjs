@@ -29,6 +29,7 @@ export function extractUnifiedDiff(response) {
   const closingFence = diff.lastIndexOf("\n```");
   if (closingFence >= 0) diff = diff.slice(0, closingFence);
   return diff.trim();
+}
 
 export function validateUnifiedDiff(patch) {
   if (!patch || patch.length > MAX_PATCH_CHARS) return { ok: false, reason: "补丁为空或超过长度限制。" };
