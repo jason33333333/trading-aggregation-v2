@@ -125,7 +125,7 @@ async function main() {
   try {
     payload = JSON.parse(responseText);
   } catch {
-    const detail = responseText.replace(/\\s+/g, " ").slice(0, 240) || "empty response";
+    const detail = responseText.replace(/\s+/g, " ").slice(0, 240) || "empty response";
     writeOutput("applied", "false");
     writeOutput("reason", "GitHub Models 返回非 JSON 响应（HTTP " + response.status + "）：" + detail);
     console.error("GitHub Models returned a non-JSON response: " + detail);
