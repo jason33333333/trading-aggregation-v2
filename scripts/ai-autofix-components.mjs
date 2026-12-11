@@ -17,7 +17,7 @@ export function isAllowedRepairPath(filePath) {
   if (!normalized.startsWith("components/")) return false;
   if (normalized.split("/").some(part => part === ".." || part.startsWith("."))) return false;
   if (!/\.(tsx|ts|css)$/.test(normalized)) return false;
-  if (/(auth|admin|payment|security|verification|turnstile|moderation|regulat|platform|broker|forum|news)/i.test(normalized)) return false;
+  if (/(auth|admin|copilot|operations|payment|security|verification|turnstile|moderation|regulat|platform|broker|forum|news)/i.test(normalized)) return false;
   return true;
 }
 
