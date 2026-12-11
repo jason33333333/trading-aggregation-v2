@@ -12,11 +12,11 @@ test("AI repair allowlist accepts presentational components only", () => {
 });
 
 test("extracts a unified diff from a model response", () => {
-  const response = "Some explanation\\n" +
-    "diff --git a/components/ChartWorkspace.tsx b/components/ChartWorkspace.tsx\\n" +
-    "--- a/components/ChartWorkspace.tsx\\n" +
-    "+++ b/components/ChartWorkspace.tsx\\n" +
-    "@@ -1 +1 @@\\n-old\\n+new";
+  const response = "Some explanation\n" +
+    "diff --git a/components/ChartWorkspace.tsx b/components/ChartWorkspace.tsx\n" +
+    "--- a/components/ChartWorkspace.tsx\n" +
+    "+++ b/components/ChartWorkspace.tsx\n" +
+    "@@ -1 +1 @@\n-old\n+new";
   assert.match(extractUnifiedDiff(response), /^diff --git /);
 });
 
@@ -72,6 +72,6 @@ test("rejects patches that touch sensitive paths or multiple files", () => {
 });
 
 test("rejects new files, renames and binary patches", () => {
-  const bad = "diff --git a/components/New.tsx b/components/New.tsx\\nnew file mode 100644\\n--- /dev/null\\n+++ b/components/New.tsx";
+  const bad = "diff --git a/components/New.tsx b/components/New.tsx\nnew file mode 100644\n--- /dev/null\n+++ b/components/New.tsx";
   assert.equal(validateUnifiedDiff(bad).ok, false);
 });
