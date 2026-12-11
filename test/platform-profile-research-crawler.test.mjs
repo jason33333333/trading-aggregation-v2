@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads } from "../workers/platform-profile-research-crawler/index.mjs";
+import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan } from "../workers/platform-profile-research-crawler/index.mjs";
 
 test("only follows HTTPS links on official host and subdomains",()=>{
  const html='<a href="/regulation">Regulation</a><a href="https://support.example.com/fees">Fees</a><a href="https://other.example.net/license">License</a><a href="http://example.com/about">About</a>';
@@ -289,4 +289,12 @@ test("CySEC official HTML adapter extracts only listed firms with explicit licen
 test("CySEC HTML adapter rejects non-official register hosts", async () => {
  const {parseCysecInvestmentFirmCandidates}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.throws(()=>parseCysecInvestmentFirmCandidates("<p>data</p>","https://example.com/en-GB/entities/investment-firms/cypriot/"));
+});
+
+
+test("generic regulator scans are not successful when a page loads without evidence-validated firm entries",()=>{
+ assert.equal(isUsableGenericRegisterScan({aiStatus:"completed",candidatesReceived:0,candidatesAdded:0}),false);
+ assert.equal(isUsableGenericRegisterScan({aiStatus:"completed",candidatesReceived:3,candidatesAdded:0}),false);
+ assert.equal(isUsableGenericRegisterScan({aiStatus:"ai_binding_unavailable",candidatesReceived:0,candidatesAdded:0}),false);
+ assert.equal(isUsableGenericRegisterScan({aiStatus:"completed",candidatesReceived:3,candidatesAdded:1}),true);
 });
