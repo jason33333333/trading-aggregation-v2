@@ -71,6 +71,8 @@ jobs:
               echo "FAIL: no test files were found." | tee -a "$LOG"
               status=1
             fi
+            export NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co
+            export NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-placeholder-anon-key
             run_check npm run build
           fi
 
@@ -127,7 +129,7 @@ jobs:
           node --check workers/platform-profile-research-crawler/index.mjs
           mapfile -d '' test_files < <(find test -type f -name '*.test.mjs' -print0)
           node --test "${test_files[@]}"
-          npm run build
+          NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-placeholder-anon-key npm run build
 
       - name: Create a reviewable AI repair pull request
         if: steps.quality.outputs.status == '1' && steps.repair.outputs.applied == 'true' && steps.verify.outcome == 'success'
@@ -142,7 +144,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add -- $REPAIR_FILES
+          git add -- components/
           git commit -m "fix: apply verified AI frontend repair"
           git push origin "$branch"
           gh pr create \\
@@ -155,6 +157,8 @@ jobs:
       - name: Record unresolved findings for the AI engineering desk
         if: always() && steps.quality.outputs.status == '1' && (steps.repair.outputs.applied != 'true' || steps.verify.outcome != 'success')
         uses: actions/github-script@v7
+        env:
+          REPAIR_REASON: ${{ steps.repair.outputs.reason }}
         with:
           script: |
             const fs = require("fs");
@@ -162,7 +166,7 @@ jobs:
             const log = fs.existsSync("/tmp/ai-audit.log")
               ? fs.readFileSync("/tmp/ai-audit.log", "utf8").slice(-7000)
               : "巡检日志未生成。";
-            const repairReason = "${{ steps.repair.outputs.reason }}";
+            const repairReason = process.env.REPAIR_REASON || "";
             const runUrl = "https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId;
             const body = [
               "## 自动巡检发现异常",
