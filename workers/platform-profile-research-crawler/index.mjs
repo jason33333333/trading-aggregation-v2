@@ -70,6 +70,7 @@ export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIV
 }
 export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=DAILY_SCAN_AGE_MS) {
   return [...(sources||[])].filter(source=>{
+    if(source.lookup_method==="manual_verification_required")return false;
     const adapterCursor=Math.max(0,Number(source.adapter_cursor)||0);
     const adapterTotal=Math.max(0,Number(source.adapter_total)||0);
     if(adapterTotal>0&&adapterCursor<adapterTotal)return true;
@@ -81,7 +82,9 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     const retryAge=source.last_scan_status==="failed"?FAILED_REGULATOR_RETRY_AGE_MS:minimumAgeMs;
     return nowMs-checkedAt>=retryAge;
   }).sort((a,b)=>{
-    const priority=source=>source.last_scan_status==="never_scanned"?0:source.last_scan_status==="failed"?1:2;
+    const hasCursor=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
+      (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0);
+    const priority=source=>hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
     const priorityDiff=priority(a)-priority(b);
     if(priorityDiff!==0)return priorityDiff;
     const at=a.last_checked_at?Date.parse(a.last_checked_at):0;
@@ -121,16 +124,24 @@ export function extractCandidatePages(html,pageUrl,officialHost) {
   }
   return result.sort((a,b)=>a.priority-b.priority||a.order-b.order).slice(0,MAX_PAGES-1).map(({url,label})=>({url,label}));
 }
+async function fetchOfficialHtmlResponse(url) {
+  for(let attempt=0;attempt<3;attempt++){
+    const response=await fetch(url,{redirect:"manual",headers:{
+      "User-Agent":"TradingAggregationResearchBot/1.0 (+source-attributed-profile-research)",
+      Accept:"text/html,application/xhtml+xml"
+    },signal:AbortSignal.timeout(PAGE_TIMEOUT_MS)});
+    if(![429,500,502,503,504].includes(response.status)||attempt===2)return response;
+    await new Promise(resolve=>setTimeout(resolve,attempt===0?350:900));
+  }
+  throw new Error("Official register retry loop exhausted");
+}
 async function readHtml(url,officialHost) {
   let current=url;
   for(let hop=0;hop<=5;hop++){
     if(!isPublicHttpsUrl(current))throw new Error("Unsafe or non-public HTTPS URL");
     const target=new URL(current);
     if(!isOfficialHost(target.hostname,officialHost))throw new Error("Redirect left official domain");
-    const res=await fetch(current,{redirect:"manual",headers:{
-      "User-Agent":"TradingAggregationResearchBot/1.0 (+source-attributed-profile-research)",
-      Accept:"text/html,application/xhtml+xml"
-    },signal:AbortSignal.timeout(PAGE_TIMEOUT_MS)});
+    const res=await fetchOfficialHtmlResponse(current);
     if([301,302,303,307,308].includes(res.status)){
       const loc=res.headers.get("location");
       if(!loc||hop===5)throw new Error("Redirect limit or missing location");
@@ -819,8 +830,11 @@ async function run(env){
     catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
     const runNow=Date.now();
     const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources,runNow,DAILY_SCAN_AGE_MS);
+    const hasResumableRegulatorSource=dueRegulatorSources.some(source=>
+      (Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
+      (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0));
     const regulatorSourceBatchSize=dueRegulatorSources.length
-      ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY)))
+      ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY),hasResumableRegulatorSource?2:1))
       :0;
     const regulatorSources=dueRegulatorSources.slice(0,regulatorSourceBatchSize);
     const regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources):[];
