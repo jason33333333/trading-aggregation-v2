@@ -819,25 +819,25 @@ async function scanCysecApprovedDomainsRegister(env, source) {
 export function parseCysecApprovedDomainCandidates(html, pageUrl) {
   const sourceUrl = new URL(pageUrl);
   if (sourceUrl.hostname !== "www.cysec.gov.cy" ||
-      !/^\\/(?:en-GB\\/)?entities\\/investment-firms\\/approved-domains\\/?$/i.test(sourceUrl.pathname)) {
+      !/^\/(?:en-GB\/)?entities\/investment-firms\/approved-domains\/?$/i.test(sourceUrl.pathname)) {
     throw new Error("CySEC approved-domains adapter requires the official CySEC approved domains register");
   }
   const rows = [];
   const seen = new Set();
-  const rowPattern = /<tr\\b[^>]*>([\\s\\S]*?)<\\/tr\\s*>/gi;
+  const rowPattern = /<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi;
   let rowMatch;
   while ((rowMatch = rowPattern.exec(String(html || "")))) {
     const cells = [];
-    const cellPattern = /<t[dh]\\b[^>]*>([\\s\\S]*?)<\\/t[dh]\\s*>/gi;
+    const cellPattern = /<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]\s*>/gi;
     let cellMatch;
     while ((cellMatch = cellPattern.exec(rowMatch[1]))) cells.push(cellMatch[1]);
     if (cells.length < 2) continue;
     const first = decodeText(cells[0]).trim();
-    const nameCell = /^\\d+\\.?$/.test(first) ? cells[1] : cells[0];
-    const name = decodeText(nameCell).replace(/\\s+/g, " ").trim().slice(0, 240);
+    const nameCell = /^\d+\.?$/.test(first) ? cells[1] : cells[0];
+    const name = decodeText(nameCell).replace(/\s+/g, " ").trim().slice(0, 240);
     if (name.length < 3 || /^(supervised entity|entity|name)$/i.test(name)) continue;
     const domainCell = cells.length >= 3 ? cells[2] : "";
-    const domains = decodeText(domainCell).replace(/\\s+/g, " ").trim().slice(0, 500);
+    const domains = decodeText(domainCell).replace(/\s+/g, " ").trim().slice(0, 500);
     const key = name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
