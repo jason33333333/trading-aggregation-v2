@@ -8,8 +8,8 @@ const QUICK_INSTRUMENTS: Instrument[] = [
   { symbol: "YAHOO:XAUUSD=X", label: "黄金现货 XAU/USD", market: "贵金属 · 现货" },
   { symbol: "YAHOO:GC=F", label: "黄金期货 GC=F", market: "贵金属 · 期货" },
   { symbol: "YAHOO:EURUSD=X", label: "欧元/美元", market: "外汇" },
-  { symbol: "BINANCE:BTCUSDT", label: "比特币 BTC/USDT", market: "加密货币" },
-  { symbol: "BINANCE:ETHUSDT", label: "以太坊 ETH/USDT", market: "加密货币" },
+  { symbol: "BYBIT:BTCUSDT", label: "比特币 BTC/USDT", market: "加密货币" },
+  { symbol: "BYBIT:ETHUSDT", label: "以太坊 ETH/USDT", market: "加密货币" },
   { symbol: "YAHOO:AAPL", label: "苹果 AAPL", market: "美股" },
   { symbol: "YAHOO:NVDA", label: "英伟达 NVDA", market: "美股" },
   { symbol: "YAHOO:TSLA", label: "特斯拉 TSLA", market: "美股" },
@@ -19,8 +19,8 @@ const QUICK_INSTRUMENTS: Instrument[] = [
 const DEFAULT_WATCHLIST = [
   "YAHOO:GC=F",
   "YAHOO:EURUSD=X",
-  "BINANCE:BTCUSDT",
-  "BINANCE:ETHUSDT",
+  "BYBIT:BTCUSDT",
+  "BYBIT:ETHUSDT",
   "YAHOO:AAPL",
   "YAHOO:NVDA",
 ];
@@ -74,14 +74,14 @@ export function ChartWorkspace() {
   }, [watchlist]);
 
   const chartSrc = useMemo(
-    () => `/wickline/index.html#s=${encodeURIComponent(symbol)}&tf=${timeframe}`,
+    () => `/wickline/index.html?embed=1#s=${encodeURIComponent(symbol)}&tf=${timeframe}`,
     [symbol, timeframe],
   );
 
   function addSymbol(value: string) {
     const normalized = value.trim().toUpperCase();
     if (!validSymbol(normalized)) {
-      setMessage("格式不正确。请使用数据源前缀，例如 YAHOO:XAUUSD=X、YAHOO:EURUSD=X 或 BINANCE:BTCUSDT。");
+      setMessage("格式不正确。请使用数据源前缀，例如 YAHOO:XAUUSD=X、YAHOO:EURUSD=X 或 BYBIT:BTCUSDT。");
       return;
     }
     setWatchlist((current) => current.includes(normalized) ? current : [...current, normalized].slice(-30));
@@ -146,7 +146,7 @@ export function ChartWorkspace() {
         <form onSubmit={(event) => { event.preventDefault(); addSymbol(customSymbol); }}
           style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
           <input value={customSymbol} onChange={(event) => setCustomSymbol(event.target.value)}
-            aria-label="输入品种代码" placeholder="添加代码，如 YAHOO:XAUUSD=X 或 BINANCE:SOLUSDT"
+            aria-label="输入品种代码" placeholder="添加代码，如 YAHOO:XAUUSD=X 或 BYBIT:SOLUSDT"
             style={{ flex: "1 1 260px", minWidth: 0, border: "1px solid var(--border, #354052)", borderRadius: 8, padding: "9px 11px", background: "var(--surface, #171d27)", color: "inherit" }} />
           <button className="btn secondary" type="submit">添加到自选</button>
         </form>
