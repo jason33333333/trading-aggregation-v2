@@ -36,6 +36,18 @@ test("accepts a minimal patch to one allowed component", () => {
   assert.deepEqual(validateUnifiedDiff(patch), { ok: true, files: ["components/ChartWorkspace.tsx"] });
 });
 
+test("accepts a minimal patch to the exact pure feed parser file", () => {
+  const patch = [
+    "diff --git a/lib/ingestion/feed-parser.mjs b/lib/ingestion/feed-parser.mjs",
+    "--- a/lib/ingestion/feed-parser.mjs",
+    "+++ b/lib/ingestion/feed-parser.mjs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new"
+  ].join("\\n");
+  assert.deepEqual(validateUnifiedDiff(patch), { ok: true, files: ["lib/ingestion/feed-parser.mjs"] });
+});
+
 test("rejects patches that touch sensitive paths or multiple files", () => {
   const sensitive = [
     "diff --git a/app/api/auth/route.ts b/app/api/auth/route.ts",
