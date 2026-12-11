@@ -1,0 +1,65 @@
+name: Collector runtime health audit
+
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/collector-runtime-audit.yml"
+      - "scripts/collector-runtime-audit.mjs"
+      - "test/collector-runtime-audit.test.mjs"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: collector-runtime-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test audit thresholds
+        run: node --test test/collector-runtime-audit.test.mjs
+      - name: Read-only collector runtime audit
+        id: audit
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/collector-runtime-audit.mjs
+      - name: Create or update engineering issue for verified findings
+        if: steps.audit.outputs.findings_count != '0'
+        uses: actions/github-script@v7
+        env:
+          AUDIT_REPORT: ${{ steps.audit.outputs.report }}
+        with:
+          script: |
+            const title = "[AI自动巡检] 采集器运行健康异常";
+            const report = process.env.AUDIT_REPORT || "巡检发现异常，但报告未能读取。";
+            const runUrl = "https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId;
+            const body = [
+              "## 本轮运行证据",
+              report,
+              "",
+              "工作流记录：" + runUrl,
+              "",
+              "此任务由只读巡检创建。AI/工程流程可据证据诊断并提出代码修复 PR；不得自动修改监管核验状态、平台 verified 状态、来源授权状态或资讯自动发布规则。"
+            ].join("\n");
+            const open = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
+            const existing = open.data.find(issue => !issue.pull_request && issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+              core.notice("Updated collector audit issue #" + existing.number);
+            } else {
+              const created = await github.rest.issues.create({ ...context.repo, title, body });
+              core.notice("Created collector audit issue #" + created.data.number);
+            }
