@@ -146,6 +146,8 @@ jobs:
           printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const x=JSON.parse(s);process.exit(x.ok===true&&x.aiEnabled===true&&x.databaseConfigured===true?0:1)}catch{process.exit(1)}})'
 
       - name: Create a reviewable AI repair pull request
+        id: create_pr
+        continue-on-error: true
         if: steps.quality.outputs.status == '1' && steps.repair.outputs.applied == 'true' && steps.verify.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -179,10 +181,11 @@ jobs:
           gh workflow run build.yml --ref "$branch"
 
       - name: Record unresolved findings for the AI engineering desk
-        if: always() && steps.quality.outputs.status == '1' && (steps.repair.outputs.applied != 'true' || steps.verify.outcome != 'success')
+        if: always() && steps.quality.outputs.status == '1' && (steps.repair.outputs.applied != 'true' || steps.verify.outcome != 'success' || steps.create_pr.outcome == 'failure')
         uses: actions/github-script@v7
         env:
           REPAIR_REASON: ${{ steps.repair.outputs.reason }}
+          CREATE_PR_OUTCOME: ${{ steps.create_pr.outcome }}
         with:
           script: |
             const fs = require("fs");
@@ -190,7 +193,7 @@ jobs:
             const log = fs.existsSync("/tmp/ai-audit.log")
               ? fs.readFileSync("/tmp/ai-audit.log", "utf8").slice(-7000)
               : "巡检日志未生成。";
-            const repairReason = process.env.REPAIR_REASON || "";
+            const repairReason = process.env.REPAIR_REASON || (process.env.CREATE_PR_OUTCOME === "failure" ? "AI 补丁复测已通过，但 GitHub 未能自动创建 PR 或触发复测工作流；请检查仓库 Actions 权限设置。" : "未能生成通过安全校验的修复补丁，或复测未通过。");
             const runUrl = "https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId;
             const body = [
               "## 自动巡检发现异常",
