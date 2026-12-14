@@ -1199,7 +1199,7 @@ async function fetchAsicAfsDataset(){
   // data.gov.au's December 2026 AFS snapshot resource is a fallback only when
   // CKAN metadata is unavailable. The parser validates the official host,
   // dataset UUID, resource download path and expected AFS register schema.
-  const fallbackUrl="https://www.data.gov.au/data/dataset/"+ASIC_DATASET_ID+"/resource/d98a113d-6b50-40e6-b65f-2612efc877f4/download/afs_lic_202612.csv";
+  const fallbackUrl="https://data.gov.au/data/dataset/"+ASIC_DATASET_ID+"/resource/d98a113d-6b50-40e6-b65f-2612efc877f4/download/afs_lic_202612.csv";
   const downloadCandidate=resource?.url||fallbackUrl;
   const downloadUrl=new URL(downloadCandidate);
   if(downloadUrl.protocol!=="https:"||!isOfficialHost(downloadUrl.hostname,"data.gov.au")||
@@ -1215,13 +1215,15 @@ async function fetchAsicAfsDataset(){
   let content;
   try{content=await readBoundedText(fileResponse,15_000_000,"ASIC AFS dataset");}
   catch(error){throw new Error("ASIC dataset file could not be read; CKAN metadata: "+(metadataError||"available")+"; "+String(error?.message||error).slice(0,180));}
-  return {content,url:finalUrl,resource_name:resource?.name||downloadUrl.pathname.split("/").pop()||"",
+  return {content,url:finalUrl,content_type:fileResponse.headers.get("content-type")||"",resource_name:resource?.name||downloadUrl.pathname.split("/").pop()||"",
     last_modified:resource?.last_modified||resource?.metadata_modified||"",dataset_title:metadataTitle,
     metadata_fallback_used:!resource};
 }
 async function scanAsicAfsLicenseeDataset(env,source){
   const dataset=await fetchAsicAfsDataset();
-  const candidates=parseAsicAfsLicenseeTsv(dataset.content,dataset.url);
+  let candidates;
+  try{candidates=parseAsicAfsLicenseeTsv(dataset.content,dataset.url);}
+  catch(error){throw new Error(String(error?.message||error).slice(0,1100)+"; downloaded content-type: "+dataset.content_type+"; resource: "+dataset.url);}
   if(!candidates.length)throw new Error("ASIC official AFS dataset downloaded but no corporate trading/intermediary candidates passed activity validation; refusing to mark scan complete");
   let added=0;
   for(let i=0;i<candidates.length;i+=100){
