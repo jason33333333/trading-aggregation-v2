@@ -69,6 +69,7 @@ export async function GET(
       : [UPSTREAMS[exchange]];
 
   let lastStatus = 502;
+  const attemptDiagnostics: string[] = [];
   for (const host of upstreamHosts) {
     const target = new URL(path, host + "/");
     target.search = upstreamUrl.search;
@@ -85,6 +86,7 @@ export async function GET(
       const contentType = response.headers.get("content-type") || "";
       const body = await response.text();
       lastStatus = response.status;
+      attemptDiagnostics.push(`${new URL(host).hostname}:HTTP_${response.status}:${contentType.split(";")[0] || "no-content-type"}`);
 
       // CloudFront country blocks may be returned as JSON or HTML. Detect the
       // actual block signature in the body, not only the Content-Type header.
@@ -119,15 +121,26 @@ export async function GET(
           "X-Content-Type-Options": "nosniff",
         },
       });
-    } catch {
+    } catch (error) {
       lastStatus = 502;
-      // Continue to the alternate Bybit hostname; other exchanges have one host.
+      const errorName = error instanceof Error ? error.name : "UnknownError";
+      const errorMessage = error instanceof Error ? error.message.slice(0, 160) : "Unknown upstream fetch failure";
+      attemptDiagnostics.push(`${new URL(host).hostname}:${errorName}:${errorMessage}`);
+      console.warn("[chart-proxy] upstream attempt failed", {
+        exchange,
+        host: new URL(host).hostname,
+        errorName,
+        errorMessage,
+      });
+      // Continue to the next explicitly configured official provider host.
     }
   }
+  const diagnostics = attemptDiagnostics.join(" | ");
+  console.error("[chart-proxy] all upstream attempts failed", { exchange, diagnostics });
   return jsonError(
-    lastStatus === 403
+    exchange === "bybit" && lastStatus === 403
       ? "Bybit market data is geo-restricted from the available upstream hosts"
-      : "Market data provider timed out or is temporarily unavailable",
-    lastStatus === 403 ? 403 : 502,
+      : `${exchange} market data is temporarily unavailable; upstream attempts: ${diagnostics || "no response"}`,
+    exchange === "bybit" && lastStatus === 403 ? 403 : 502,
   );
 }

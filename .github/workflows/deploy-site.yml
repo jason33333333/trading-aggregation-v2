@@ -208,6 +208,19 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+      - name: Verify deployed Wickline entry and static assets
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          for asset in "index.html" "js/app.js" "css/style.css" "css/wickline-options.css"; do
+            status="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/wickline/$asset" || true)"
+            if [ "$status" != "200" ]; then
+              echo "::error::Deployed Wickline asset /wickline/$asset returned HTTP $status."
+              exit 1
+            fi
+            echo "Verified /wickline/$asset (HTTP 200)."
+          done
+
       - name: Verify same-origin Binance market data proxy
         run: |
           set -eu
