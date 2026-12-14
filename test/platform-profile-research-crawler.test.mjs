@@ -220,6 +220,13 @@ test("BaFin parser extracts only explicitly listed securities and crypto-service
  assert.deepEqual(parsed.candidates.map(x=>x.candidate_name),["Example Markets GmbH","Example EU Broker Ltd","Example Crypto GmbH"]);
  assert.equal(parsed.candidates[0].evidence_url,"https://portal.mvp.bafin.de/database/InstInfo/detail.do?id=1");
 });
+test("BaFin generic investment-institution category is not enough to publish a trading platform",async()=>{
+ const {isBaFinCandidateReadyForPlatformListing}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(isBaFinCandidateReadyForPlatformListing({permitted_activities:"Wertpapierinstitut"}),false);
+ assert.equal(isBaFinCandidateReadyForPlatformListing({permitted_activities:"grenzüberschreitender Dienstleister (WpI) gem. § 74 WpIG"}),false);
+ assert.equal(isBaFinCandidateReadyForPlatformListing({permitted_activities:"Execution of client orders; dealing on own account"}),true);
+ assert.equal(isBaFinCandidateReadyForPlatformListing({permitted_activities:"Crypto-asset exchange services"}),true);
+});
 test("unfinished BaFin row-level cursor remains due without a fabricated total count",async()=>{
  const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const now=Date.parse("2026-12-10T12:00:00Z");
