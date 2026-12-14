@@ -481,6 +481,33 @@ export function parseEsmaInvestmentFirmDocs(docs=[]) {
   }
   return candidates;
 }
+export function disambiguateEsmaCandidateKeys(candidates=[]) {
+  const groups=new Map();
+  for(const candidate of Array.isArray(candidates)?candidates:[]){
+    const key=[String(candidate.candidate_name||"").trim().toLowerCase(),String(candidate.registration_number||"").trim().toLowerCase()].join("|");
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(candidate);
+  }
+  const output=[];
+  for(const group of groups.values()){
+    const legalEntities=new Set(group.map(item=>String(item.legal_entity_name||"").trim().toLowerCase()).filter(Boolean));
+    if(group.length>1&&legalEntities.size>1){
+      // A shared commercial name/LEI must not collapse distinct legal entities.
+      // Keep the LEI as evidence and add ESMA's per-record ID to the conflict key.
+      for(const item of group){
+        const stableId=String(item.source_entity_id||item.legal_entity_name||"").trim();
+        output.push({...item,registration_number:(String(item.registration_number||"").trim()+" | ESMA record ID: "+stableId).slice(0,240)});
+      }
+      continue;
+    }
+    const first=group[0];
+    if(group.length===1){output.push(first);continue;}
+    const activities=[...new Set(group.flatMap(item=>String(item.permitted_activities||"").split(";").map(x=>x.trim()).filter(Boolean)))];
+    const evidence=[...new Set(group.map(item=>String(item.evidence_quote||"").trim()).filter(Boolean))].join(" | ");
+    output.push({...first,permitted_activities:activities.join("; ").slice(0,500),evidence_quote:evidence.slice(0,900)});
+  }
+  return output;
+}
 export function getEsmaBatchLimits() {
   return { pageSize: ESMA_PAGE_SIZE, pagesPerRun: ESMA_PAGES_PER_RUN, maxPublicAdditionsPerRun: ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN, maxPublicationAttemptsPerRun: ESMA_MAX_PUBLICATION_ATTEMPTS_PER_RUN };
 }
@@ -526,7 +553,8 @@ async function scanEsmaMifidSource(env,source) {
     if(!result||!Array.isArray(result.docs))throw new Error("ESMA M2M API returned an unexpected response");
     total=Math.max(0,Number(result.numFound)||0);
     const pageDocs=result.docs;
-    const candidates=parseEsmaInvestmentFirmDocs(pageDocs);
+    const parsedCandidates=parseEsmaInvestmentFirmDocs(pageDocs);
+    const candidates=disambiguateEsmaCandidateKeys(parsedCandidates);
     candidatesSeen+=candidates.length;
     if(candidates.length){
       const now=new Date().toISOString();
@@ -550,7 +578,7 @@ async function scanEsmaMifidSource(env,source) {
     pagesScanned++;
     const nextCursor=cursor+pageDocs.length;
     cursor=pageDocs.length?Math.min(nextCursor,total):total;
-    pageSummaries.push({start:result.start??cursor-pageDocs.length,records:pageDocs.length,candidates:candidates.length});
+    pageSummaries.push({start:result.start??cursor-pageDocs.length,records:pageDocs.length,candidates:candidates.length,identity_disambiguations:candidates.filter(item=>String(item.registration_number||"").includes("ESMA record ID:")).length});
     await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
       method:"PATCH",prefer:"return=minimal",body:{
         adapter_cursor:cursor,adapter_total:total,last_checked_at:new Date().toISOString(),
