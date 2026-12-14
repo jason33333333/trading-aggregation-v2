@@ -169,6 +169,7 @@ test("ESMA M2M parser extracts only active investment firms with active trading 
  assert.equal(rows[0].jurisdiction,"德国");
  assert.match(rows[0].registration_number,/LEI:/);
 });
+// Regression coverage for the ESMA ON CONFLICT 21000 batch-duplicate failure.
 test("ESMA candidate persistence disambiguates shared commercial-name and LEI keys by entity ID",async()=>{
  const {disambiguateEsmaCandidateKeys}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const base={candidate_name:"Shared Markets",registration_number:"LEI: 529900TEST00000000001",permitted_activities:"Execution of orders",evidence_quote:"Official ESMA evidence"};
