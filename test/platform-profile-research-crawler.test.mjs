@@ -449,6 +449,8 @@ test("SFC official licensed VATP list parser extracts corporate operator, CE ref
  assert.equal(rows[0].legal_entity_name,"OSL Digital Securities Limited");
  assert.equal(rows[0].registration_number,"BPJ213");
  assert.equal(rows[0].platform_name,"OSL Exchange");
+ assert.equal(rows[0].evidence_url,"https://apps.sfc.hk/publicregWeb/corp/BPJ213/details?locale=en");
+ assert.equal(rows[0].licence_date,"15/12/2020");
  assert.match(rows[0].permitted_activities,/virtual asset trading platform/i);
 });
 test("SFC VATP parser rejects non-official host and does not accept empty tables",async()=>{
