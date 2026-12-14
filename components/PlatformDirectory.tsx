@@ -113,7 +113,17 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
       executed_orders:"成交订单笔数",
       daily_average_revenue_trades:"日均客户收益交易笔数",
       CFD_lots:"CFD成交手数",
-      USD_millions_CFD_notional:"CFD名义成交额（百万美元）"
+      USD_millions_CFD_notional:"CFD名义成交额（百万美元）",
+      funded_accounts_including_acquired_wallet_users:"已注资账户（含收购钱包用户）",
+      executed_trades_capital_markets_ecc:"资本市场/ECC成交笔数",
+      executed_trades_cryptoassets:"加密资产成交笔数",
+      funded_customers:"已注资客户数",
+      investment_accounts:"投资账户数",
+      USD_billions_equity_notional:"股票名义成交额（十亿美元）",
+      USD_billions_crypto_notional:"加密资产名义成交额（十亿美元）",
+      options_contracts:"期权合约数",
+      event_contracts:"事件合约数",
+      active_clients_trading_and_investing:"年度活跃客户（交易及投资）"
     } as Record<string,string>)[metric.metric_unit]??metric.metric_unit,
     raw_unit:metric.metric_unit,
     period:metric.period_label,
@@ -223,9 +233,21 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
     const items=platforms.filter(p=>getMarkets(p).includes(market.key));
     const makeGroups=(type:"trading_volume"|"user_count")=>{
       const groups=new Map<string,{platform:Platform;metric:RankingMetric}[]>();
-      for(const platform of items){
-        const metric=latest.get(platform.id)?.get(type);
-        if(!metric||!metric.metric_unit?.trim()||!metric.period_label?.trim())continue;
+      const platformById=new Map(items.map(platform=>[platform.id,platform]));
+      const newestByPlatformUnitPeriod=new Map<string,{platform:Platform;metric:RankingMetric}>();
+      for(const metric of metrics){
+        if(metric.metric_type!==type||!["verified","corroborated"].includes(metric.verification_status))continue;
+        if(!["regulatory_filing","audited_report","company_release"].includes(metric.source_category??""))continue;
+        if(!metric.metric_unit?.trim()||!metric.period_label?.trim())continue;
+        const platform=platformById.get(metric.platform_id);
+        if(!platform)continue;
+        const key=JSON.stringify([metric.platform_id,metric.metric_unit.trim().toLowerCase(),metric.period_label.trim().toLowerCase()]);
+        const current=newestByPlatformUnitPeriod.get(key);
+        if(!current||new Date(metric.observed_at).getTime()>new Date(current.metric.observed_at).getTime()){
+          newestByPlatformUnitPeriod.set(key,{platform,metric});
+        }
+      }
+      for(const {platform,metric} of newestByPlatformUnitPeriod.values()){
         const key=JSON.stringify([metric.metric_unit.trim().toLowerCase(),metric.period_label.trim().toLowerCase()]);
         const list=groups.get(key)??[];list.push({platform,metric});groups.set(key,list);
       }
