@@ -58,7 +58,7 @@ jobs:
           html = html.replace("base-uri 'none'", "base-uri 'self'", 1)
           # Give the options stylesheet a unique filename. It is the only upstream
           # CSS asset returning 404 in production despite being present in the staged bundle.
-          options_css = Path("public/wickline/css/wickline-options.css")
+          options_css = Path("public/wickline/css/options.css")
           if not options_css.is_file() or options_css.stat().st_size == 0:
               raise SystemExit("Pinned Wickline upstream is missing public/css/options.css")
           renamed_options_css = options_css.with_name("wickline-options.css")
