@@ -212,7 +212,7 @@ jobs:
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          for asset in "index.html" "js/app.js" "css/style.css" "css/wickline-options.css"; do
+          for asset in "index.html" "index.html?embed=1" "js/app.js" "css/style.css" "css/wickline-options.css"; do
             status="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/wickline/$asset" || true)"
             if [ "$status" != "200" ]; then
               echo "::error::Deployed Wickline asset /wickline/$asset returned HTTP $status."
