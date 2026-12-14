@@ -378,7 +378,7 @@ export function classifyDiscoveredMarket(activities){
   if(/crypto.?asset|virtual asset|digital asset service/.test(text))return {category:"crypto",market:"加密资产",market_en:"Crypto assets"};
   if(/foreign exchange|forex|rolling spot fx|contract for difference|\bcfd\b/.test(text))return {category:"forex",market:"外汇",market_en:"Forex"};
   if(/futures|commodity derivatives|derivative contracts/.test(text))return {category:"futures",market:"期货",market_en:"Futures"};
-  if(/securities dealing|stockbroker|share dealing|brokerage in securities|investment firm/.test(text))return {category:"stocks",market:"股票",market_en:"Stocks"};
+  if(/securities dealing|stockbroker|share dealing|brokerage in securities/.test(text))return {category:"stocks",market:"股票",market_en:"Stocks"};
   return {category:"other",market:"待分类",market_en:"Unclassified"};
 }
 function discoverySlug(value,countryCode,registrationNumber){
