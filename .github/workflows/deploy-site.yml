@@ -216,6 +216,56 @@ jobs:
           echo "Wickline entry, JavaScript and every explicitly required CSS file return expected production content."
 
 
+      - name: Verify every HTML-referenced Wickline stylesheet and script
+        run: |
+          set -eu
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from urllib.parse import urljoin
+          from urllib.request import Request, urlopen
+
+          base = "https://trading-aggregation-v2.bruno19353883732.workers.dev/"
+          entry = urljoin(base, "wickline/index.html?embed=1")
+
+          class Assets(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.urls = []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == "script" and a.get("src"):
+                      self.urls.append(("script", a["src"]))
+                  elif tag == "link" and a.get("href") and "stylesheet" in a.get("rel", "").lower().split():
+                      self.urls.append(("stylesheet", a["href"]))
+
+          def get(url):
+              req = Request(url, headers={"User-Agent": "TradingAggregation-AssetSmokeTest/1.0"})
+              with urlopen(req, timeout=30) as response:
+                  body = response.read()
+                  if response.status != 200 or not body:
+                      raise RuntimeError(f"HTTP {response.status} or empty response: {url}")
+                  return body, response.headers.get("Content-Type", "").lower()
+
+          html, _ = get(entry)
+          parser = Assets()
+          parser.feed(html.decode("utf-8", errors="replace"))
+          unique = list(dict.fromkeys(parser.urls))
+          if not unique:
+              raise SystemExit("No stylesheet or script references found in Wickline entry HTML.")
+
+          for kind, raw in unique:
+              if raw.startswith(("data:", "javascript:")):
+                  continue
+              url = urljoin(entry, raw)
+              body, content_type = get(url)
+              sample = body[:512].lstrip().lower()
+              if "text/html" in content_type or sample.startswith((b"<!doctype html", b"<html")):
+                  raise RuntimeError(f"{kind} reference returned HTML instead of an asset: {url}")
+              print(f"OK {kind}: {url} ({len(body)} bytes; {content_type or 'content-type unavailable'})")
+
+          print(f"Verified {len(unique)} HTML-referenced Wickline stylesheet/script resources.")
+          PY
+
       - name: Verify Turnstile on the deployed login page
         env:
           TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
