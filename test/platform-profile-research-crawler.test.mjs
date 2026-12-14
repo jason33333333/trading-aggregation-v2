@@ -1,5 +1,5 @@
 import test from "node:test";
-import { parseAsicAfsLicenseeTsv } from "../workers/platform-profile-research-crawler/index.mjs";
+import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate } from "../workers/platform-profile-research-crawler/index.mjs";
 
@@ -504,6 +504,15 @@ test("ASIC AFS TSV parser rejects non-official download URLs and schema drift",(
  assert.throws(()=>parseAsicAfsLicenseeTsv("x","https://evil.example/resource/x/download/file.tsv"));
  const source="https://data.gov.au/data/dataset/ab7eddce-84df-4098-bc8f-500d0d9776d1/resource/abc/download/afs_lic_current.tsv";
  assert.throws(()=>parseAsicAfsLicenseeTsv("name\tid\nx\t1",source),/schema mismatch/);
+});
+
+test("ASIC download retries only the two official data.gov.au hostnames",()=>{
+ const source="https://data.gov.au/data/dataset/ab7eddce-84df-4098-bc8f-500d0d9776d1/resource/abc/download/afs_lic_current.tsv";
+ assert.deepEqual(getAsicOfficialDownloadCandidates(source),[
+  source,
+  source.replace("https://data.gov.au","https://www.data.gov.au")
+ ]);
+ assert.throws(()=>getAsicOfficialDownloadCandidates("https://evil.example/data.gov.au/resource/ab7eddce-84df-4098-bc8f-500d0d9776d1/download/x.tsv"),/approved official/);
 });
 
 
