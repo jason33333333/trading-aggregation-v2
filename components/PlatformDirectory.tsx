@@ -323,7 +323,8 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
   const unclassifiedCount=unclassifiedPlatforms.length;
   const marketClassifiedCount=platforms.length-unclassifiedCount;
   const websiteCount=platforms.filter(platform=>!!platform.website_url?.trim()).length;
-  const [selectedMarket,setSelectedMarket]=useState<string|null>(null);
+  const defaultRankedBoard=marketBoards.find(board=>board.volumeGroups.some(group=>group.entries.length>1)||board.userGroups.some(group=>group.entries.length>1))??marketBoards[0]??null;
+  const [selectedMarket,setSelectedMarket]=useState<string|null>(()=>defaultRankedBoard?.key??null);
   const [expanded,setExpanded]=useState<Record<string,boolean>>({});
   const [showUnclassified,setShowUnclassified]=useState(false);
   const activeBoard=marketBoards.find(board=>board.key===selectedMarket)??null;
