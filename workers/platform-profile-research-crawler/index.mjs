@@ -53,6 +53,13 @@ export function isOfficialHost(host, officialHost) {
   const h=rootHost(host), o=rootHost(officialHost);
   return h===o||h.endsWith("."+o);
 }
+export function getAiExtractionStatus({aiAvailable=true,aiError=false,platformResults=[],regulatorResults=[]}={}) {
+  if(!aiAvailable)return "ai_binding_unavailable";
+  if(aiError)return "partial";
+  const platformCompleted=platformResults.some(item=>item?.ai_extraction_status==="completed");
+  const regulatorCompleted=regulatorResults.some(item=>item?.ai_status==="completed");
+  return platformCompleted||regulatorCompleted?"completed":"insufficient_source_context";
+}
 export function getPlatformScanBatchSize(platformsDue,runsPerDay=PLATFORM_RUNS_PER_DAY,maxBatch=MAX_PLATFORM_SCAN_BATCH) {
   const due=Math.max(0,Math.floor(Number(platformsDue)||0));
   if(!due)return 0;
@@ -1096,7 +1103,7 @@ async function run(env){
     const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
     const candidatesAdded=results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0)+regulatorSourceResults.reduce((n,x)=>n+(x.candidates_added||0),0);
     const aiError=results.some(x=>x.ai_extraction_status==="ai_error"||x.ai_extraction_status==="ai_binding_unavailable");
-    const aiExtractionStatus=!env.AI?"ai_binding_unavailable":aiError?"partial":results.some(x=>x.ai_extraction_status==="completed")?"completed":"insufficient_source_context";
+    const aiExtractionStatus=getAiExtractionStatus({aiAvailable:Boolean(env.AI&&typeof env.AI.run==="function"),aiError,platformResults:results,regulatorResults:regulatorSourceResults});
     const regulatorSourcesFailed=regulatorSourceResults.filter(x=>!x.ok).length;
     const discoveryCandidatesFound=regulatorSourceResults.reduce((n,x)=>n+(x.candidates_added||0),0);
     const publicDiscoveryPlatformsAdded=regulatorSourceResults.reduce((n,x)=>n+(x.public_platforms_added||0),0);
