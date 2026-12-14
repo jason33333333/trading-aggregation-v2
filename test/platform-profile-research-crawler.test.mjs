@@ -400,6 +400,17 @@ test("CySEC approved-domains adapter rejects non-official URLs", async () => {
 });
 
 
+
+test("CySEC requests use browser-compatible headers while other registries retain the research bot identity", async () => {
+ const {officialRequestHeaders}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const cysec=officialRequestHeaders("https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/?beginswith=a");
+ assert.match(cysec["User-Agent"],/Mozilla\\/5\\.0/);
+ assert.equal(cysec["Accept-Language"],"en-US,en;q=0.9");
+ assert.match(cysec.Referer,/cysec\\.gov\\.cy/);
+ const other=officialRequestHeaders("https://www.fca.org.uk/register");
+ assert.match(other["User-Agent"],/TradingAggregationResearchBot/);
+});
+
 test("CySEC register listing links are collected separately from firm detail licence data", async () => {
  const {parseCysecInvestmentFirmLinks,parseCysecInvestmentFirmDetail}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const listing='<a href="/en-GB/entities/investment-firms/cypriot/37670/">FxPro Financial Services Ltd</a><span>09/05/2014</span>'+
