@@ -408,7 +408,7 @@ test("CySEC requests use browser-compatible headers while other registries retai
  assert.equal(cysec["Accept-Language"],"en-US,en;q=0.9");
  assert.match(cysec.Referer,/cysec\\.gov\\.cy/);
  const other=officialRequestHeaders("https://www.fca.org.uk/register");
- assert.match(other["User-Agent"],/TradingAggregationResearchBot/);
+ assert.ok(other["User-Agent"].includes("TradingAggregationResearchBot"));
 });
 
 test("CySEC register listing links are collected separately from firm detail licence data", async () => {
