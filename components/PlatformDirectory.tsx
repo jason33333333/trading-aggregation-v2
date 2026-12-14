@@ -95,7 +95,7 @@ function PlatformBrandTile({platform,onActivate}:{platform:Platform;onActivate:(
     <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{platform.name}</span>
   </button>;
 }
-function PlatformQuickView({platform}:{platform:Platform}) {
+function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:RankingMetric[]}) {
   const [open,setOpen]=useState(false);
   const [pinned,setPinned]=useState(false);
   const [activeRow,setActiveRow]=useState<string|null>(null);
@@ -107,12 +107,25 @@ function PlatformQuickView({platform}:{platform:Platform}) {
     {key:"regulation",label:"监管机构与牌照",value:platform.regulators,emptyText:"监管登记资料待补充"},
     {key:"markets",label:"交易市场与品种",value:platform.instruments,emptyText:"交易市场及品种待补充"},
     {key:"fees",label:"点差、佣金与费用",value:platform.fees,emptyText:"费用资料待补充；空白不代表免费"},
-    {key:"users",label:"用户数量",value:null,emptyText:"暂无可核验的公开用户数量"},
+    {key:"volume",label:"交易量及成交统计",value:metricDetails("trading_volume"),emptyText:"暂无可核验的公开交易量数据"},
+    {key:"users",label:"用户数量",value:metricDetails("user_count"),emptyText:"暂无可核验的公开用户数量"},
     {key:"execution",label:"执行质量与滑点",value:platform.execution_notes,emptyText:"暂无已核验的执行与滑点说明"},
     {key:"risk",label:"风险记录",value:platform.risk_records,emptyText:"暂无已完成核验并公开的风险记录"},
     {key:"downloads",label:"官方软件下载",value:platform.downloads,emptyText:"暂无已核验的官方软件下载入口"},
     {key:"evidence",label:"官方证据与来源",value:platform.evidence,emptyText:"暂无已公开的官方证据"}
   ];
+  const platformMetrics=metrics.filter(metric=>metric.platform_id===platform.id&&["trading_volume","user_count"].includes(metric.metric_type));
+  const metricDetails=(type:"trading_volume"|"user_count")=>platformMetrics.filter(metric=>metric.metric_type===type).map(metric=>({
+    metric:metric.metric_type==="user_count"?"用户数量":"交易量",
+    value:Number(metric.metric_value).toLocaleString("en-US"),
+    unit:metric.metric_unit,
+    period:metric.period_label,
+    source:metric.source_name,
+    source_url:metric.source_url,
+    methodology:metric.methodology,
+    verification:metric.verification_status,
+    observed_at:metric.observed_at
+  }));
   const selected=rows.find(r=>r.key===(pinnedRow??activeRow));
   const preview=(row:DetailRow)=> {
     if(!pinnedRow) setActiveRow(row.key);
@@ -256,7 +269,7 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,210px),1fr))",gap:".35rem",marginTop:".5rem"}}>
           {visible.map((entry,index)=><div key={entry.platform.id} style={{display:"flex",alignItems:"center",gap:".5rem",minWidth:0,padding:".25rem .35rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>
             <strong aria-label={"第 "+(index+1)+" 名"} style={{width:26,flex:"0 0 26px",textAlign:"center",fontVariantNumeric:"tabular-nums"}}>{index+1}</strong>
-            <div style={{minWidth:0,flex:1}}><PlatformQuickView platform={entry.platform}/></div>
+            <div style={{minWidth:0,flex:1}}><PlatformQuickView platform={entry.platform} metrics={metrics}/></div>
           </div>)}
         </div>}
       {entries.length>10&&<button type="button" className="btn secondary" style={{marginTop:".5rem"}} onClick={()=>setExpanded(current=>({...current,[key]:!current[key]}))}>{showAll?"收起排名":"显示更多排名（+"+(entries.length-10)+"）"}</button>}
@@ -299,7 +312,7 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
         <p className="muted" style={{fontSize:".8rem",margin:".3rem 0"}}>这些平台已进入该市场档案，但目前没有可核验、可比较的交易量或用户数量数据，因此暂不编造名次。资料补齐后会自动进入相应榜单。</p>
         {activeBoard.pendingRankingItems.length===0?<p className="muted">本市场暂无待补排名数据的平台。</p>:<>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,230px),1fr))",gap:".35rem",marginTop:".5rem"}}>
-            {(expanded[activeBoard.key+"-pending"]?activeBoard.pendingRankingItems:activeBoard.pendingRankingItems.slice(0,20)).map(platform=><div key={platform.id} style={{display:"flex",alignItems:"center",gap:".4rem",minWidth:0}}><PlatformQuickView platform={platform}/></div>)}
+            {(expanded[activeBoard.key+"-pending"]?activeBoard.pendingRankingItems:activeBoard.pendingRankingItems.slice(0,20)).map(platform=><div key={platform.id} style={{display:"flex",alignItems:"center",gap:".4rem",minWidth:0}}><PlatformQuickView platform={platform} metrics={metrics}/></div>)}
           </div>
           {activeBoard.pendingRankingItems.length>20&&<button type="button" className="btn secondary" style={{marginTop:".5rem"}} onClick={()=>setExpanded(current=>({...current,[activeBoard.key+"-pending"]:!current[activeBoard.key+"-pending"]}))}>{expanded[activeBoard.key+"-pending"]?"收起":"显示全部待排名平台（"+activeBoard.pendingRankingItems.length+"）"}</button>}
         </>}
@@ -312,7 +325,7 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
         <button type="button" className="btn secondary" onClick={()=>setShowUnclassified(value=>!value)}>{showUnclassified?"收起名单":"查看名单（"+unclassifiedPlatforms.length+"）"}</button>
       </div>
       {showUnclassified&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,250px),1fr))",gap:".4rem",marginTop:".65rem"}}>
-        {unclassifiedPlatforms.map(platform=><div key={platform.id} style={{minWidth:0}}><PlatformQuickView platform={platform}/></div>)}
+        {unclassifiedPlatforms.map(platform=><div key={platform.id} style={{minWidth:0}}><PlatformQuickView platform={platform} metrics={metrics}/></div>)}
       </div>}
     </section>}
     <p className="muted" style={{fontSize:".75rem",marginBottom:0,marginTop:".75rem"}}>数据按来源、单位及统计周期核验；不接受付费排名或平台广告。每日扫描不代表所有来源都能自动公开查询，无法访问或需要人工验证码的登记册会标记为未完成。</p>
