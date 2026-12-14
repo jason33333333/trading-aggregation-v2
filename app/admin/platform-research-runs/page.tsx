@@ -1,7 +1,13 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
-export default async function PlatformResearchRunsPage() {
+const CANDIDATE_PAGE_SIZE=100;
+
+export default async function PlatformResearchRunsPage({searchParams}:{searchParams:Promise<{candidatePage?:string}>}) {
+  const params=await searchParams;
+  const requestedPage=Number.parseInt(params.candidatePage??"1",10);
+  const candidatePage=Number.isFinite(requestedPage)?Math.max(1,requestedPage):1;
+  const candidateOffset=(candidatePage-1)*CANDIDATE_PAGE_SIZE;
   const db=await createClient();
   const {data:{user}}=await db.auth.getUser();
   if(!user)redirect("/login");
@@ -13,8 +19,11 @@ export default async function PlatformResearchRunsPage() {
       .order("started_at",{ascending:false}).limit(30),
     db.from("platform_regulatory_discovery_candidates")
       .select("id,source_key,regulator_name,jurisdiction,candidate_name,legal_entity_name,registration_number,permitted_activities,evidence_quote,source_url,candidate_status,first_seen_at,last_seen_at",{count:"exact"})
-      .eq("candidate_status","pending_review").order("last_seen_at",{ascending:false}).limit(200)
+      .eq("candidate_status","pending_review").order("last_seen_at",{ascending:false}).range(candidateOffset,candidateOffset+CANDIDATE_PAGE_SIZE-1)
   ]);
+  const candidateTotal=pendingCandidateCount??0;
+  const candidateTotalPages=Math.max(1,Math.ceil(candidateTotal/CANDIDATE_PAGE_SIZE));
+  const currentCandidatePage=Math.min(candidatePage,candidateTotalPages);
   const statusLabel:Record<string,string>={running:"运行中",succeeded:"成功",partial:"部分失败",failed:"失败"};
   return <main className="container content-page">
     <p><a href="/admin">← 返回管理控制台</a></p>
@@ -32,7 +41,8 @@ export default async function PlatformResearchRunsPage() {
       </div>
     </section>}
     <section className="content-section">
-      <h2>待核验平台候选（总计 {pendingCandidateCount??0}，当前展示 {candidates?.length??0}）</h2>
+      <h2>待核验平台候选（总计 {candidateTotal}，当前展示 {candidates?.length??0}）</h2>
+      <p className="muted">第 {currentCandidatePage} / {candidateTotalPages} 页，每页 {CANDIDATE_PAGE_SIZE} 条。候选列表按最近发现时间排序。</p>
       <p className="muted">候选来自官方登记册页面的原文抽取。只有核对法律实体、许可业务、品牌关系及适用地区后，才应转为公开平台档案。</p>
       {!!candidates?.length&&<div className="table-wrap"><table><thead><tr><th>候选名称</th><th>法律实体</th><th>司法辖区</th><th>监管机构</th><th>登记编号</th><th>业务范围线索</th><th>原文证据</th></tr></thead><tbody>
         {candidates.map((item:any)=><tr key={item.id}>
@@ -41,6 +51,11 @@ export default async function PlatformResearchRunsPage() {
         </tr>)}
       </tbody></table></div>}
       {!candidatesError&&!candidates?.length&&<div className="notice">目前没有待核验候选。部分监管登记册需要人工搜索、验证码或专用 API，系统不会把无法访问的页面伪装成扫描成功。</div>}
+      {candidateTotalPages>1&&<nav aria-label="监管候选分页" className="pagination" style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap",marginTop:16}}>
+        {currentCandidatePage>1?<a className="button secondary" href={`/admin/platform-research-runs?candidatePage=${currentCandidatePage-1}`}>上一页</a>:<span className="muted">上一页</span>}
+        <span className="muted">第 {currentCandidatePage} / {candidateTotalPages} 页（共 {candidateTotal} 条）</span>
+        {currentCandidatePage<candidateTotalPages?<a className="button secondary" href={`/admin/platform-research-runs?candidatePage=${currentCandidatePage+1}`}>下一页</a>:<span className="muted">下一页</span>}
+      </nav>}
     </section>
     <section className="content-section">
       <h2>每日扫描运行记录</h2>
