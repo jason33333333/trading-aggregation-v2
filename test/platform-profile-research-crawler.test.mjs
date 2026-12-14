@@ -404,9 +404,9 @@ test("CySEC approved-domains adapter rejects non-official URLs", async () => {
 test("CySEC requests use browser-compatible headers while other registries retain the research bot identity", async () => {
  const {officialRequestHeaders}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const cysec=officialRequestHeaders("https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/?beginswith=a");
- assert.match(cysec["User-Agent"],/Mozilla\\/5\\.0/);
+ assert.ok(cysec["User-Agent"].includes("Mozilla/5.0"));
  assert.equal(cysec["Accept-Language"],"en-US,en;q=0.9");
- assert.match(cysec.Referer,/cysec\\.gov\\.cy/);
+ assert.ok(cysec.Referer.includes("cysec.gov.cy"));
  const other=officialRequestHeaders("https://www.fca.org.uk/register");
  assert.ok(other["User-Agent"].includes("TradingAggregationResearchBot"));
 });
