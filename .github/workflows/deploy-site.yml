@@ -199,4 +199,46 @@ jobs:
           done
           echo "Wickline directory entry, index, JavaScript and all CSS files return the expected production responses."
 
+
+      - name: Verify Turnstile on the deployed login page
+        env:
+          TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          html="$(mktemp)"
+          trap 'rm -f "$html"' EXIT
+          status="$(curl --silent --show-error --location --retry 12 --retry-delay 5 --retry-all-errors -o "$html" -w '%{http_code}' "$BASE_URL/login")"
+          if [ "$status" != "200" ]; then
+            echo "::error::Login page returned HTTP $status after deployment."
+            exit 1
+          fi
+          if ! grep -q 'data-turnstile-sitekey-present="true"' "$html"; then
+            if grep -q 'data-turnstile-sitekey-present="false"' "$html"; then
+              echo "::error::Live /login rendered the missing-sitekey fallback. The deployed Worker is not serving the expected Turnstile-enabled login bundle."
+            else
+              echo "::error::Live /login did not expose the expected Turnstile component marker."
+            fi
+            exit 1
+          fi
+          found=0
+          for asset in $(grep -oE 'src="[^"]+\.js[^"]*"' "$html" | sed -E 's/^src="([^"]+)"$/\1/' | sort -u); do
+            case "$asset" in
+              http*) asset_url="$asset" ;;
+              /*) asset_url="$BASE_URL$asset" ;;
+              *) asset_url="$BASE_URL/$asset" ;;
+            esac
+            js="$(mktemp)"
+            if curl --silent --show-error --fail --location "$asset_url" -o "$js"; then
+              if grep -qF "$TURNSTILE_SITE_KEY" "$js"; then found=1; fi
+            fi
+            rm -f "$js"
+            if [ "$found" -eq 1 ]; then break; fi
+          done
+          if [ "$found" -ne 1 ]; then
+            echo "::error::The live login page rendered the widget container, but no referenced browser asset contained the configured Turnstile site key."
+            exit 1
+          fi
+          echo "Verified the deployed /login HTML and its live browser assets contain the Turnstile-enabled component and configured public key."
+
 # The Turnstile secret key stays exclusively in Supabase Auth.
