@@ -64,7 +64,9 @@ export async function GET(
   // alternate host only for Bybit; never accept a caller-supplied upstream URL.
   const upstreamHosts = exchange === "bybit"
     ? ["https://api.bybit.com", "https://api.bytick.com"]
-    : [UPSTREAMS[exchange]];
+    : exchange === "binance"
+      ? ["https://data-api.binance.vision", "https://api.binance.com"]
+      : [UPSTREAMS[exchange]];
 
   let lastStatus = 502;
   for (const host of upstreamHosts) {
@@ -96,7 +98,14 @@ export async function GET(
       if (exchange === "bybit" && isGeoBlock) {
         continue;
       }
-      if (!contentType.toLowerCase().includes("json")) {
+      // Binance's documented public market-data host can return an edge HTML
+      // denial in some regions. Retry the official api.binance.com host before
+      // failing; do not expose an HTML/CDN response to the chart client.
+      const isNonJson = !contentType.toLowerCase().includes("json");
+      if (exchange === "binance" && (isNonJson || response.status === 403 || response.status === 451)) {
+        continue;
+      }
+      if (isNonJson) {
         return jsonError("Market data provider returned a non-JSON response", 502);
       }
       if (body.length > 2_000_000) {
