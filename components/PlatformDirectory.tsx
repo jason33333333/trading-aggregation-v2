@@ -136,7 +136,12 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
       USD_billions_derivatives_volume:"衍生品成交额（十亿美元）",
       USD_billions_stablecoin_volume:"稳定币交易额（十亿美元）",
       funded_accounts:"已注资账户数",
-      USD_trillions_total_transaction_volume:"总平台交易额（万亿美元）"
+      USD_trillions_total_transaction_volume:"总平台交易额（万亿美元）",
+      registered_users:"注册用户数",
+      brokerage_accounts:"证券账户数",
+      HKD_trillions_total_trading_volume:"总交易额（万亿港元）",
+      HKD_trillions_us_stocks_trading_volume:"美股成交额（万亿港元）",
+      HKD_billions_hk_stocks_trading_volume:"港股成交额（十亿港元）"
     } as Record<string,string>)[metric.metric_unit]??metric.metric_unit,
     raw_unit:metric.metric_unit,
     period:metric.period_label,
