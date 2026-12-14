@@ -213,12 +213,26 @@ jobs:
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           for asset in "index.html" "index.html?embed=1" "js/app.js" "css/style.css" "css/wickline-options.css"; do
-            status="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/wickline/$asset" || true)"
+            body="$(mktemp)"
+            headers="$(mktemp)"
+            status="$(curl --silent --show-error --location --max-time 20 -D "$headers" -o "$body" -w '%{http_code}' "$BASE_URL/wickline/$asset" || true)"
             if [ "$status" != "200" ]; then
               echo "::error::Deployed Wickline asset /wickline/$asset returned HTTP $status."
+              echo "--- response headers ---"
+              cat "$headers"
+              echo "--- response body ---"
+              head -c 2000 "$body"
+              rm -f "$body" "$headers"
+              exit 1
+            fi
+            if [ "$asset" = "index.html?embed=1" ] && ! grep -qi 'X-Wickline-Asset-Route: worker-assets-binding' "$headers"; then
+              echo "::error::Embed entry did not pass through the expected Worker ASSETS route."
+              cat "$headers"
+              rm -f "$body" "$headers"
               exit 1
             fi
             echo "Verified /wickline/$asset (HTTP 200)."
+            rm -f "$body" "$headers"
           done
 
       - name: Verify same-origin Binance market data proxy
