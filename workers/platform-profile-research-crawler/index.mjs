@@ -920,14 +920,14 @@ export function parseCysecInvestmentFirmLinks(html, pageUrl) {
   if (sourceUrl.hostname !== "www.cysec.gov.cy" || !sourceUrl.pathname.includes("/entities/investment-firms/cypriot")) {
     throw new Error("CySEC adapter requires the official CySEC Cypriot investment-firms register");
   }
-  const pattern = /<a\\b([^>]*?)href\\s*=\\s*(["'])(.*?)\\2([^>]*)>([\\s\\S]*?)<\\/a\\s*>/gi;
+  const pattern = /<a\b([^>]*?)href\s*=\s*(["'])(.*?)\2([^>]*)>([\s\S]*?)<\/a\s*>/gi;
   const rows = [], seen = new Set();
   let match;
   while ((match = pattern.exec(String(html || "")))) {
     let href = "";
     try { href = new URL(match[3], pageUrl).href; } catch { continue; }
     const target = new URL(href);
-    if (target.hostname !== "www.cysec.gov.cy" || !/^\\/en-GB\\/entities\\/investment-firms\\/cypriot\\/\\d+\\/?$/i.test(target.pathname)) continue;
+    if (target.hostname !== "www.cysec.gov.cy" || !/^\/en-GB\/entities\/investment-firms\/cypriot\/\d+\/?$/i.test(target.pathname)) continue;
     const name = decodeText(match[5]).trim().slice(0, 240);
     if (name.length < 3 || seen.has(target.href)) continue;
     seen.add(target.href);
@@ -937,13 +937,13 @@ export function parseCysecInvestmentFirmLinks(html, pageUrl) {
 }
 export function parseCysecInvestmentFirmDetail(html, detailUrl, fallbackName = "") {
   const sourceUrl = new URL(detailUrl);
-  if (sourceUrl.hostname !== "www.cysec.gov.cy" || !/^\\/en-GB\\/entities\\/investment-firms\\/cypriot\\/\\d+\\/?$/i.test(sourceUrl.pathname)) {
+  if (sourceUrl.hostname !== "www.cysec.gov.cy" || !/^\/en-GB\/entities\/investment-firms\/cypriot\/\d+\/?$/i.test(sourceUrl.pathname)) {
     throw new Error("CySEC detail parser requires an official investment-firm detail URL");
   }
   const text = decodeText(html);
   const name = String(fallbackName || "").trim().slice(0, 240);
-  const licence = text.match(/Licence\\s+Number\\s*:\\s*([A-Z0-9./-]+)/i)?.[1] || "";
-  const companyNumber = text.match(/Company\\s+Registration\\s+Number\\s*:\\s*([A-Z0-9\\s-]{3,40})/i)?.[1]?.trim() || "";
+  const licence = text.match(/Licence\s+Number\s*:\s*([A-Z0-9./-]+)/i)?.[1] || "";
+  const companyNumber = text.match(/Company\s+Registration\s+Number\s*:\s*([A-Z0-9\s-]{3,40})/i)?.[1]?.trim() || "";
   if (name.length < 3 || !licence) return null;
   return {
     candidate_name: name, legal_entity_name: name, registration_number: licence,
