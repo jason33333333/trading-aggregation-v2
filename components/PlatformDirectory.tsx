@@ -100,7 +100,7 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
   const [pinned,setPinned]=useState(false);
   const [activeRow,setActiveRow]=useState<string|null>(null);
   const [pinnedRow,setPinnedRow]=useState<string|null>(null);
-  const platformMetrics=metrics.filter(metric=>metric.platform_id===platform.id&&["trading_volume","user_count"].includes(metric.metric_type));
+  const platformMetrics=metrics.filter(metric=>metric.platform_id===platform.id&&["trading_volume","user_count"].includes(metric.metric_type)&&["verified","corroborated"].includes(metric.verification_status));
   const metricDetails=(type:"trading_volume"|"user_count")=>platformMetrics.filter(metric=>metric.metric_type===type).map(metric=>({
     metric:metric.metric_type==="user_count"?"用户数量":"交易量",
     value:Number(metric.metric_value).toLocaleString("en-US"),
@@ -108,6 +108,8 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
       total_clients_end_period:"期末客户总数",
       total_clients_including_wholesale_partner_end_clients:"期末客户总数（含批发合作伙伴终端客户）",
       active_clients:"活跃客户数",
+      active_clients_trading:"交易业务活跃客户数（去重）",
+      active_clients_investing:"投资业务活跃客户数（去重）",
       active_clients_quarter:"季度活跃客户数",
       active_clients_9m:"九个月累计活跃客户数",
       active_customers:"活跃客户数",
