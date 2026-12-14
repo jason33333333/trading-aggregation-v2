@@ -1107,6 +1107,7 @@ async function scanSfcVatpLicensedList(env,source) {
       method:"POST",prefer:"resolution=merge-duplicates,return=minimal",
       body:{source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
         candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,
+        platform_name:item.platform_name||null,licence_date:item.licence_date||null,
         registration_number:item.registration_number,permitted_activities:item.permitted_activities,
         evidence_quote:item.evidence_quote,source_url:item.evidence_url,
         last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}
