@@ -456,3 +456,18 @@ test("SFC VATP parser rejects non-official host and does not accept empty tables
  assert.throws(()=>parseSfcVatpLicensedOperators("<table></table>","https://evil.example/Lists-of-virtual-asset-trading-platforms"));
  assert.deepEqual(parseSfcVatpLicensedOperators("<table><tr><td>nothing</td></tr></table>","https://cn01.dpipe.sfc.hk/en/Welcome-to-the-Fintech-Contact-Point/Virtual-assets/Virtual-asset-trading-platforms-operators/Lists-of-virtual-asset-trading-platforms"),[]);
 });
+
+
+test("first-time SFC licensed VATP register is prioritized alongside resumable CySEC pagination",async()=>{
+ const {selectDueRegulatorSources,selectRegulatorSourceBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-14T06:00:00Z");
+ const due=selectDueRegulatorSources([
+  {source_key:"other-new",lookup_method:"search_portal",last_scan_status:"never_scanned",last_checked_at:null},
+  {source_key:"cysec",lookup_method:"cysec_investment_firms_html",discovery_offset:30,last_scan_status:"success",last_checked_at:"2026-12-14T05:55:00Z"},
+  {source_key:"sfc-vatp",lookup_method:"sfc_vatp_official_list_html",last_scan_status:"never_scanned",last_checked_at:null}
+ ],now);
+ assert.equal(due[0].source_key,"sfc-vatp");
+ const batch=selectRegulatorSourceBatch(due,2);
+ assert.equal(batch[0].source_key,"sfc-vatp");
+ assert.equal(batch[1].source_key,"other-new");
+});

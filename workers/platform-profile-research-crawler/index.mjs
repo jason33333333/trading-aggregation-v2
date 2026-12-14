@@ -98,10 +98,11 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     const retryAge=source.last_scan_status==="failed"?FAILED_REGULATOR_RETRY_AGE_MS:minimumAgeMs;
     return nowMs-checkedAt>=retryAge;
   }).sort((a,b)=>{
+    const sfcInitial=source=>source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned";
     const hasCursor=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
       (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
-      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0);
-    const priority=source=>(source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)?-1:hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
+      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||sfcInitial(source);
+    const priority=source=>sfcInitial(source)?-2:(source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)?-1:hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
     const priorityDiff=priority(a)-priority(b);
     if(priorityDiff!==0)return priorityDiff;
     const at=a.last_checked_at?Date.parse(a.last_checked_at):0;
@@ -113,7 +114,8 @@ export function selectRegulatorSourceBatch(sources,limit) {
   const ordered=[...(sources||[])];
   const isResumable=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
     (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
-    (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0);
+    (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||
+    (source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned");
   const resumable=ordered.filter(isResumable);
   const firstTimeOrRetrying=ordered.filter(source=>!isResumable(source));
   if(limit>=2&&resumable.length&&firstTimeOrRetrying.length){
@@ -1220,7 +1222,8 @@ async function run(env){
     const hasResumableRegulatorSource=dueRegulatorSources.some(source=>
       (Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
       (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
-      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0));
+      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||
+      (source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned"));
     const regulatorSourceBatchSize=dueRegulatorSources.length
       ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY),hasResumableRegulatorSource?2:1))
       :0;
