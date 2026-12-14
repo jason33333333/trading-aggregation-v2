@@ -152,12 +152,24 @@ export function extractCandidatePages(html,pageUrl,officialHost) {
   }
   return result.sort((a,b)=>a.priority-b.priority||a.order-b.order).slice(0,MAX_PAGES-1).map(({url,label})=>({url,label}));
 }
+function officialRequestHeaders(url) {
+  const host = new URL(url).hostname;
+  if (isOfficialHost(host, "cysec.gov.cy")) {
+    return {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "en-US,en;q=0.9",
+      Referer: "https://www.cysec.gov.cy/en-GB/entities/investment-firms/"
+    };
+  }
+  return {
+    "User-Agent": "TradingAggregationResearchBot/1.0 (+source-attributed-profile-research)",
+    Accept: "text/html,application/xhtml+xml"
+  };
+}
 async function fetchOfficialHtmlResponse(url) {
   for(let attempt=0;attempt<3;attempt++){
-    const response=await fetch(url,{redirect:"manual",headers:{
-      "User-Agent":"TradingAggregationResearchBot/1.0 (+source-attributed-profile-research)",
-      Accept:"text/html,application/xhtml+xml"
-    },signal:AbortSignal.timeout(PAGE_TIMEOUT_MS)});
+    const response=await fetch(url,{redirect:"manual",headers:officialRequestHeaders(url),signal:AbortSignal.timeout(PAGE_TIMEOUT_MS)});
     if(![429,500,502,503,504].includes(response.status)||attempt===2)return response;
     await new Promise(resolve=>setTimeout(resolve,attempt===0?350:900));
   }
@@ -177,7 +189,10 @@ async function readHtml(url,officialHost) {
       if(!isPublicHttpsUrl(next)||!isOfficialHost(new URL(next).hostname,officialHost))throw new Error("Redirect target outside public official HTTPS domain");
       current=next;continue;
     }
-    if(!res.ok)throw new Error("HTTP "+res.status);
+    if(!res.ok) {
+      const body = decodeText(await res.text().catch(() => "")).slice(0, 220);
+      throw new Error("HTTP " + res.status + (body ? ": " + body : ""));
+    }
     if(!/text\/html|application\/xhtml\+xml/i.test(res.headers.get("content-type")||""))throw new Error("Not HTML");
     const reader=res.body?.getReader();if(!reader)throw new Error("Empty response");
     const chunks=[];let total=0;
