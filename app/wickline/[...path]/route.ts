@@ -24,19 +24,17 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
     });
   }
 
-  const assetUrl = new URL(request.url);
-  assetUrl.pathname = `/wickline/${path.join("/")}`;
-  // Query parameters belong to the browser document (for example embed=1),
-  // not to the static asset lookup key. Keep them on the outer request URL,
-  // but remove them from the internal ASSETS binding lookup to avoid a
-  // query-sensitive static asset miss.
-  assetUrl.search = "";
-  assetUrl.hash = "";
-  const assetRequest = new Request(assetUrl.toString(), {
+  // Use a dedicated hostname as documented for the ASSETS binding. Only the
+  // pathname is used for matching, and the browser query (embed=1) is retained
+  // only on the outer response URL so Wickline can still read location.search.
+  const assetUrl = new URL(`https://assets.local/wickline/${path.join("/")}`);
+  const assetRequest = new Request(assetUrl, {
     method: request.method,
     headers: request.headers,
   });
   const response = await assets.fetch(assetRequest);
+  const responseHeaders = new Headers(response.headers);
+  responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding");
 
   if (!response.ok) {
     console.error("[wickline-assets] asset lookup failed", {
@@ -45,7 +43,11 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
     });
   }
 
-  return response;
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: responseHeaders,
+  });
 }
 
 export async function GET(request: Request, context: RouteContext) {
