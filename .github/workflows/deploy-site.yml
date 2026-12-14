@@ -307,13 +307,25 @@ jobs:
           found=0
           for asset in $(grep -oE 'src="[^"]+\.js[^"]*"' "$html" | sed -E 's/^src="([^"]+)"$/\1/' | sort -u); do
             case "$asset" in
-              http*) asset_url="$asset" ;;
+              http*)
+                # The Turnstile vendor script is hosted by Cloudflare and does not
+                # contain our public site key. Verify only the site's own Next.js bundles.
+                case "$asset" in
+                  https://challenges.cloudflare.com/turnstile/*) echo "Skipping external Turnstile vendor script: $asset"; continue ;;
+                esac
+                asset_url="$asset"
+                ;;
               /*) asset_url="$BASE_URL$asset" ;;
               *) asset_url="$BASE_URL/$asset" ;;
             esac
+            echo "Checking deployed login bundle: $asset_url"
             js="$(mktemp)"
             if curl --silent --show-error --fail --location "$asset_url" -o "$js"; then
               if grep -qF "$TURNSTILE_SITE_KEY" "$js"; then found=1; fi
+            else
+              echo "::error::Could not fetch a browser bundle referenced by the live login page: $asset_url"
+              rm -f "$js"
+              exit 1
             fi
             rm -f "$js"
             if [ "$found" -eq 1 ]; then break; fi
