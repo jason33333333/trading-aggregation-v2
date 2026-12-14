@@ -1060,7 +1060,67 @@ export function isUsableGenericRegisterScan({aiStatus,candidatesReceived,candida
   return aiStatus === "completed" && Number(candidatesReceived) > 0 && Number(candidatesAdded) > 0;
 }
 
+
+export function parseSfcVatpLicensedOperators(html,pageUrl) {
+  const page=new URL(pageUrl);
+  if(!["sbz.sfc.hk","www.sfc.hk"].includes(page.hostname) ||
+    !/\/Lists-of-virtual-asset-trading-platforms\/?$/i.test(page.pathname))
+    throw new Error("SFC VATP parser requires the official licensed VATP list page");
+  const tables=String(html||"").match(/<table\b[^>]*>[\s\S]*?<\/table>/gi)||[];
+  const table=tables.find(value=>{
+    const text=decodeText(value).toLowerCase();
+    return text.includes("ce reference")&&text.includes("date of licence")&&text.includes("virtual asset trading platform");
+  });
+  if(!table)return [];
+  const rows=table.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)||[];
+  const candidates=[],seen=new Set();
+  for(const row of rows){
+    const cells=[...row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(match=>decodeText(match[1])).filter(Boolean);
+    if(cells.length<4)continue;
+    const ceIndex=cells.findIndex(value=>/^[A-Z]{2,5}[0-9]{2,6}$/i.test(value));
+    if(ceIndex<0)continue;
+    const company=cells[ceIndex+1]||"";
+    const platformName=cells[ceIndex+3]||cells[ceIndex+2]||"";
+    const date=cells.find(value=>/\b\d{1,2}\/\d{1,2}\/\d{4}\b/.test(value))||"";
+    if(company.length<4||!platformName||seen.has(cells[ceIndex]))continue;
+    seen.add(cells[ceIndex]);
+    const link=row.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>/i)?.[1]||"";
+    let evidenceUrl=page.href;
+    if(link){try{const u=new URL(link,page.href);if(["sbz.sfc.hk","www.sfc.hk"].includes(u.hostname)&&u.protocol==="https:")evidenceUrl=u.href;}catch{}}
+    candidates.push({candidate_name:company,legal_entity_name:company,registration_number:cells[ceIndex],
+      platform_name:platformName,permitted_activities:"Operating a virtual asset trading platform (VATP)",
+      evidence_quote:cells.join(" | ").slice(0,700)+(date?" | Date of licence: "+date:""),
+      evidence_url:evidenceUrl,licence_date:date});
+  }
+  return candidates;
+}
+async function scanSfcVatpLicensedList(env,source) {
+  const page=await readHtml(source.registry_url,"sbz.sfc.hk");
+  const candidates=parseSfcVatpLicensedOperators(page.html,page.url);
+  if(!candidates.length)throw new Error("SFC official licensed VATP list returned no rows with a CE reference; refusing to mark an empty scan complete");
+  let added=0;
+  for(const item of candidates){
+    await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
+      method:"POST",prefer:"resolution=merge-duplicates,return=minimal",
+      body:{source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
+        candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,
+        registration_number:item.registration_number,permitted_activities:item.permitted_activities,
+        evidence_quote:item.evidence_quote,source_url:item.evidence_url,
+        last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}
+    });
+    added++;
+  }
+  await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
+    method:"PATCH",prefer:"return=minimal",
+    body:{last_checked_at:new Date().toISOString(),last_scan_status:"success",last_scan_error:null,updated_at:new Date().toISOString()}
+  });
+  return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
+    ok:true,adapter:"sfc_official_licensed_vatp_list",candidates_received:candidates.length,
+    candidates_added:added,public_platforms_added:0};
+}
+
 async function scanOfficialRegulatorSource(env,source){
+  if (source.lookup_method === "sfc_vatp_official_list_html") return scanSfcVatpLicensedList(env,source);
   if (source.lookup_method === "cysec_approved_domains_html") return scanCysecApprovedDomainsRegister(env, source);
   if (source.lookup_method === "cysec_investment_firms_html") return scanCysecInvestmentFirmRegister(env, source);
   if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
@@ -1158,7 +1218,8 @@ async function run(env){
     const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources,runNow,DAILY_SCAN_AGE_MS);
     const hasResumableRegulatorSource=dueRegulatorSources.some(source=>
       (Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
-      (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0));
+      (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
+      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0));
     const regulatorSourceBatchSize=dueRegulatorSources.length
       ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY),hasResumableRegulatorSource?2:1))
       :0;
