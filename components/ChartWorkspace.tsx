@@ -75,7 +75,7 @@ export function ChartWorkspace() {
   }, [watchlist]);
 
   const chartSrc = useMemo(
-    () => `/wickline/index.html?embed=1#s=${encodeURIComponent(symbol)}&tf=${timeframe}`,
+    () => `/wickline/index.html#s=${encodeURIComponent(symbol)}&tf=${timeframe}`,
     [symbol, timeframe],
   );
 
