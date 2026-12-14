@@ -104,7 +104,18 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
   const metricDetails=(type:"trading_volume"|"user_count")=>platformMetrics.filter(metric=>metric.metric_type===type).map(metric=>({
     metric:metric.metric_type==="user_count"?"用户数量":"交易量",
     value:Number(metric.metric_value).toLocaleString("en-US"),
-    unit:metric.metric_unit,
+    unit:({
+      total_clients_end_period:"期末客户总数",
+      active_clients_9m:"九个月活跃客户",
+      active_customers_quarter:"季度活跃客户",
+      active_customers_ytd:"年初至今活跃客户",
+      total_accounts:"客户账户数",
+      executed_orders:"成交订单笔数",
+      daily_average_revenue_trades:"日均客户收益交易笔数",
+      CFD_lots:"CFD成交手数",
+      USD_millions_CFD_notional:"CFD名义成交额（百万美元）"
+    } as Record<string,string>)[metric.metric_unit]??metric.metric_unit,
+    raw_unit:metric.metric_unit,
     period:metric.period_label,
     source:metric.source_name,
     source_url:metric.source_url,
@@ -200,7 +211,7 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
   const latest=new Map<string,Map<string,RankingMetric>>();
   for(const metric of metrics) {
     if(!["verified","corroborated"].includes(metric.verification_status)) continue;
-    if((metric.metric_type==="trading_volume"||metric.metric_type==="user_count")&&!["regulatory_filing","audited_report"].includes(metric.source_category??"")) continue;
+    if((metric.metric_type==="trading_volume"||metric.metric_type==="user_count")&& !["regulatory_filing","audited_report","company_release"].includes(metric.source_category??"")) continue;
     if((metric.metric_type==="positive_reviews"||metric.metric_type==="negative_reviews")&&!["independent_review","platform_review"].includes(metric.source_category??"")) continue;
     const bucket=latest.get(metric.platform_id)??new Map<string,RankingMetric>();
     const current=bucket.get(metric.metric_type);
