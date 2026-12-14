@@ -1086,7 +1086,7 @@ export function parseSfcVatpLicensedOperators(html,pageUrl) {
     seen.add(cells[ceIndex]);
     const link=row.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>/i)?.[1]||"";
     let evidenceUrl=page.href;
-    if(link){try{const u=new URL(link,page.href);if(["sbz.sfc.hk","www.sfc.hk"].includes(u.hostname)&&u.protocol==="https:")evidenceUrl=u.href;}catch{}}
+    if(link){try{const u=new URL(link,page.href);if(["sbz.sfc.hk","www.sfc.hk","apps.sfc.hk"].includes(u.hostname)&&u.protocol==="https:")evidenceUrl=u.href;}catch{}}
     candidates.push({candidate_name:company,legal_entity_name:company,registration_number:cells[ceIndex],
       platform_name:platformName,permitted_activities:"Operating a virtual asset trading platform (VATP)",
       evidence_quote:cells.join(" | ").slice(0,700)+(date?" | Date of licence: "+date:""),
