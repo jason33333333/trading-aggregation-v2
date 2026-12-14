@@ -95,6 +95,13 @@ function PlatformBrandTile({platform,onActivate}:{platform:Platform;onActivate:(
     <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{platform.name}</span>
   </button>;
 }
+function isCountBasedTradingMetricUnit(unit?:string|null){return /trades?|orders|contracts/i.test(unit??"");}
+function getTradingMetricRankingTitle(unit?:string|null){
+  const value=unit??"";
+  if(/contracts/i.test(value))return "合约数排名";
+  if(/trades?|orders/i.test(value))return "成交笔数排名";
+  return "交易额/成交量排名";
+}
 function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:RankingMetric[]}) {
   const [open,setOpen]=useState(false);
   const [pinned,setPinned]=useState(false);
@@ -102,7 +109,7 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
   const [pinnedRow,setPinnedRow]=useState<string|null>(null);
   const platformMetrics=metrics.filter(metric=>metric.platform_id===platform.id&&["trading_volume","user_count"].includes(metric.metric_type)&&["verified","corroborated"].includes(metric.verification_status));
   const metricDetails=(type:"trading_volume"|"user_count")=>platformMetrics.filter(metric=>metric.metric_type===type).map(metric=>({
-    metric:metric.metric_type==="user_count"?"用户数量":"交易量",
+    metric:metric.metric_type==="user_count"?"用户数量":isCountBasedTradingMetricUnit(metric.metric_unit)?getTradingMetricRankingTitle(metric.metric_unit).replace("排名","统计"):"交易额/成交量",
     value:Number(metric.metric_value).toLocaleString("en-US"),
     unit:({
       total_clients_end_period:"期末客户总数",
@@ -169,7 +176,7 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
     {key:"regulation",label:"监管机构与牌照",value:platform.regulators,emptyText:"监管登记资料待补充"},
     {key:"markets",label:"交易市场与品种",value:platform.instruments,emptyText:"交易市场及品种待补充"},
     {key:"fees",label:"点差、佣金与费用",value:platform.fees,emptyText:"费用资料待补充；空白不代表免费"},
-    {key:"volume",label:"交易量及成交统计",value:metricDetails("trading_volume"),emptyText:"暂无可核验的公开交易量数据"},
+    {key:"volume",label:"交易量及成交统计",value:metricDetails("trading_volume"),emptyText:"暂无可核验的公开交易额、成交量或成交笔数数据"},
     {key:"users",label:"用户数量",value:metricDetails("user_count"),emptyText:"暂无可核验的公开用户数量"},
     {key:"execution",label:"执行质量与滑点",value:platform.execution_notes,emptyText:"暂无已核验的执行与滑点说明"},
     {key:"risk",label:"风险记录",value:platform.risk_records,emptyText:"暂无已完成核验并公开的风险记录"},
@@ -292,6 +299,7 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
       for(const p of items){
         const metric=latest.get(p.id)?.get(type);
         if(!metric||!metric.metric_unit?.trim()||!metric.period_label?.trim())continue;
+        if(type==="trading_volume"&&isCountBasedTradingMetricUnit(metric.metric_unit))continue;
         const key=JSON.stringify([metric.metric_unit.trim().toLowerCase(),metric.period_label.trim().toLowerCase()]);
         const list=groups.get(key)??[];list.push(metric);groups.set(key,list);
       }
@@ -357,7 +365,7 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
       <div style={{padding:".8rem",border:"1px solid #93c5fd",borderRadius:8,background:"#eff6ff"}}><small style={{color:"#1e40af"}}>监管来源待核验候选</small><div style={{fontSize:"1.45rem",fontWeight:800,color:"#1e40af"}}>{pendingCandidateCount.toLocaleString()}</div><small style={{color:"#1e40af"}}>独立候选队列，不是已确认平台</small></div>
     </div>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".7rem",flexWrap:"wrap"}}>
-      <div><h2 id="platform-overall-ranking" style={{margin:"0 0 .2rem"}}>全球平台排名</h2><p className="muted" style={{margin:0,fontSize:".82rem"}}>按市场查看用户数量和交易量；仅在指标单位及统计周期一致时排名，列表显示实际披露数值。点击平台标志查看档案。</p></div>
+      <div><h2 id="platform-overall-ranking" style={{margin:"0 0 .2rem"}}>全球平台排名</h2><p className="muted" style={{margin:0,fontSize:".82rem"}}>按市场查看用户数量、交易额/成交量及成交笔数；仅在指标单位及统计周期一致时排名，列表显示实际披露数值。点击平台标志查看档案。</p></div>
       <small className="muted">档案记录：{platforms.length.toLocaleString()} · 市场分类：{marketClassifiedCount.toLocaleString()} · 不设收录上限</small>
     </div>
     <div style={{display:"flex",flexWrap:"wrap",gap:".45rem",marginTop:".85rem"}}>
@@ -375,15 +383,15 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
         <h3 style={{margin:0}}>{activeBoard.label}排名</h3>
         <button type="button" className="btn secondary" onClick={()=>setSelectedMarket(null)}>收起市场</button>
       </div>
-      {activeBoard.volumeGroups.map(group=>renderRanked("交易量排名",group.entries,activeBoard.key+"-volume-"+group.key,group.unit+" · "+group.period))}
+      {activeBoard.volumeGroups.map(group=>renderRanked(getTradingMetricRankingTitle(group.unit),group.entries,activeBoard.key+"-volume-"+group.key,group.unit+" · "+group.period))}
       {activeBoard.userGroups.map(group=>renderRanked("用户数量排名",group.entries,activeBoard.key+"-users-"+group.key,group.unit+" · "+group.period))}
-      {renderRanked("综合排名",activeBoard.overall,activeBoard.key+"-overall", "综合评分仅纳入同一统计周期且同时披露交易量、用户数量、正面评价和负面评价的平台；按交易量百分位×5、用户数量百分位×4、正面评价百分位×1、负面评价百分位×-1计算。当前符合条件 "+activeBoard.eligibleCount+" 家，未纳入 "+activeBoard.excludedCount+" 家。")}
+      {renderRanked("综合排名",activeBoard.overall,activeBoard.key+"-overall", "综合评分仅纳入同一统计周期且同时披露可比交易额/成交量、用户数量、正面评价和负面评价的平台；成交笔数及合约数单独排名，不混入综合交易额评分。按交易额/成交量百分位×5、用户数量百分位×4、正面评价百分位×1、负面评价百分位×-1计算。当前符合条件 "+activeBoard.eligibleCount+" 家，未纳入 "+activeBoard.excludedCount+" 家。")}
       <section style={{marginTop:"1rem",paddingTop:".8rem",borderTop:"1px dashed var(--border, #cbd5e1)"}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:".5rem",flexWrap:"wrap"}}>
           <h4 style={{margin:0}}>已收录、待补排名数据</h4>
           <small className="muted">{activeBoard.pendingRankingItems.length} 家</small>
         </div>
-        <p className="muted" style={{fontSize:".8rem",margin:".3rem 0"}}>这些平台已进入该市场档案，但目前没有可核验、可比较的交易量或用户数量数据，因此暂不编造名次。资料补齐后会自动进入相应榜单。</p>
+        <p className="muted" style={{fontSize:".8rem",margin:".3rem 0"}}>这些平台已进入该市场档案，但目前没有可核验、可比较的交易额/成交量、成交笔数或用户数量数据，因此暂不编造名次。资料补齐后会自动进入相应榜单。</p>
         {activeBoard.pendingRankingItems.length===0?<p className="muted">本市场暂无待补排名数据的平台。</p>:<>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,230px),1fr))",gap:".35rem",marginTop:".5rem"}}>
             {(expanded[activeBoard.key+"-pending"]?activeBoard.pendingRankingItems:activeBoard.pendingRankingItems.slice(0,20)).map(platform=><div key={platform.id} style={{display:"flex",alignItems:"center",gap:".4rem",minWidth:0}}><PlatformQuickView platform={platform} metrics={metrics}/></div>)}
