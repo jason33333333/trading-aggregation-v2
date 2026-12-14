@@ -123,7 +123,13 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
       USD_billions_crypto_notional:"加密资产名义成交额（十亿美元）",
       options_contracts:"期权合约数",
       event_contracts:"事件合约数",
-      active_clients_trading_and_investing:"年度活跃客户（交易及投资）"
+      active_clients_trading_and_investing:"年度活跃客户（交易及投资）",
+      client_accounts:"客户账户数",
+      active_customers_total_unique:"集团去重活跃客户数",
+      active_customers_otc_derivatives:"OTC衍生品活跃客户数",
+      active_customers_exchange_traded_derivatives:"交易所衍生品活跃客户数",
+      active_customers_crypto:"加密资产活跃客户数",
+      active_customers_stock_investing:"股票交易及投资活跃客户数"
     } as Record<string,string>)[metric.metric_unit]??metric.metric_unit,
     raw_unit:metric.metric_unit,
     period:metric.period_label,
