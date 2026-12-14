@@ -152,7 +152,7 @@ export function extractCandidatePages(html,pageUrl,officialHost) {
   }
   return result.sort((a,b)=>a.priority-b.priority||a.order-b.order).slice(0,MAX_PAGES-1).map(({url,label})=>({url,label}));
 }
-function officialRequestHeaders(url) {
+export function officialRequestHeaders(url) {
   const host = new URL(url).hostname;
   if (isOfficialHost(host, "cysec.gov.cy")) {
     return {
