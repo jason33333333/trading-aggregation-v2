@@ -129,7 +129,12 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
       active_customers_otc_derivatives:"OTC衍生品活跃客户数",
       active_customers_exchange_traded_derivatives:"交易所衍生品活跃客户数",
       active_customers_crypto:"加密资产活跃客户数",
-      active_customers_stock_investing:"股票交易及投资活跃客户数"
+      active_customers_stock_investing:"股票交易及投资活跃客户数",
+      monthly_transacting_users_quarterly_average:"季度平均月交易用户（MTU）",
+      USD_billions_total_trading_volume:"总交易量（十亿美元）",
+      USD_billions_crypto_spot_volume:"加密现货成交额（十亿美元）",
+      USD_billions_derivatives_volume:"衍生品成交额（十亿美元）",
+      USD_billions_stablecoin_volume:"稳定币交易额（十亿美元）"
     } as Record<string,string>)[metric.metric_unit]??metric.metric_unit,
     raw_unit:metric.metric_unit,
     period:metric.period_label,
