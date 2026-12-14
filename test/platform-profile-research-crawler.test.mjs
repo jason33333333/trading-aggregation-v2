@@ -1,4 +1,5 @@
 import test from "node:test";
+import { parseAsicAfsLicenseeTsv } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate } from "../workers/platform-profile-research-crawler/index.mjs";
 
@@ -472,4 +473,35 @@ test("first-time SFC licensed VATP register is prioritized alongside resumable C
  const batch=selectRegulatorSourceBatch(due,2);
  assert.equal(batch[0].source_key,"sfc-vatp");
  assert.equal(batch[1].source_key,"other-new");
+});
+
+
+test("ASIC AFS TSV parser handles quoted tabs, multiline conditions and preserves licence identifiers",()=>{
+ const source="https://data.gov.au/data/dataset/ab7eddce-84df-4098-bc8f-500d0d9776d1/resource/abc/download/afs_lic_current.tsv";
+ const header=["REGISTER_NAME","AFS_LIC_NUM","AFS_LIC_NAME","AFS_LIC_ABN_ACN","AFS_LIC_START_DT","AFS_LIC_PRE_FSR","AFS_LIC_ADD_LOCAL","AFS_LIC_ADD_STATE","AFS_LIC_ADD_PCODE","AFS_LIC_ADD_COUNTRY","AFS_LIC_CONDITION"].join("\t");
+ const row=["AFS Licence","000443670","TRADING.COM MARKETS PTY LTD","12345678901","01/01/2012","SecDlr 12345","SYDNEY","NSW","2000","Australia",'"This licence authorises dealing in financial products:"~"foreign exchange contracts;"~"securities;"~"derivatives."'].join("\t");
+ const input=header+"\r\n"+row+"\r\n";
+ const parsed=parseAsicAfsLicenseeTsv(input,source);
+ assert.equal(parsed.length,1);
+ assert.equal(parsed[0].registration_number,"000443670");
+ assert.equal(parsed[0].legal_entity_name,"TRADING.COM MARKETS PTY LTD");
+ assert.equal(parsed[0].licence_date,"01/01/2012");
+ assert.match(parsed[0].permitted_activities,/Securities dealer/);
+ assert.match(parsed[0].permitted_activities,/foreign exchange contracts/);
+ assert.match(parsed[0].evidence_quote,/does not provide a row-specific status field/);
+});
+test("ASIC AFS TSV parser excludes individuals, non-AFS rows and non-trading authorisations",()=>{
+ const source="https://data.gov.au/data/dataset/ab7eddce-84df-4098-bc8f-500d0d9776d1/resource/abc/download/afs_lic_current.tsv";
+ const header=["REGISTER_NAME","AFS_LIC_NUM","AFS_LIC_NAME","AFS_LIC_ABN_ACN","AFS_LIC_START_DT","AFS_LIC_PRE_FSR","AFS_LIC_ADD_LOCAL","AFS_LIC_ADD_STATE","AFS_LIC_ADD_PCODE","AFS_LIC_ADD_COUNTRY","AFS_LIC_CONDITION"].join("\t");
+ const rows=[
+  ["AFS Licence","123456","SMITH, JOHN","","01/01/2012","SecDlr 12345","","","","","securities"],
+  ["AFS Licence","123457","ABC INSURANCE PTY LTD","","01/01/2012","InsGen 12345","","","","","general insurance products"],
+  ["Credit Licence","123458","BROKER PTY LTD","","01/01/2012","SecDlr 12345","","","","","securities"]
+ ].map(row=>row.join("\t"));
+ assert.deepEqual(parseAsicAfsLicenseeTsv(header+"\n"+rows.join("\n"),source),[]);
+});
+test("ASIC AFS TSV parser rejects non-official download URLs and schema drift",()=>{
+ assert.throws(()=>parseAsicAfsLicenseeTsv("x","https://evil.example/resource/x/download/file.tsv"));
+ const source="https://data.gov.au/data/dataset/ab7eddce-84df-4098-bc8f-500d0d9776d1/resource/abc/download/afs_lic_current.tsv";
+ assert.throws(()=>parseAsicAfsLicenseeTsv("name\tid\nx\t1",source),/schema mismatch/);
 });

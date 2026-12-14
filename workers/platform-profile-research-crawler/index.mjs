@@ -1064,6 +1064,154 @@ export function isUsableGenericRegisterScan({aiStatus,candidatesReceived,candida
 }
 
 
+
+const ASIC_DATASET_ID="ab7eddce-84df-4098-bc8f-500d0d9776d1";
+const ASIC_CKAN_API="https://data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID;
+function parseTabDelimitedRecords(input){
+  const text=String(input||"").replace(/^\uFEFF/,"");
+  const rows=[];let row=[],field="",quoted=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(ch==='"'){
+      if(quoted&&text[i+1]==='"'){field+='"';i++;}
+      else if(quoted)quoted=false;
+      else if(field.length===0)quoted=true;
+      else field+='"';
+    }else if(ch==="\t"&&!quoted){row.push(field);field="";}
+    else if((ch==="\n"||ch==="\r")&&!quoted){
+      if(ch==="\r"&&text[i+1]==="\n")i++;
+      row.push(field);field="";
+      if(row.some(value=>String(value).trim()!==""))rows.push(row);
+      row=[];
+    }else field+=ch;
+  }
+  if(field.length||row.length){row.push(field);if(row.some(value=>String(value).trim()!==""))rows.push(row);}
+  return rows;
+}
+export function parseAsicAfsLicenseeTsv(input,sourceUrl){
+  let url;try{url=new URL(sourceUrl);}catch{throw new Error("ASIC parser requires a valid official dataset URL");}
+  if(url.protocol!=="https:"||!isOfficialHost(url.hostname,"data.gov.au")||
+    !url.pathname.includes("/resource/")||!url.pathname.includes("/download/"))
+    throw new Error("ASIC parser requires an official data.gov.au resource download URL");
+  const rows=parseTabDelimitedRecords(input);
+  if(rows.length<2)throw new Error("ASIC AFS dataset contains no data rows");
+  const headers=rows[0].map(value=>String(value||"").trim().toUpperCase());
+  const index=new Map(headers.map((name,i)=>[name,i]));
+  const required=["REGISTER_NAME","AFS_LIC_NUM","AFS_LIC_NAME","AFS_LIC_START_DT","AFS_LIC_CONDITION"];
+  const missing=required.filter(name=>!index.has(name));
+  if(missing.length)throw new Error("ASIC AFS dataset schema mismatch; missing fields: "+missing.join(", "));
+  const get=(record,...names)=>{
+    for(const name of names){const i=index.get(name);if(i!==undefined)return String(record[i]??"").trim();}
+    return "";
+  };
+  const result=[],seen=new Set();
+  for(const record of rows.slice(1)){
+    const register=get(record,"REGISTER_NAME");
+    if(!/^AFS\s+Licence$/i.test(register))continue;
+    const licence=get(record,"AFS_LIC_NUM");
+    const name=get(record,"AFS_LIC_NAME");
+    const preFsr=get(record,"AFS_LIC_PRE_FSR");
+    const condition=get(record,"AFS_LIC_CONDITION");
+    if(!/^\d{6,9}$/.test(licence)||name.length<4||!condition)continue;
+    const hasBrokerLegacy=/(?:^|~)\s*(?:FutBro|FutAdv|SecDlr)\b/i.test(preFsr);
+    const hasTradingAuthority=/(?:foreign exchange|currency contracts?|derivatives?|futures?|securities)/i.test(condition);
+    if(!hasBrokerLegacy&&!hasTradingAuthority)continue;
+    // ASIC also lists natural persons. Keep corporate legal entities only as discovery leads.
+    if(!/\b(?:PTY|PTE|LTD|LIMITED|LLC|LLP|PLC|INC|CORP(?:ORATION)?|GMBH|AG|B\.?V\.?|S\.?A\.?|SDN|BERHAD|COMPANY)\b/i.test(name))continue;
+    const key=licence+"|"+name.toUpperCase();if(seen.has(key))continue;seen.add(key);
+    const date=get(record,"AFS_LIC_START_DT");
+    const abnAcn=get(record,"AFS_LIC_ABN_ACN");
+    const locality=get(record,"AFS_LIC_ADD_LOCAL");
+    const state=get(record,"AFS_LIC_ADD_STATE");
+    const country=get(record,"AFS_LIC_ADD_COUNTRY","AFS_LIC_COUNTRY");
+    const oldRoles=preFsr.split("~").map(x=>x.trim()).filter(Boolean).join("; ");
+    const activities=condition.split("~").map(x=>x.replace(/^"+|"+$/g,"").trim()).filter(Boolean).join("; ");
+    const activityLabels=[];
+    if(/\bFutBro\b/i.test(preFsr))activityLabels.push("historical register role: Futures broker");
+    if(/\bFutAdv\b/i.test(preFsr))activityLabels.push("historical register role: Futures adviser");
+    if(/\bSecDlr\b/i.test(preFsr))activityLabels.push("historical register role: Securities dealer");
+    const evidence=[
+      "ASIC AFS Licence Register snapshot",
+      "AFS licence number: "+licence,
+      "Licensee name: "+name,
+      date?"Licence start date: "+date:"",
+      abnAcn?"ABN/ACN: "+abnAcn:"",
+      oldRoles?"Pre-FSR register roles: "+oldRoles:"",
+      activities?"Licence conditions: "+activities:"",
+      [locality,state,country].filter(Boolean).join(", ")?"Principal business location: "+[locality,state,country].filter(Boolean).join(", "):"",
+      "Dataset-level note: ASIC states the snapshot includes approved and suspended licensees; this file does not provide a row-specific status field. Verify current status in ASIC's live register."
+    ].filter(Boolean).join(" | ").slice(0,1800);
+    result.push({
+      candidate_name:name.slice(0,240),legal_entity_name:name.slice(0,240),
+      registration_number:licence,licence_date:date||null,platform_name:null,
+      permitted_activities:[...activityLabels,activities].filter(Boolean).join("; ").slice(0,4000),
+      evidence_quote:evidence,evidence_url:url.href,abn_acn:abnAcn||null
+    });
+  }
+  return result;
+}
+async function readBoundedText(response,maxBytes,label){
+  if(!response.ok)throw new Error(label+" HTTP "+response.status);
+  const reader=response.body?.getReader();if(!reader)throw new Error(label+" returned an empty body");
+  const chunks=[];let total=0;
+  while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;
+    if(total>maxBytes){await reader.cancel();throw new Error(label+" exceeded "+maxBytes+" byte safety cap");}
+    chunks.push(value);
+  }
+  const bytes=new Uint8Array(total);let offset=0;
+  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+  return new TextDecoder().decode(bytes);
+}
+async function fetchAsicAfsDataset(){
+  const metadataResponse=await fetch(ASIC_CKAN_API,{headers:{Accept:"application/json","User-Agent":"TradingAggregationResearchBot/1.0"},signal:AbortSignal.timeout(PAGE_TIMEOUT_MS*2)});
+  const metadataText=await readBoundedText(metadataResponse,2_000_000,"ASIC data.gov.au metadata");
+  let metadata;try{metadata=JSON.parse(metadataText);}catch{throw new Error("ASIC CKAN metadata was not valid JSON");}
+  if(metadata?.success!==true||!Array.isArray(metadata?.result?.resources))throw new Error("ASIC CKAN metadata did not contain a valid resource list");
+  const resources=metadata.result.resources;
+  const resource=resources.find(item=>/\\.tsv(?:$|\\?)/i.test(String(item.url||""))||String(item.format||"").toUpperCase()==="TSV")
+    ||resources.find(item=>/\\.csv(?:$|\\?)/i.test(String(item.url||""))||String(item.format||"").toUpperCase()==="CSV");
+  if(!resource?.url)throw new Error("ASIC CKAN dataset has no downloadable TSV/CSV resource");
+  const downloadUrl=new URL(resource.url);
+  if(downloadUrl.protocol!=="https:"||!isOfficialHost(downloadUrl.hostname,"data.gov.au")||
+    !downloadUrl.pathname.includes("/resource/")||!downloadUrl.pathname.includes("/download/"))
+    throw new Error("ASIC dataset resource URL is not an approved official data.gov.au download");
+  const fileResponse=await fetch(downloadUrl.href,{headers:{Accept:"text/tab-separated-values,text/csv,application/octet-stream,*/*","User-Agent":"TradingAggregationResearchBot/1.0"},signal:AbortSignal.timeout(60_000)});
+  if(!isOfficialHost(new URL(fileResponse.url||downloadUrl.href).hostname,"data.gov.au"))throw new Error("ASIC dataset download redirected outside data.gov.au");
+  const content=await readBoundedText(fileResponse,15_000_000,"ASIC AFS dataset");
+  return {content,url:fileResponse.url||downloadUrl.href,resource_name:resource.name||"",last_modified:resource.last_modified||resource.metadata_modified||"",dataset_title:metadata.result.title||"ASIC AFS Licensee Dataset"};
+}
+async function scanAsicAfsLicenseeDataset(env,source){
+  const dataset=await fetchAsicAfsDataset();
+  const candidates=parseAsicAfsLicenseeTsv(dataset.content,dataset.url);
+  if(!candidates.length)throw new Error("ASIC official AFS dataset downloaded but no corporate trading/intermediary candidates passed activity validation; refusing to mark scan complete");
+  let added=0;
+  for(let i=0;i<candidates.length;i+=100){
+    const body=candidates.slice(i,i+100).map(item=>({
+      source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
+      candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,
+      registration_number:item.registration_number,licence_date:item.licence_date,
+      platform_name:item.platform_name,permitted_activities:item.permitted_activities,
+      evidence_quote:item.evidence_quote,source_url:item.evidence_url,
+      last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()
+    }));
+    await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
+      method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body
+    });
+    added+=body.length;
+  }
+  await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
+    method:"PATCH",prefer:"return=minimal",
+    body:{last_checked_at:new Date().toISOString(),last_scan_status:"success",last_scan_error:null,
+      updated_at:new Date().toISOString()}
+  });
+  return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
+    ok:true,adapter:"asic_official_afs_licensee_dataset",dataset_title:dataset.dataset_title,
+    dataset_snapshot:dataset.resource_name||dataset.last_modified||null,
+    records_parsed:parseTabDelimitedRecords(dataset.content).length-1,
+    candidates_received:candidates.length,candidates_added:added,public_platforms_added:0,
+    status_note:"The dataset includes approved and suspended licensees but does not provide row-specific status; candidates require live-register status verification."};
+}
+
 export function parseSfcVatpLicensedOperators(html,pageUrl) {
   const page=new URL(pageUrl);
   if(!["www.sbz.sfc.hk","sbz.sfc.hk","www.sfc.hk","cn01.dpipe.sfc.hk"].includes(page.hostname) ||
@@ -1124,6 +1272,7 @@ async function scanSfcVatpLicensedList(env,source) {
 }
 
 async function scanOfficialRegulatorSource(env,source){
+  if(source.lookup_method==="asic_afs_licensee_tsv")return scanAsicAfsLicenseeDataset(env,source);
   if (source.lookup_method === "sfc_vatp_official_list_html") return scanSfcVatpLicensedList(env,source);
   if (source.lookup_method === "cysec_approved_domains_html") return scanCysecApprovedDomainsRegister(env, source);
   if (source.lookup_method === "cysec_investment_firms_html") return scanCysecInvestmentFirmRegister(env, source);
