@@ -73,15 +73,15 @@ jobs:
           app = Path("public/wickline/js/app.js")
           js = app.read_text()
           anchor = "const POPOUT = new URLSearchParams(location.search).get('popout') === '1';"
-          if "const EMBED = new URLSearchParams(location.search).get('embed') === '1';" not in js:
+          if "const EMBED = window.parent !== window;" not in js:
               if anchor not in js:
                   raise SystemExit("Wickline embed patch anchor not found")
-              js = js.replace(anchor, anchor + "\nconst EMBED = new URLSearchParams(location.search).get('embed') === '1';", 1)
+              js = js.replace(anchor, anchor + "\nconst EMBED = window.parent !== window;", 1)
           if "let w = EMBED ? null : store.get('workspace', null);" not in js:
               js = js.replace("let w = store.get('workspace', null);", "let w = EMBED ? null : store.get('workspace', null);", 1)
           if "if (!POPOUT && !EMBED) store.set('workspace', ws);" not in js:
               js = js.replace("if (!POPOUT) store.set('workspace', ws);", "if (!POPOUT && !EMBED) store.set('workspace', ws);", 1)
-          if "const EMBED = " not in js or "let w = EMBED ? null" not in js or "if (!POPOUT && !EMBED)" not in js:
+          if "const EMBED = window.parent !== window;" not in js or "let w = EMBED ? null" not in js or "if (!POPOUT && !EMBED)" not in js:
               raise SystemExit("Wickline embed patch verification failed")
           app.write_text(js)
 
@@ -212,7 +212,7 @@ jobs:
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          for asset in "index.html" "index.html?embed=1" "js/app.js" "css/style.css" "css/wickline-options.css"; do
+          for asset in "index.html" "js/app.js" "css/style.css" "css/wickline-options.css"; do
             body="$(mktemp)"
             headers="$(mktemp)"
             status="$(curl --silent --show-error --location --max-time 20 -D "$headers" -o "$body" -w '%{http_code}' "$BASE_URL/wickline/$asset" || true)"
@@ -226,7 +226,7 @@ jobs:
               exit 1
             fi
             case "$asset" in
-              index.html|index.html\?embed=1)
+              index.html)
                 grep -qi '<!doctype html' "$body" || { echo "::error::Wickline entry did not return an HTML document: $asset"; head -c 2000 "$body"; rm -f "$body" "$headers"; exit 1; }
                 grep -q '<base href="/wickline/">' "$body" || { echo "::error::Wickline base path missing: $asset"; rm -f "$body" "$headers"; exit 1; }
                 ;;
@@ -285,7 +285,7 @@ jobs:
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          for path in "/wickline/index.html?embed=1" /wickline/js/app.js /wickline/js/first-paint.js /wickline/css/style.css /wickline/css/community.css /wickline/css/wickline-options.css; do
+          for path in "/wickline/index.html" /wickline/js/app.js /wickline/js/first-paint.js /wickline/css/style.css /wickline/css/community.css /wickline/css/wickline-options.css; do
             echo "Checking $path"
             body="$(mktemp)"
             content_type="$(mktemp)"
@@ -312,7 +312,7 @@ jobs:
               exit 1
             fi
             case "$path" in
-              /wickline/index.html|/wickline/index.html?embed=1)
+              /wickline/index.html)
                 grep -qi '<!doctype html' "$body" || { echo "::error::Wickline entry route did not return HTML for $path"; cat "$body"; rm -f "$body" "$content_type"; exit 1; }
                 grep -qi 'Wickline' "$body" || { echo "::error::Wickline entry HTML marker missing for $path"; rm -f "$body" "$content_type"; exit 1; }
                 grep -q '<base href="/wickline/">' "$body" || { echo "::error::Wickline base path is missing for $path"; rm -f "$body" "$content_type"; exit 1; }
@@ -344,9 +344,9 @@ jobs:
           from urllib.request import Request, urlopen
 
           base = "https://trading-aggregation-v2.bruno19353883732.workers.dev/"
-          # A unique query and no-cache headers prevent the check from reading
-          # a previously cached HTML shell immediately after a deployment.
-          entry = urljoin(base, f"wickline/index.html?embed=1&asset_check={os.environ['GITHUB_SHA']}")
+          # The iframe uses the clean asset URL (no search query) so Cloudflare
+          # can serve the matching static asset directly at the edge.
+          entry = urljoin(base, "wickline/index.html")
 
           class Assets(HTMLParser):
               def __init__(self):
