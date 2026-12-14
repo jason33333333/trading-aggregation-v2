@@ -235,12 +235,15 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
       const id=item.platform.id;
       return {platform:item.platform,score:((volumeScore.get(id)??0)*5+(userScore.get(id)??0)*4+(positiveScore.get(id)??0)-(negativePenalty.get(id)??0))/11};
     }).sort((a,b)=>b.score-a.score);
-    return {...market,key:market.key,items,volumeGroups:makeGroups("trading_volume"),userGroups:makeGroups("user_count"),overall,
+    const pendingRankingItems=items.filter(platform=>!metricTypes.some(type=>latest.get(platform.id)?.has(type)));
+    return {...market,key:market.key,items,volumeGroups:makeGroups("trading_volume"),userGroups:makeGroups("user_count"),overall,pendingRankingItems,
       eligibleCount:overall.length,excludedCount:items.length-overall.length};
   }).filter(board=>board.items.length>0);
   const unclassifiedCount=platforms.filter(platform=>platform.category==="other"&&!((platform.instruments as {market_categories?:MarketItem[]}|null)?.market_categories?.length)).length;
   const [selectedMarket,setSelectedMarket]=useState<string|null>(null);
   const [expanded,setExpanded]=useState<Record<string,boolean>>({});
+  const [showUnclassified,setShowUnclassified]=useState(false);
+  const unclassifiedPlatforms=platforms.filter(platform=>platform.category==="other"&&!((platform.instruments as {market_categories?:MarketItem[]}|null)?.market_categories?.length));
   const activeBoard=marketBoards.find(board=>board.key===selectedMarket)??null;
   const renderRanked=(title:string,entries:{platform:Platform;metric?:RankingMetric;score?:number}[],key:string,unitLabel?:string)=>{
     const showAll=!!expanded[key],visible=showAll?entries:entries.slice(0,10);
@@ -287,9 +290,31 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
       </div>
       {activeBoard.volumeGroups.map(group=>renderRanked("交易量排名",group.entries,activeBoard.key+"-volume-"+group.key,group.unit+" · "+group.period))}
       {activeBoard.userGroups.map(group=>renderRanked("用户数量排名",group.entries,activeBoard.key+"-users-"+group.key,group.unit+" · "+group.period))}
-      {renderRanked("综合排名",activeBoard.overall,activeBoard.key+"-overall", "综合评分需要交易量、用户数量、正面评价和负面评价四项同周期完整核验数据；当前符合条件 "+activeBoard.eligibleCount+" 家，未纳入 "+activeBoard.excludedCount+" 家。")}
+      {renderRanked("综合排名",activeBoard.overall,activeBoard.key+"-overall", "综合评分需要可比的交易量、用户数量及评价数据；当前符合条件 "+activeBoard.eligibleCount+" 家，未纳入 "+activeBoard.excludedCount+" 家。")}
+      <section style={{marginTop:"1rem",paddingTop:".8rem",borderTop:"1px dashed var(--border, #cbd5e1)"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:".5rem",flexWrap:"wrap"}}>
+          <h4 style={{margin:0}}>已收录、待补排名数据</h4>
+          <small className="muted">{activeBoard.pendingRankingItems.length} 家</small>
+        </div>
+        <p className="muted" style={{fontSize:".8rem",margin:".3rem 0"}}>这些平台已进入该市场档案，但目前没有可核验、可比较的交易量或用户数量数据，因此暂不编造名次。资料补齐后会自动进入相应榜单。</p>
+        {activeBoard.pendingRankingItems.length===0?<p className="muted">本市场暂无待补排名数据的平台。</p>:<>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,230px),1fr))",gap:".35rem",marginTop:".5rem"}}>
+            {(expanded[activeBoard.key+"-pending"]?activeBoard.pendingRankingItems:activeBoard.pendingRankingItems.slice(0,20)).map(platform=><div key={platform.id} style={{display:"flex",alignItems:"center",gap:".4rem",minWidth:0}}><PlatformQuickView platform={platform}/></div>)}
+          </div>
+          {activeBoard.pendingRankingItems.length>20&&<button type="button" className="btn secondary" style={{marginTop:".5rem"}} onClick={()=>setExpanded(current=>({...current,[activeBoard.key+"-pending"]:!current[activeBoard.key+"-pending"]}))}>{expanded[activeBoard.key+"-pending"]?"收起":"显示全部待排名平台（"+activeBoard.pendingRankingItems.length+"）"}</button>}
+        </>}
+      </section>
     </section>}
     {!activeBoard&&<p className="muted" style={{fontSize:".82rem",margin:".7rem 0 0"}}>选择市场查看交易量、用户数量及综合排名。没有可靠数据的平台不会被估算排名。</p>}
+    {unclassifiedPlatforms.length>0&&<section style={{marginTop:"1rem",paddingTop:".8rem",borderTop:"1px dashed var(--border, #cbd5e1)"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:".5rem",flexWrap:"wrap"}}>
+        <div><h3 style={{margin:"0 0 .2rem"}}>未分类 / 机构身份待确认</h3><p className="muted" style={{margin:0,fontSize:".8rem"}}>这些记录尚未确认具体交易市场或平台经营身份，不参与市场排名。</p></div>
+        <button type="button" className="btn secondary" onClick={()=>setShowUnclassified(value=>!value)}>{showUnclassified?"收起名单":"查看名单（"+unclassifiedPlatforms.length+"）"}</button>
+      </div>
+      {showUnclassified&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,250px),1fr))",gap:".4rem",marginTop:".65rem"}}>
+        {unclassifiedPlatforms.map(platform=><div key={platform.id} style={{minWidth:0}}><PlatformQuickView platform={platform}/></div>)}
+      </div>}
+    </section>}
     <p className="muted" style={{fontSize:".75rem",marginBottom:0,marginTop:".75rem"}}>数据按来源、单位及统计周期核验；不接受付费排名或平台广告。每日扫描不代表所有来源都能自动公开查询，无法访问或需要人工验证码的登记册会标记为未完成。</p>
   </section>;
 }
