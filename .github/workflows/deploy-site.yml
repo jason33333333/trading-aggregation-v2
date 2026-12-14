@@ -184,32 +184,36 @@ jobs:
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          for path in "/wickline/index.html?embed=1" /wickline/js/app.js /wickline/js/first-paint.js /wickline/css/style.css /wickline/css/community.css /wickline/css/options.css; do
+          for path in "/wickline/index.html?embed=1" /wickline/js/app.js /wickline/js/first-paint.js /wickline/css/style.css /wickline/css/community.css /wickline/css/wickline-options.css; do
             echo "Checking $path"
             body="$(mktemp)"
+            content_type="$(mktemp)"
             status="$(curl --silent --show-error --location --retry 12 --retry-delay 5 --retry-all-errors -o "$body" -w '%{http_code}' "$BASE_URL$path")"
             if [ "$status" != "200" ]; then
               echo "::error::Expected HTTP 200 for $path, got $status"
               cat "$body"
-              rm -f "$body"
+              rm -f "$body" "$content_type"
               exit 1
             fi
             case "$path" in
               /wickline/index.html|/wickline/index.html?embed=1)
-                grep -qi '<!doctype html' "$body" || { echo "::error::Wickline entry route did not return HTML for $path"; cat "$body"; rm -f "$body"; exit 1; }
-                grep -qi 'Wickline' "$body" || { echo "::error::Wickline entry HTML marker missing for $path"; rm -f "$body"; exit 1; }
-                grep -q '<base href="/wickline/">' "$body" || { echo "::error::Wickline base path is missing for $path"; rm -f "$body"; exit 1; }
+                grep -qi '<!doctype html' "$body" || { echo "::error::Wickline entry route did not return HTML for $path"; cat "$body"; rm -f "$body" "$content_type"; exit 1; }
+                grep -qi 'Wickline' "$body" || { echo "::error::Wickline entry HTML marker missing for $path"; rm -f "$body" "$content_type"; exit 1; }
+                grep -q '<base href="/wickline/">' "$body" || { echo "::error::Wickline base path is missing for $path"; rm -f "$body" "$content_type"; exit 1; }
                 ;;
               /wickline/js/app.js)
-                grep -q "const EMBED = " "$body" || { echo "::error::Embedded Wickline JavaScript patch is missing"; rm -f "$body"; exit 1; }
+                grep -q "const EMBED = " "$body" || { echo "::error::Embedded Wickline JavaScript patch is missing"; rm -f "$body" "$content_type"; exit 1; }
                 ;;
               /wickline/css/style.css)
-                grep -q 'font-family' "$body" || { echo "::error::Wickline stylesheet content is missing"; rm -f "$body"; exit 1; }
+                grep -q 'font-family' "$body" || { echo "::error::Wickline stylesheet content is missing"; rm -f "$body" "$content_type"; exit 1; }
+                ;;
+              /wickline/css/wickline-options.css)
+                grep -q 'option' "$body" || { echo "::error::Renamed Wickline options stylesheet content is missing"; rm -f "$body" "$content_type"; exit 1; }
                 ;;
             esac
-            rm -f "$body"
+            rm -f "$body" "$content_type"
           done
-          echo "Wickline directory entry, index, JavaScript and all CSS files return the expected production responses."
+          echo "Wickline entry, JavaScript and every explicitly required CSS file return expected production content."
 
 
       - name: Verify Turnstile on the deployed login page
