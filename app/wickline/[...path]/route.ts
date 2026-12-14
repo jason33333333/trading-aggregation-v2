@@ -26,6 +26,12 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
 
   const assetUrl = new URL(request.url);
   assetUrl.pathname = `/wickline/${path.join("/")}`;
+  // Query parameters belong to the browser document (for example embed=1),
+  // not to the static asset lookup key. Keep them on the outer request URL,
+  // but remove them from the internal ASSETS binding lookup to avoid a
+  // query-sensitive static asset miss.
+  assetUrl.search = "";
+  assetUrl.hash = "";
   const assetRequest = new Request(assetUrl.toString(), {
     method: request.method,
     headers: request.headers,
