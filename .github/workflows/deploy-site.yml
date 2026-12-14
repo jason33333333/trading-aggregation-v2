@@ -84,6 +84,34 @@ jobs:
           if "const EMBED = " not in js or "let w = EMBED ? null" not in js or "if (!POPOUT && !EMBED)" not in js:
               raise SystemExit("Wickline embed patch verification failed")
           app.write_text(js)
+
+          # Route browser REST requests through our same-origin, allowlisted Worker API.
+          # Keep WebSocket URLs untouched: only HTTP REST endpoints need CORS mediation.
+          proxy_rewrites = {
+              "https://api.bybit.com": "/api/chart-proxy/bybit",
+              "https://api.bytick.com": "/api/chart-proxy/bybit",
+              "https://www.okx.com": "/api/chart-proxy/okx",
+              "https://aws.okx.com": "/api/chart-proxy/okx",
+              "https://data-api.binance.vision": "/api/chart-proxy/binance",
+              "https://api.binance.com": "/api/chart-proxy/binance",
+              "https://fapi.binance.com": "/api/chart-proxy/binancef",
+              "https://api.exchange.coinbase.com": "/api/chart-proxy/coinbase",
+          }
+          for relative in ("js/crypto-exchanges.js", "js/datafeed.js"):
+              asset = Path("public/wickline") / relative
+              source = asset.read_text()
+              for upstream, proxy in proxy_rewrites.items():
+                  source = source.replace(upstream, proxy)
+              asset.write_text(source)
+
+          exchanges = Path("public/wickline/js/crypto-exchanges.js").read_text()
+          feed = Path("public/wickline/js/datafeed.js").read_text()
+          if "https://api.bybit.com" in exchanges or "https://www.okx.com" in exchanges:
+              raise SystemExit("Wickline crypto exchange REST hosts were not fully proxied")
+          if "https://data-api.binance.vision" in feed or "https://fapi.binance.com" in feed:
+              raise SystemExit("Wickline Binance REST hosts were not fully proxied")
+          if "/api/chart-proxy/bybit" not in exchanges or "/api/chart-proxy/binance" not in feed:
+              raise SystemExit("Wickline same-origin market proxy rewrite verification failed")
           PY
           grep -q '<base href="/wickline/">' public/wickline/index.html
           grep -q "base-uri 'self'" public/wickline/index.html
@@ -179,6 +207,35 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Verify same-origin Bybit market data proxy
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          url="$BASE_URL/api/chart-proxy/bybit/v5/market/kline?category=spot&symbol=BTCUSDT&interval=15&limit=2"
+          status="$(curl --silent --show-error --location --max-time 20 -o "$body" -w '%{http_code}' "$url" || true)"
+          if [ "$status" != "200" ]; then
+            echo "::error::Same-origin Bybit proxy returned HTTP $status."
+            cat "$body"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const payload = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (payload.retCode !== 0 || !Array.isArray(payload.result?.list) || payload.result.list.length < 1) {
+              console.error("Bybit proxy returned no usable BTCUSDT candles:", payload);
+              process.exit(1);
+            }
+            console.log("Bybit proxy returned", payload.result.list.length, "BTCUSDT candles.");
+          ' "$body"
+          forbidden="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/bybit/../admin" || true)"
+          if [ "$forbidden" = "200" ]; then
+            echo "::error::Market proxy accepted an unexpected path."
+            exit 1
+          fi
+          echo "Same-origin Bybit market data smoke test passed."
 
       - name: Verify Wickline assets on the deployed Worker
         run: |
