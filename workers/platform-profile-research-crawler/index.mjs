@@ -101,7 +101,7 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     const hasCursor=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
       (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
       (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0);
-    const priority=source=>hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
+    const priority=source=>(source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)?-1:hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
     const priorityDiff=priority(a)-priority(b);
     if(priorityDiff!==0)return priorityDiff;
     const at=a.last_checked_at?Date.parse(a.last_checked_at):0;

@@ -407,7 +407,8 @@ test("CySEC alphabetical register with a nonzero discovery cursor remains due an
  const now=Date.parse("2026-12-14T06:00:00Z");
  const cysec={source_key:"CY_CYSEC_ENTITIES",lookup_method:"cysec_investment_firms_html",discovery_offset:10,last_scan_status:"success",last_checked_at:"2026-12-14T05:59:00Z"};
  const failed={source_key:"SG_MAS_FID",lookup_method:"search_portal",discovery_offset:0,last_scan_status:"failed",last_checked_at:"2026-12-14T04:00:00Z"};
- const due=selectDueRegulatorSources([failed,cysec],now);
+ const esma={source_key:"EU_ESMA_MIFID",lookup_method:"esma_solr_m2m",adapter_cursor:38000,adapter_total:82335,last_scan_status:"success",last_checked_at:"2026-12-14T05:30:00Z"};
+ const due=selectDueRegulatorSources([esma,failed,cysec],now);
  assert.ok(due.some(x=>x.source_key==="CY_CYSEC_ENTITIES"));
  assert.equal(due[0].source_key,"CY_CYSEC_ENTITIES");
  const batch=selectRegulatorSourceBatch(due,2);
