@@ -7,6 +7,11 @@ function assetRequest(request: Request) {
   if (url.pathname === "/wickline" || url.pathname === "/wickline/") {
     url.pathname = "/wickline/index.html";
   }
+  // The browser keeps its original query (for example ?embed=1), but the
+  // static asset lookup must use only the canonical file path. This avoids
+  // treating application query parameters as part of the asset lookup key.
+  url.search = "";
+  url.hash = "";
   return new Request(url, request);
 }
 
@@ -38,6 +43,8 @@ async function serveWicklineAsset(request: Request) {
   // Some Cloudflare asset manifests may expose copied public files at their
   // original public-root path. Retry that canonical path before returning 404.
   const url = new URL(request.url);
+  url.search = "";
+  url.hash = "";
   if (!url.pathname.startsWith("/wickline/")) {
     return primaryResponse;
   }
