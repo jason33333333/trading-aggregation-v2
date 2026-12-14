@@ -67,6 +67,11 @@ export function getPlatformScanBatchSize(platformsDue,runsPerDay=PLATFORM_RUNS_P
   const cap=Math.max(1,Math.floor(Number(maxBatch)||1));
   return Math.min(cap,Math.max(1,Math.ceil(due/runs)));
 }
+// Only published directory entries are real platform profiles for the website scanner.
+// Unpublished regulator-discovery candidates are legal entities, not platform catalogue rows.
+export function selectPublishedPlatformRecords(platforms=[]) {
+  return (platforms||[]).filter(platform=>platform?.published===true);
+}
 export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIVE_INFINITY,nowMs=Date.now(),minimumAgeMs=0) {
   const lastScanned=new Map((states||[]).map(x=>[x.platform_id,x.last_scanned_at]));
   return [...(platforms||[])].filter(platform=>{
@@ -1419,7 +1424,8 @@ async function run(env){
     runId=inserted?.[0]?.id||null;
   } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
   try {
-    const allPlatformRecords=await dbAllPages(env,"platforms?select=id,name,website_url,legal_entities,regulators,source_urls&order=name.asc");
+    const allPlatformRows=await dbAllPages(env,"platforms?select=id,name,website_url,published,legal_entities,regulators,source_urls&published=eq.true&order=name.asc");
+    const allPlatformRecords=selectPublishedPlatformRecords(allPlatformRows);
     const allPlatforms=allPlatformRecords.filter(platform=>typeof platform.website_url==="string"&&platform.website_url.trim());
     const platformsWithoutWebsite=allPlatformRecords.length-allPlatforms.length;
     let allRegulatorSources=[];
