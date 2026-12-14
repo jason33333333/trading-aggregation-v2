@@ -952,11 +952,28 @@ export function parseCysecInvestmentFirmDetail(html, detailUrl, fallbackName = "
   };
 }
 async function scanCysecInvestmentFirmRegister(env, source) {
-  const page = await readHtml(source.registry_url, "www.cysec.gov.cy");
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  let cursor = Math.max(0, Number(source.discovery_offset) || 0);
+  let letterIndex = Math.floor(cursor / 10000);
+  let pageOffset = cursor % 10000;
+  if (letterIndex >= letters.length) { letterIndex = 0; pageOffset = 0; }
+  const letter = letters[letterIndex];
+  const listingUrl = new URL(source.registry_url);
+  listingUrl.searchParams.set("beginswith", letter);
+  const page = await readHtml(listingUrl.href, "www.cysec.gov.cy");
   const links = parseCysecInvestmentFirmLinks(page.html, page.url);
-  if (!links.length) throw new Error("CySEC official register page returned no parseable investment-firm links");
-  const offset = Math.max(0, Number(source.discovery_offset) || 0);
-  const selected = links.slice(offset, offset + 10);
+  const nextLetterCursor = letterIndex + 1 >= letters.length ? 0 : (letterIndex + 1) * 10000;
+  if (!links.length || pageOffset >= links.length) {
+    await db(env, "platform_regulatory_sources?source_key=eq." + encodeURIComponent(source.source_key), {
+      method: "PATCH", prefer: "return=minimal",
+      body: { last_checked_at: new Date().toISOString(), discovery_offset: nextLetterCursor,
+        last_scan_status: "success", last_scan_error: null, updated_at: new Date().toISOString() }
+    });
+    return { source_key: source.source_key, regulator: source.regulator_name, jurisdiction: source.jurisdiction,
+      ok: true, candidates_received: 0, candidates_added: 0, public_platforms_added: 0,
+      adapter: "cysec_alphabetical_register_detail_lookup", letter, next_offset: nextLetterCursor };
+  }
+  const selected = links.slice(pageOffset, pageOffset + 10);
   const candidates = [];
   for (const link of selected) {
     const detail = await readHtml(link.evidence_url, "www.cysec.gov.cy");
@@ -980,7 +997,9 @@ async function scanCysecInvestmentFirmRegister(env, source) {
     const published = await publishUnverifiedDiscoveryPlatform(env, source, item);
     if (published.added) publicPlatformsAdded++;
   }
-  const nextOffset = offset + selected.length >= links.length ? 0 : offset + selected.length;
+  const nextOffset = pageOffset + selected.length >= links.length
+    ? nextLetterCursor
+    : letterIndex * 10000 + pageOffset + selected.length;
   await db(env, "platform_regulatory_sources?source_key=eq." + encodeURIComponent(source.source_key), {
     method: "PATCH", prefer: "return=minimal",
     body: { last_checked_at: new Date().toISOString(), discovery_offset: nextOffset,
@@ -988,7 +1007,8 @@ async function scanCysecInvestmentFirmRegister(env, source) {
   });
   return { source_key: source.source_key, regulator: source.regulator_name, jurisdiction: source.jurisdiction,
     ok: true, candidates_received: links.length, candidates_added: added,
-    public_platforms_added: publicPlatformsAdded, adapter: "cysec_html_register_detail_lookup", next_offset: nextOffset };
+    public_platforms_added: publicPlatformsAdded, adapter: "cysec_alphabetical_register_detail_lookup",
+    letter, next_offset: nextOffset };
 }
 
 export function selectEvidenceValidatedRegulatoryCandidate(candidates,pageText,startIndex=0) {
