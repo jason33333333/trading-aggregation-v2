@@ -169,6 +169,29 @@ test("ESMA M2M parser extracts only active investment firms with active trading 
  assert.equal(rows[0].jurisdiction,"德国");
  assert.match(rows[0].registration_number,/LEI:/);
 });
+test("ESMA candidate persistence disambiguates shared commercial-name and LEI keys by entity ID",async()=>{
+ const {disambiguateEsmaCandidateKeys}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const base={candidate_name:"Shared Markets",registration_number:"LEI: 529900TEST00000000001",permitted_activities:"Execution of orders",evidence_quote:"Official ESMA evidence"};
+ const rows=disambiguateEsmaCandidateKeys([
+  {...base,legal_entity_name:"Shared Markets Germany GmbH",source_entity_id:"101"},
+  {...base,legal_entity_name:"Shared Markets France SAS",source_entity_id:"202"}
+ ]);
+ assert.equal(rows.length,2);
+ assert.notEqual(rows[0].registration_number,rows[1].registration_number);
+ assert.match(rows[0].registration_number,/ESMA record ID: 101/);
+ assert.match(rows[1].registration_number,/ESMA record ID: 202/);
+});
+test("ESMA duplicate rows for the same legal entity are consolidated without losing activity evidence",async()=>{
+ const {disambiguateEsmaCandidateKeys}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const base={candidate_name:"Example Markets",legal_entity_name:"Example Markets GmbH",registration_number:"LEI: 529900TEST00000000001",evidence_quote:"Official evidence"};
+ const rows=disambiguateEsmaCandidateKeys([
+  {...base,permitted_activities:"Execution of orders"},
+  {...base,permitted_activities:"Dealing on own account"}
+ ]);
+ assert.equal(rows.length,1);
+ assert.match(rows[0].permitted_activities,/Execution of orders/);
+ assert.match(rows[0].permitted_activities,/Dealing on own account/);
+});
 test("an ESMA source with unfinished API pagination remains due even after a recent successful page",async()=>{
  const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const now=Date.parse("2026-12-10T12:00:00Z");
