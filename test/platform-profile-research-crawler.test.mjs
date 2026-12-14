@@ -52,6 +52,17 @@ test("daily research scan selects every platform without a catalogue cap",async(
  const platforms=Array.from({length:8},(_,i)=>({id:String(i),name:"Platform "+String(i+1).padStart(2,"0")}));
  assert.deepEqual(selectPlatformsForBatch(platforms).map(x=>x.id),["0","1","2","3","4","5","6","7"]);
 });
+
+test("platform scan capacity remains active during ESMA or BaFin pagination",async()=>{
+ const {getPlatformScanBatchSize}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ // The regulator adapter state is intentionally not an input: it cannot pause
+ // the independent platform-profile rotation queue.
+ assert.equal(getPlatformScanBatchSize(0),0);
+ assert.equal(getPlatformScanBatchSize(96),1);
+ assert.equal(getPlatformScanBatchSize(1920),20);
+ assert.equal(getPlatformScanBatchSize(1921),20);
+ assert.equal(getPlatformScanBatchSize(24,12,5),2);
+});
 test("daily research rotation prioritizes never-scanned and oldest platforms",async()=>{
  const {selectPlatformsForBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const platforms=Array.from({length:7},(_,i)=>({id:String(i),name:"Platform "+String(i+1).padStart(2,"0")}));
