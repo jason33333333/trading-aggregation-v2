@@ -100,6 +100,18 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
   const [pinned,setPinned]=useState(false);
   const [activeRow,setActiveRow]=useState<string|null>(null);
   const [pinnedRow,setPinnedRow]=useState<string|null>(null);
+  const platformMetrics=metrics.filter(metric=>metric.platform_id===platform.id&&["trading_volume","user_count"].includes(metric.metric_type));
+  const metricDetails=(type:"trading_volume"|"user_count")=>platformMetrics.filter(metric=>metric.metric_type===type).map(metric=>({
+    metric:metric.metric_type==="user_count"?"用户数量":"交易量",
+    value:Number(metric.metric_value).toLocaleString("en-US"),
+    unit:metric.metric_unit,
+    period:metric.period_label,
+    source:metric.source_name,
+    source_url:metric.source_url,
+    methodology:metric.methodology,
+    verification:metric.verification_status,
+    observed_at:metric.observed_at
+  }));
   const rows:DetailRow[]=[
     {key:"country",label:"国家 / 地区",value:platform.region,emptyText:"国家或地区资料待补充"},
     {key:"founded",label:"成立时间",value:platform.founded_info,emptyText:"成立时间待补充"},
@@ -114,18 +126,6 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
     {key:"downloads",label:"官方软件下载",value:platform.downloads,emptyText:"暂无已核验的官方软件下载入口"},
     {key:"evidence",label:"官方证据与来源",value:platform.evidence,emptyText:"暂无已公开的官方证据"}
   ];
-  const platformMetrics=metrics.filter(metric=>metric.platform_id===platform.id&&["trading_volume","user_count"].includes(metric.metric_type));
-  const metricDetails=(type:"trading_volume"|"user_count")=>platformMetrics.filter(metric=>metric.metric_type===type).map(metric=>({
-    metric:metric.metric_type==="user_count"?"用户数量":"交易量",
-    value:Number(metric.metric_value).toLocaleString("en-US"),
-    unit:metric.metric_unit,
-    period:metric.period_label,
-    source:metric.source_name,
-    source_url:metric.source_url,
-    methodology:metric.methodology,
-    verification:metric.verification_status,
-    observed_at:metric.observed_at
-  }));
   const selected=rows.find(r=>r.key===(pinnedRow??activeRow));
   const preview=(row:DetailRow)=> {
     if(!pinnedRow) setActiveRow(row.key);
