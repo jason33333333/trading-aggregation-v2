@@ -381,6 +381,11 @@ async function scanOne(env,platform,sources){
   return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
 // Generic MiFID investment-firm status alone does not establish a stockbroker category.
+export function shouldPublishDiscoveredPlatform(activities){
+  // Regulatory register entries without explicit market activity remain research leads,
+  // not public broker/platform profiles.
+  return classifyDiscoveredMarket(activities).category !== "other";
+}
 export function classifyDiscoveredMarket(activities){
   const text=String(activities||"").toLowerCase();
   if(/crypto.?asset|virtual asset|digital asset service/.test(text))return {category:"crypto",market:"加密资产",market_en:"Crypto assets"};
@@ -402,6 +407,7 @@ async function publishUnverifiedDiscoveryPlatform(env,source,item){
   const existing=await db(env,"platforms?"+lookup.toString());
   if(existing?.length)return {added:false,reason:"already_exists"};
   const market=classifyDiscoveredMarket(item.permitted_activities);
+  if(market.category==="other")return {added:false,reason:"unclassified_regulatory_lead"};
   const slugBase=discoverySlug(entity,source.country_code,item.registration_number);
   let slug=slugBase;
   for(let suffix=2;;suffix++){
