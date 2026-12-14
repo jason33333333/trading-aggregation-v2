@@ -507,7 +507,7 @@ test("ASIC AFS TSV parser rejects non-official download URLs and schema drift",(
 });
 
 
-test("first-time ASIC AFS dataset scan is prioritized alongside resumable CySEC pagination",async()=>{
+test("first-time ASIC AFS dataset scan is prioritized while CySEC pagination remains due",async()=>{
  const {selectDueRegulatorSources,selectRegulatorSourceBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const now=Date.parse("2026-12-14T06:05:00Z");
  const due=selectDueRegulatorSources([
@@ -517,6 +517,6 @@ test("first-time ASIC AFS dataset scan is prioritized alongside resumable CySEC 
  ],now);
  assert.equal(due[0].source_key,"asic");
  const batch=selectRegulatorSourceBatch(due,2);
- assert.equal(batch[0].source_key,"cysec");
- assert.equal(batch[1].source_key,"asic");
+ assert.equal(batch[0].source_key,"asic");
+ assert.ok(due.some(source=>source.source_key==="cysec"),"CySEC cursor remains due for the next batch");
 });
