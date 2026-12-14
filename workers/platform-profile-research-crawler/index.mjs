@@ -1069,7 +1069,7 @@ export function isUsableGenericRegisterScan({aiStatus,candidatesReceived,candida
 
 const ASIC_DATASET_ID="ab7eddce-84df-4098-bc8f-500d0d9776d1";
 const ASIC_CKAN_API="https://data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID;
-function parseTabDelimitedRecords(input){
+function parseTabDelimitedRecords(input,delimiter="\t"){
   const text=String(input||"").replace(/^\uFEFF/,"");
   const rows=[];let row=[],field="",quoted=false;
   for(let i=0;i<text.length;i++){
@@ -1079,7 +1079,7 @@ function parseTabDelimitedRecords(input){
       else if(quoted)quoted=false;
       else if(field.length===0)quoted=true;
       else field+='"';
-    }else if(ch==="\t"&&!quoted){row.push(field);field="";}
+    }else if(ch===delimiter&&!quoted){row.push(field);field="";}
     else if((ch==="\n"||ch==="\r")&&!quoted){
       if(ch==="\r"&&text[i+1]==="\n")i++;
       row.push(field);field="";
@@ -1095,15 +1095,28 @@ export function parseAsicAfsLicenseeTsv(input,sourceUrl){
   if(url.protocol!=="https:"||!isOfficialHost(url.hostname,"data.gov.au")||
     !url.pathname.includes("/resource/")||!url.pathname.includes("/download/"))
     throw new Error("ASIC parser requires an official data.gov.au resource download URL");
-  const rows=parseTabDelimitedRecords(input);
+  let rows=parseTabDelimitedRecords(input);
+  // ASIC's help file documents tab-delimited CSV, but tolerate a standard
+  // comma-delimited export if the resource format changes.
+  if(rows[0]?.length===1&&String(rows[0][0]||"").includes(","))rows=parseTabDelimitedRecords(input,",");
   if(rows.length<2)throw new Error("ASIC AFS dataset contains no data rows");
-  const headers=rows[0].map(value=>String(value||"").trim().toUpperCase());
+  const headers=rows[0].map(value=>String(value||"").replace(/^"+|"+$/g,"").trim().toUpperCase());
   const index=new Map(headers.map((name,i)=>[name,i]));
+  const aliases={
+    REGISTER_NAME:["REGISTER_NAME","REGISTER NAME"],
+    AFS_LIC_NUM:["AFS_LIC_NUM","AFS_LICENCE_NUM","AFS_LICENCE_NUMBER"],
+    AFS_LIC_NAME:["AFS_LIC_NAME","AFS_LICENCE_NAME","AFS_LIC_NAME"],
+    AFS_LIC_START_DT:["AFS_LIC_START_DT","AFS_LIC_START_DATE"],
+    AFS_LIC_CONDITION:["AFS_LIC_CONDITION","AFS_LIC_CONDITIONS"]
+  };
+  const fieldIndex=name=>(aliases[name]||[name]).map(alias=>index.get(alias)).find(value=>value!==undefined);
   const required=["REGISTER_NAME","AFS_LIC_NUM","AFS_LIC_NAME","AFS_LIC_START_DT","AFS_LIC_CONDITION"];
-  const missing=required.filter(name=>!index.has(name));
-  if(missing.length)throw new Error("ASIC AFS dataset schema mismatch; missing fields: "+missing.join(", "));
+  const missing=required.filter(name=>fieldIndex(name)===undefined);
+  if(missing.length)throw new Error("ASIC AFS dataset schema mismatch; missing fields: "+missing.join(", ")+
+    "; header preview: "+headers.slice(0,20).join(" | ")+
+    "; first bytes: "+String(input||"").slice(0,240).replace(/\s+/g," "));
   const get=(record,...names)=>{
-    for(const name of names){const i=index.get(name);if(i!==undefined)return String(record[i]??"").trim();}
+    for(const name of names){const i=fieldIndex(name)||index.get(name);if(i!==undefined)return String(record[i]??"").trim();}
     return "";
   };
   const result=[],seen=new Set();

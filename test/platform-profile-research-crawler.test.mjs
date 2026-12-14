@@ -520,3 +520,13 @@ test("first-time ASIC AFS dataset scan is prioritized while CySEC pagination rem
  assert.equal(batch[0].source_key,"asic");
  assert.ok(due.some(source=>source.source_key==="cysec"),"CySEC cursor remains due for the next batch");
 });
+
+
+test("ASIC AFS parser tolerates a standard comma-delimited export as a fallback",()=>{
+ const source="https://data.gov.au/data/dataset/ab7eddce-84df-4098-bc8f-500d0d9776d1/resource/abc/download/afs_lic_current.csv";
+ const header=["REGISTER_NAME","AFS_LIC_NUM","AFS_LIC_NAME","AFS_LIC_ABN_ACN","AFS_LIC_START_DT","AFS_LIC_PRE_FSR","AFS_LIC_ADD_LOCAL","AFS_LIC_ADD_STATE","AFS_LIC_ADD_PCODE","AFS_LIC_ADD_COUNTRY","AFS_LIC_CONDITION"].join(",");
+ const row=["AFS Licence","000443670","TRADING.COM MARKETS PTY LTD","12345678901","01/01/2012","SecDlr 12345","SYDNEY","NSW","2000","Australia",'"This licence authorises dealing in securities and derivatives."'].join(",");
+ const parsed=parseAsicAfsLicenseeTsv(header+"\n"+row,source);
+ assert.equal(parsed.length,1);
+ assert.equal(parsed[0].registration_number,"000443670");
+});
