@@ -225,13 +225,22 @@ jobs:
               rm -f "$body" "$headers"
               exit 1
             fi
-            if [ "$asset" = "index.html?embed=1" ] && ! grep -qi 'X-Wickline-Asset-Route: worker-assets-binding' "$headers"; then
-              echo "::error::Embed entry did not pass through the expected Worker ASSETS route."
-              cat "$headers"
-              rm -f "$body" "$headers"
-              exit 1
-            fi
-            echo "Verified /wickline/$asset (HTTP 200)."
+            case "$asset" in
+              index.html|index.html\?embed=1)
+                grep -qi '<!doctype html' "$body" || { echo "::error::Wickline entry did not return an HTML document: $asset"; head -c 2000 "$body"; rm -f "$body" "$headers"; exit 1; }
+                grep -q '<base href="/wickline/">' "$body" || { echo "::error::Wickline base path missing: $asset"; rm -f "$body" "$headers"; exit 1; }
+                ;;
+              js/app.js)
+                grep -q 'const EMBED = ' "$body" || { echo "::error::Embedded mode code missing from app.js"; rm -f "$body" "$headers"; exit 1; }
+                ;;
+              css/style.css)
+                grep -q 'font-family' "$body" || { echo "::error::Wickline stylesheet content missing"; rm -f "$body" "$headers"; exit 1; }
+                ;;
+              css/wickline-options.css)
+                grep -qi 'option' "$body" || { echo "::error::Wickline options stylesheet content missing"; rm -f "$body" "$headers"; exit 1; }
+                ;;
+            esac
+            echo "Verified /wickline/$asset (HTTP 200; content validated)."
             rm -f "$body" "$headers"
           done
 
