@@ -1165,22 +1165,28 @@ async function readBoundedText(response,maxBytes,label){
   return new TextDecoder().decode(bytes);
 }
 async function fetchAsicAfsDataset(){
-  const metadataUrl=ASIC_CKAN_API;
+  const metadataUrls=[
+    "https://www.data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID,
+    "https://data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID
+  ];
   let resources=[],metadataTitle="ASIC AFS Licensee Dataset",metadataError="";
-  try{
-    const metadataResponse=await fetch(metadataUrl,{headers:{Accept:"application/json","User-Agent":"TradingAggregationResearchBot/1.0"},signal:AbortSignal.timeout(8_000)});
-    const metadataText=await readBoundedText(metadataResponse,2_000_000,"ASIC data.gov.au metadata");
-    let metadata;try{metadata=JSON.parse(metadataText);}catch{throw new Error("CKAN metadata was not valid JSON");}
-    if(metadata?.success===true&&Array.isArray(metadata?.result?.resources)){
-      resources=metadata.result.resources;metadataTitle=metadata.result.title||metadataTitle;
-    }else throw new Error("CKAN metadata did not contain a valid resource list");
-  }catch(error){metadataError=String(error?.message||error).slice(0,180);}
+  for(const metadataUrl of metadataUrls){
+    try{
+      const metadataResponse=await fetch(metadataUrl,{headers:{Accept:"application/json","User-Agent":"Mozilla/5.0 (compatible; TradingAggregationResearchBot/1.0)"},signal:AbortSignal.timeout(10_000)});
+      const metadataText=await readBoundedText(metadataResponse,2_000_000,"ASIC data.gov.au metadata");
+      let metadata;try{metadata=JSON.parse(metadataText);}catch{throw new Error("CKAN metadata was not valid JSON");}
+      if(metadata?.success===true&&Array.isArray(metadata?.result?.resources)){
+        resources=metadata.result.resources;metadataTitle=metadata.result.title||metadataTitle;break;
+      }
+      throw new Error("CKAN metadata did not contain a valid resource list");
+    }catch(error){metadataError=String(error?.message||error).slice(0,180);}
+  }
   const resource=resources.find(item=>/\.tsv(?:$|\?)/i.test(String(item.url||""))||String(item.format||"").toUpperCase()==="TSV")
     ||resources.find(item=>/\.csv(?:$|\?)/i.test(String(item.url||""))||String(item.format||"").toUpperCase()==="CSV");
-  // data.gov.au's current December 2026 AFS snapshot resource is a fallback only
-  // when CKAN's metadata endpoint is unavailable. The parser still validates the
-  // official host, expected dataset path and exact AFS register schema.
-  const fallbackUrl="https://data.gov.au/data/dataset/"+ASIC_DATASET_ID+"/resource/d98a113d-6b50-40e6-b65f-2612efc877f4/download/afs_lic_202612.csv";
+  // data.gov.au's December 2026 AFS snapshot resource is a fallback only when
+  // CKAN metadata is unavailable. The parser validates the official host,
+  // dataset UUID, resource download path and expected AFS register schema.
+  const fallbackUrl="https://www.data.gov.au/data/dataset/"+ASIC_DATASET_ID+"/resource/d98a113d-6b50-40e6-b65f-2612efc877f4/download/afs_lic_202612.csv";
   const downloadCandidate=resource?.url||fallbackUrl;
   const downloadUrl=new URL(downloadCandidate);
   if(downloadUrl.protocol!=="https:"||!isOfficialHost(downloadUrl.hostname,"data.gov.au")||
@@ -1189,13 +1195,13 @@ async function fetchAsicAfsDataset(){
     throw new Error("ASIC dataset resource URL is not an approved official data.gov.au download");
   let fileResponse;
   try{
-    fileResponse=await fetch(downloadUrl.href,{headers:{Accept:"text/tab-separated-values,text/csv,application/octet-stream,*/*","User-Agent":"TradingAggregationResearchBot/1.0"},signal:AbortSignal.timeout(18_000)});
-  }catch(error){throw new Error("ASIC dataset download failed"+(metadataError?"; CKAN metadata unavailable: "+metadataError:"")+": "+String(error?.message||error).slice(0,180));}
+    fileResponse=await fetch(downloadUrl.href,{headers:{Accept:"text/tab-separated-values,text/csv,application/octet-stream,*/*","User-Agent":"Mozilla/5.0 (compatible; TradingAggregationResearchBot/1.0)"},signal:AbortSignal.timeout(45_000)});
+  }catch(error){throw new Error("ASIC dataset download failed; CKAN metadata: "+(metadataError||"unavailable")+"; file request: "+String(error?.message||error).slice(0,180));}
   const finalUrl=fileResponse.url||downloadUrl.href;
   if(!isOfficialHost(new URL(finalUrl).hostname,"data.gov.au"))throw new Error("ASIC dataset download redirected outside data.gov.au");
   let content;
   try{content=await readBoundedText(fileResponse,15_000_000,"ASIC AFS dataset");}
-  catch(error){throw new Error("ASIC dataset file could not be read"+(metadataError?"; CKAN metadata unavailable: "+metadataError:"")+": "+String(error?.message||error).slice(0,180));}
+  catch(error){throw new Error("ASIC dataset file could not be read; CKAN metadata: "+(metadataError||"available")+"; "+String(error?.message||error).slice(0,180));}
   return {content,url:finalUrl,resource_name:resource?.name||downloadUrl.pathname.split("/").pop()||"",
     last_modified:resource?.last_modified||resource?.metadata_modified||"",dataset_title:metadataTitle,
     metadata_fallback_used:!resource};
