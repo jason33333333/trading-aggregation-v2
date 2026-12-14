@@ -60,35 +60,58 @@ export async function GET(
     upstreamUrl.searchParams.append(key, value);
   }
 
-  try {
-    const response = await fetch(upstreamUrl.toString(), {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "TradingAggregation-MarketDataProxy/1.0",
-      },
-      signal: AbortSignal.timeout(9000),
-      cache: "no-store",
-    });
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.toLowerCase().includes("json")) {
-      return jsonError("Market data provider returned a non-JSON response", 502);
-    }
+  // Bybit may geo-block api.bybit.com at its CDN edge. Try its documented
+  // alternate host only for Bybit; never accept a caller-supplied upstream URL.
+  const upstreamHosts = exchange === "bybit"
+    ? ["https://api.bybit.com", "https://api.bytick.com"]
+    : [UPSTREAMS[exchange]];
 
-    const body = await response.text();
-    if (body.length > 2_000_000) {
-      return jsonError("Market data response exceeded the size limit", 502);
-    }
+  let lastStatus = 502;
+  for (const host of upstreamHosts) {
+    const target = new URL(path, host + "/");
+    target.search = upstreamUrl.search;
+    try {
+      const response = await fetch(target.toString(), {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "TradingAggregation-MarketDataProxy/1.0",
+        },
+        signal: AbortSignal.timeout(9000),
+        cache: "no-store",
+      });
+      const contentType = response.headers.get("content-type") || "";
+      const body = await response.text();
+      lastStatus = response.status;
 
-    return new NextResponse(body, {
-      status: response.status,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": response.ok ? "public, max-age=3, s-maxage=3" : "no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
-  } catch {
-    return jsonError("Market data provider timed out or is temporarily unavailable", 502);
+      // CDN country blocks commonly return HTML with 403. Retry the approved
+      // alternate Bybit hostname instead of passing that HTML to the chart.
+      if (exchange === "bybit" && response.status === 403 && !contentType.toLowerCase().includes("json")) {
+        continue;
+      }
+      if (!contentType.toLowerCase().includes("json")) {
+        return jsonError("Market data provider returned a non-JSON response", 502);
+      }
+      if (body.length > 2_000_000) {
+        return jsonError("Market data response exceeded the size limit", 502);
+      }
+      return new NextResponse(body, {
+        status: response.status,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": response.ok ? "public, max-age=3, s-maxage=3" : "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    } catch {
+      lastStatus = 502;
+      // Continue to the alternate Bybit hostname; other exchanges have one host.
+    }
   }
+  return jsonError(
+    lastStatus === 403
+      ? "Bybit market data is geo-restricted from the available upstream hosts"
+      : "Market data provider timed out or is temporarily unavailable",
+    lastStatus === 403 ? 403 : 502,
+  );
 }
