@@ -53,6 +53,13 @@ export function isOfficialHost(host, officialHost) {
   const h=rootHost(host), o=rootHost(officialHost);
   return h===o||h.endsWith("."+o);
 }
+export function getPlatformScanBatchSize(platformsDue,runsPerDay=PLATFORM_RUNS_PER_DAY,maxBatch=MAX_PLATFORM_SCAN_BATCH) {
+  const due=Math.max(0,Math.floor(Number(platformsDue)||0));
+  if(!due)return 0;
+  const runs=Math.max(1,Math.floor(Number(runsPerDay)||1));
+  const cap=Math.max(1,Math.floor(Number(maxBatch)||1));
+  return Math.min(cap,Math.max(1,Math.ceil(due/runs)));
+}
 export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIVE_INFINITY,nowMs=Date.now(),minimumAgeMs=0) {
   const lastScanned=new Map((states||[]).map(x=>[x.platform_id,x.last_scanned_at]));
   return [...(platforms||[])].filter(platform=>{
@@ -1028,10 +1035,10 @@ async function run(env){
       console.warn("platform scan rotation unavailable; apply the platform research migration",String(e.message||e).slice(0,160));
     }
     const platformsDue=selectPlatformsForBatch(allPlatforms,stateRows,Number.POSITIVE_INFINITY,runNow,DAILY_SCAN_AGE_MS).length;
-    const dedicatedAdapterRun=regulatorSources.some(source=>source.lookup_method==="bafin_company_database"||source.lookup_method==="esma_solr_m2m");
-    const dailyBatchSize=!dedicatedAdapterRun&&platformsDue
-      ?Math.min(MAX_PLATFORM_SCAN_BATCH,Math.max(1,Math.ceil(platformsDue/PLATFORM_RUNS_PER_DAY)))
-      :0;
+    // Keep platform-profile rotation progressing even while long-running official
+    // register adapters (ESMA/BaFin) are paginating. Adapter work must not starve
+    // the independent platform catalogue scan queue.
+    const dailyBatchSize=getPlatformScanBatchSize(platformsDue);
     const rows=selectPlatformsForBatch(allPlatforms,stateRows,dailyBatchSize,runNow,DAILY_SCAN_AGE_MS);
     const platformsRemainingDue=Math.max(0,platformsDue-rows.length);
     const regulatorSourcesRemainingDue=Math.max(0,dueRegulatorSources.length-regulatorSources.length);
