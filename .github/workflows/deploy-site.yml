@@ -56,7 +56,17 @@ jobs:
           if '<base href="/wickline/">' not in html:
               html = html.replace('<meta name="viewport"', '<base href="/wickline/">\n  <meta name="viewport"', 1)
           html = html.replace("base-uri 'none'", "base-uri 'self'", 1)
+          # Give the options stylesheet a unique filename. It is the only upstream
+          # CSS asset returning 404 in production despite being present in the staged bundle.
+          options_css = Path("public/wickline/css/wickline-options.css")
+          if not options_css.is_file() or options_css.stat().st_size == 0:
+              raise SystemExit("Pinned Wickline upstream is missing public/css/options.css")
+          renamed_options_css = options_css.with_name("wickline-options.css")
+          renamed_options_css.write_bytes(options_css.read_bytes())
+          html = html.replace("css/options.css", "css/wickline-options.css")
           page.write_text(html)
+          if "css/options.css" in page.read_text():
+              raise SystemExit("Wickline options stylesheet URL was not rewritten")
 
           # Embedded charts must always honor the host page's symbol/timeframe hash,
           # rather than restoring a stale standalone Wickline workspace from localStorage.
@@ -127,6 +137,8 @@ jobs:
           test -s .open-next/assets/wickline/index.html
           test -s .open-next/assets/wickline/js/app.js
           test -s .open-next/assets/wickline/css/style.css
+          test -s .open-next/assets/wickline/css/wickline-options.css
+          grep -q 'css/wickline-options.css' .open-next/assets/wickline/index.html
           test -s .open-next/assets/wickline/LICENSE
           echo "Verified Wickline index, JavaScript, CSS and MIT license in .open-next/assets."
 
