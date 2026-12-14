@@ -1063,7 +1063,7 @@ export function isUsableGenericRegisterScan({aiStatus,candidatesReceived,candida
 
 export function parseSfcVatpLicensedOperators(html,pageUrl) {
   const page=new URL(pageUrl);
-  if(!["sbz.sfc.hk","www.sfc.hk"].includes(page.hostname) ||
+  if(!["www.sbz.sfc.hk","sbz.sfc.hk","www.sfc.hk"].includes(page.hostname) ||
     !/\/Lists-of-virtual-asset-trading-platforms\/?$/i.test(page.pathname))
     throw new Error("SFC VATP parser requires the official licensed VATP list page");
   const tables=String(html||"").match(/<table\b[^>]*>[\s\S]*?<\/table>/gi)||[];
@@ -1095,7 +1095,7 @@ export function parseSfcVatpLicensedOperators(html,pageUrl) {
   return candidates;
 }
 async function scanSfcVatpLicensedList(env,source) {
-  const page=await readHtml(source.registry_url,"sbz.sfc.hk");
+  const page=await readHtml(source.registry_url,"www.sbz.sfc.hk");
   const candidates=parseSfcVatpLicensedOperators(page.html,page.url);
   if(!candidates.length)throw new Error("SFC official licensed VATP list returned no rows with a CE reference; refusing to mark an empty scan complete");
   let added=0;
