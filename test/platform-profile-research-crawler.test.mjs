@@ -120,6 +120,16 @@ test("official register discovery classifies markets only from explicit activity
  assert.equal(classifyDiscoveredMarket("Financial services").category,"other");
 });
 
+test("unclassified official register leads are retained for research but not published as platform profiles",async()=>{
+ const {shouldPublishDiscoveredPlatform}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(shouldPublishDiscoveredPlatform("Foreign exchange dealing and CFDs"),true);
+ assert.equal(shouldPublishDiscoveredPlatform("Crypto-asset services"),true);
+ assert.equal(shouldPublishDiscoveredPlatform("Futures and commodity derivatives"),true);
+ assert.equal(shouldPublishDiscoveredPlatform("Securities dealing and stockbroker"),true);
+ assert.equal(shouldPublishDiscoveredPlatform("Investment firm; reception and transmission of orders"),false);
+ assert.equal(shouldPublishDiscoveredPlatform("Financial services"),false);
+});
+
 test("daily platform scan selection respects the 24-hour due window",async()=>{
  const {selectPlatformsForBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const now=Date.parse("2026-12-10T12:00:00Z");
