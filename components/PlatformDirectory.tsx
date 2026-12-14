@@ -125,6 +125,8 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
       executed_trades_capital_markets_ecc:"资本市场/ECC成交笔数",
       executed_trades_cryptoassets:"加密资产成交笔数",
       funded_customers:"已注资客户数",
+      average_monthly_active_customers_q3:"季度平均月活客户数（去重）",
+      funded_customers_period_end:"期末已注资客户数",
       investment_accounts:"投资账户数",
       USD_billions_equity_notional:"股票名义成交额（十亿美元）",
       USD_billions_crypto_notional:"加密资产名义成交额（十亿美元）",
