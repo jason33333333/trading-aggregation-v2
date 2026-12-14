@@ -314,11 +314,13 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
     return {...market,key:market.key,items,volumeGroups,userGroups,overall,pendingRankingItems,
       eligibleCount:overall.length,excludedCount:items.length-overall.length};
   }).filter(board=>board.items.length>0);
-  const unclassifiedCount=platforms.filter(platform=>platform.category==="other"&&!((platform.instruments as {market_categories?:MarketItem[]}|null)?.market_categories?.length)).length;
+  const unclassifiedPlatforms=platforms.filter(platform=>platform.category==="other"&&!((platform.instruments as {market_categories?:MarketItem[]}|null)?.market_categories?.length));
+  const unclassifiedCount=unclassifiedPlatforms.length;
+  const marketClassifiedCount=platforms.length-unclassifiedCount;
+  const websiteCount=platforms.filter(platform=>!!platform.website_url?.trim()).length;
   const [selectedMarket,setSelectedMarket]=useState<string|null>(null);
   const [expanded,setExpanded]=useState<Record<string,boolean>>({});
   const [showUnclassified,setShowUnclassified]=useState(false);
-  const unclassifiedPlatforms=platforms.filter(platform=>platform.category==="other"&&!((platform.instruments as {market_categories?:MarketItem[]}|null)?.market_categories?.length));
   const activeBoard=marketBoards.find(board=>board.key===selectedMarket)??null;
   const renderRanked=(title:string,entries:{platform:Platform;metric?:RankingMetric;score?:number}[],key:string,unitLabel?:string)=>{
     const showAll=!!expanded[key],visible=showAll?entries:entries.slice(0,10);
@@ -342,13 +344,15 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
   };
   return <section className="card" aria-labelledby="platform-overall-ranking" style={{marginBottom:"1rem"}}>
     <div aria-label="平台目录收录与发现统计" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,190px),1fr))",gap:".6rem",marginBottom:"1rem"}}>
-      <div style={{padding:".8rem",border:"1px solid var(--border, #cbd5e1)",borderRadius:8}}><small className="muted">已公开平台档案</small><div style={{fontSize:"1.45rem",fontWeight:800}}>{platforms.length.toLocaleString()}</div><small className="muted">不代表全部全球平台</small></div>
-      <div style={{padding:".8rem",border:"1px solid #fcd34d",borderRadius:8,background:"#fffbeb"}}><small style={{color:"#92400e"}}>已收录但待市场分类</small><div style={{fontSize:"1.45rem",fontWeight:800,color:"#92400e"}}>{unclassifiedCount.toLocaleString()}</div><small style={{color:"#92400e"}}>不会擅自归入具体市场</small></div>
-      <div style={{padding:".8rem",border:"1px solid #93c5fd",borderRadius:8,background:"#eff6ff"}}><small style={{color:"#1e40af"}}>监管来源待核验候选</small><div style={{fontSize:"1.45rem",fontWeight:800,color:"#1e40af"}}>{pendingCandidateCount.toLocaleString()}</div><small style={{color:"#1e40af"}}>不是已确认交易平台数量</small></div>
+      <div style={{padding:".8rem",border:"1px solid var(--border, #cbd5e1)",borderRadius:8}}><small className="muted">公开档案记录总数</small><div style={{fontSize:"1.45rem",fontWeight:800}}>{platforms.length.toLocaleString()}</div><small className="muted">包含未分类机构记录，不等于已确认平台数量</small></div>
+      <div style={{padding:".8rem",border:"1px solid #86efac",borderRadius:8,background:"#f0fdf4"}}><small style={{color:"#166534"}}>已归入市场分类的档案</small><div style={{fontSize:"1.45rem",fontWeight:800,color:"#166534"}}>{marketClassifiedCount.toLocaleString()}</div><small style={{color:"#166534"}}>仍需逐家核验经营身份及资质</small></div>
+      <div style={{padding:".8rem",border:"1px solid #fcd34d",borderRadius:8,background:"#fffbeb"}}><small style={{color:"#92400e"}}>未分类 / 身份待核验机构记录</small><div style={{fontSize:"1.45rem",fontWeight:800,color:"#92400e"}}>{unclassifiedCount.toLocaleString()}</div><small style={{color:"#92400e"}}>不计入具体市场排名</small></div>
+      <div style={{padding:".8rem",border:"1px solid var(--border, #cbd5e1)",borderRadius:8}}><small className="muted">已登记官网地址</small><div style={{fontSize:"1.45rem",fontWeight:800}}>{websiteCount.toLocaleString()}</div><small className="muted">未登记官网的记录仍需补充核验</small></div>
+      <div style={{padding:".8rem",border:"1px solid #93c5fd",borderRadius:8,background:"#eff6ff"}}><small style={{color:"#1e40af"}}>监管来源待核验候选</small><div style={{fontSize:"1.45rem",fontWeight:800,color:"#1e40af"}}>{pendingCandidateCount.toLocaleString()}</div><small style={{color:"#1e40af"}}>独立候选队列，不是已确认平台</small></div>
     </div>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".7rem",flexWrap:"wrap"}}>
       <div><h2 id="platform-overall-ranking" style={{margin:"0 0 .2rem"}}>全球平台排名</h2><p className="muted" style={{margin:0,fontSize:".82rem"}}>按市场查看用户数量和交易量；仅在指标单位及统计周期一致时排名，列表显示实际披露数值。点击平台标志查看档案。</p></div>
-      <small className="muted">平台总数：{platforms.length.toLocaleString()} · 不设收录上限</small>
+      <small className="muted">档案记录：{platforms.length.toLocaleString()} · 市场分类：{marketClassifiedCount.toLocaleString()} · 不设收录上限</small>
     </div>
     <div style={{display:"flex",flexWrap:"wrap",gap:".45rem",marginTop:".85rem"}}>
       {markets.map(market=>{
