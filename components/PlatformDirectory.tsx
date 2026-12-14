@@ -134,7 +134,9 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
       USD_billions_total_trading_volume:"总交易量（十亿美元）",
       USD_billions_crypto_spot_volume:"加密现货成交额（十亿美元）",
       USD_billions_derivatives_volume:"衍生品成交额（十亿美元）",
-      USD_billions_stablecoin_volume:"稳定币交易额（十亿美元）"
+      USD_billions_stablecoin_volume:"稳定币交易额（十亿美元）",
+      funded_accounts:"已注资账户数",
+      USD_trillions_total_transaction_volume:"总平台交易额（万亿美元）"
     } as Record<string,string>)[metric.metric_unit]??metric.metric_unit,
     raw_unit:metric.metric_unit,
     period:metric.period_label,
