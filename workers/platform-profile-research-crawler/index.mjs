@@ -87,7 +87,9 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     if(source.lookup_method==="manual_verification_required")return false;
     const adapterCursor=Math.max(0,Number(source.adapter_cursor)||0);
     const adapterTotal=Math.max(0,Number(source.adapter_total)||0);
+    const cysecCursor=source.lookup_method==="cysec_investment_firms_html"&&Math.max(0,Number(source.discovery_offset)||0)>0;
     if(adapterTotal>0&&adapterCursor<adapterTotal)return true;
+    if(cysecCursor)return true;
     // BaFin uses a resumable letter/page/row cursor, not a reliable total-record count.
     if(source.lookup_method==="bafin_company_database"&&adapterCursor>0)return true;
     if(source.last_scan_status==="never_scanned"||!source.last_checked_at)return true;
@@ -97,7 +99,8 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     return nowMs-checkedAt>=retryAge;
   }).sort((a,b)=>{
     const hasCursor=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
-      (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0);
+      (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
+      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0);
     const priority=source=>hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
     const priorityDiff=priority(a)-priority(b);
     if(priorityDiff!==0)return priorityDiff;
@@ -109,7 +112,8 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
 export function selectRegulatorSourceBatch(sources,limit) {
   const ordered=[...(sources||[])];
   const isResumable=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
-    (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0);
+    (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
+    (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0);
   const resumable=ordered.filter(isResumable);
   const firstTimeOrRetrying=ordered.filter(source=>!isResumable(source));
   if(limit>=2&&resumable.length&&firstTimeOrRetrying.length){

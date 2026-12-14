@@ -401,6 +401,19 @@ test("CySEC approved-domains adapter rejects non-official URLs", async () => {
 
 
 
+
+test("CySEC alphabetical register with a nonzero discovery cursor remains due and resumable", async () => {
+ const {selectDueRegulatorSources,selectRegulatorSourceBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-14T06:00:00Z");
+ const cysec={source_key:"CY_CYSEC_ENTITIES",lookup_method:"cysec_investment_firms_html",discovery_offset:10,last_scan_status:"success",last_checked_at:"2026-12-14T05:59:00Z"};
+ const failed={source_key:"SG_MAS_FID",lookup_method:"search_portal",discovery_offset:0,last_scan_status:"failed",last_checked_at:"2026-12-14T04:00:00Z"};
+ const due=selectDueRegulatorSources([failed,cysec],now);
+ assert.ok(due.some(x=>x.source_key==="CY_CYSEC_ENTITIES"));
+ assert.equal(due[0].source_key,"CY_CYSEC_ENTITIES");
+ const batch=selectRegulatorSourceBatch(due,2);
+ assert.equal(batch[0].source_key,"CY_CYSEC_ENTITIES");
+});
+
 test("CySEC requests use browser-compatible headers while other registries retain the research bot identity", async () => {
  const {officialRequestHeaders}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const cysec=officialRequestHeaders("https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/?beginswith=a");
