@@ -398,3 +398,19 @@ test("CySEC approved-domains adapter rejects non-official URLs", async () => {
  const {parseCysecApprovedDomainCandidates}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.throws(()=>parseCysecApprovedDomainCandidates("<table></table>","https://evil.example/entities/investment-firms/approved-domains/"));
 });
+
+
+test("CySEC register listing links are collected separately from firm detail licence data", async () => {
+ const {parseCysecInvestmentFirmLinks,parseCysecInvestmentFirmDetail}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const listing='<a href="/en-GB/entities/investment-firms/cypriot/37670/">FxPro Financial Services Ltd</a><span>09/05/2014</span>'+
+  '<a href="/en-GB/entities/investment-firms/cypriot/37671/">Example Markets Ltd</a>';
+ const links=parseCysecInvestmentFirmLinks(listing,"https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/");
+ assert.equal(links.length,2);
+ assert.equal(links[0].candidate_name,"FxPro Financial Services Ltd");
+ const detail=parseCysecInvestmentFirmDetail('<div>Licence Number: 078/07</div><div>Company Registration Number: 181344</div>',
+  "https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37670/","FxPro Financial Services Ltd");
+ assert.equal(detail.registration_number,"078/07");
+ assert.equal(detail.company_registration_number,"181344");
+ assert.equal(parseCysecInvestmentFirmDetail("<div>No licence details</div>",
+  "https://www.cysec.gov.cy/en-GB/entities/investment-firms/cypriot/37670/","Unknown Ltd"),null);
+});
