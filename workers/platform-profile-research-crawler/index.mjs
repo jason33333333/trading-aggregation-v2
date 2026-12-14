@@ -606,6 +606,12 @@ const BAFIN_LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ","Sonstige"];
 const BAFIN_PAGE_STRIDE = 100;
 const BAFIN_LETTER_STRIDE = 100000;
 const BAFIN_TRADING_CATEGORY = /Wertpapierinstitut|Dienstleister\s*\(WpI\)|Art\.?\s*65\s*MiCA|MiCA-R/i;
+export function isBaFinCandidateReadyForPlatformListing(candidate={}) {
+  const activity=String(candidate.permitted_activities||"").trim();
+  // A generic BaFin category proves a regulated-entity lead, not that the firm
+  // operates a retail trading/brokerage platform. Require activity-level evidence.
+  return /execution of client orders|dealing on own account|operation of a trading venue|brokerage services|forex|contracts for difference|crypto-asset exchange/i.test(activity);
+}
 export function parseBafinCompanyPage(html,pageUrl) {
   const text=decodeText(html);
   const countMatch=text.match(/([\d.]+)\s+Elemente gefunden/i);
@@ -680,8 +686,13 @@ async function scanBafinCompanyDatabase(env,source){
     await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
       method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:row
     });
-    const added=await publishUnverifiedDiscoveryPlatform(env,source,item);
-    if(added.added)publicPlatformsAdded++;
+    // Keep generic BaFin entity categories in the review queue only.
+    // Do not create a public platform row until the entity detail page supplies
+    // activity-level evidence that it operates brokerage/trading services.
+    if(isBaFinCandidateReadyForPlatformListing(item)){
+      const added=await publishUnverifiedDiscoveryPlatform(env,source,item);
+      if(added.added)publicPlatformsAdded++;
+    }
   }
   let nextCursor;
   let syncComplete=false;
