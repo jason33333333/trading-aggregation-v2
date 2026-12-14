@@ -481,6 +481,7 @@ export function parseEsmaInvestmentFirmDocs(docs=[]) {
   }
   return candidates;
 }
+// Prevent duplicate conflict keys in a single PostgREST upsert batch.
 export function disambiguateEsmaCandidateKeys(candidates=[]) {
   const groups=new Map();
   for(const candidate of Array.isArray(candidates)?candidates:[]){
