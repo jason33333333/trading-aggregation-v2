@@ -84,9 +84,16 @@ export async function GET(
       const body = await response.text();
       lastStatus = response.status;
 
-      // CDN country blocks commonly return HTML with 403. Retry the approved
-      // alternate Bybit hostname instead of passing that HTML to the chart.
-      if (exchange === "bybit" && response.status === 403 && !contentType.toLowerCase().includes("json")) {
+      // CloudFront country blocks may be returned as JSON or HTML. Detect the
+      // actual block signature in the body, not only the Content-Type header.
+      const normalizedBody = body.toLowerCase();
+      const isGeoBlock = response.status === 403 && (
+        normalizedBody.includes("configured to block access from your country") ||
+        normalizedBody.includes("request blocked") ||
+        normalizedBody.includes("country restriction") ||
+        !contentType.toLowerCase().includes("json")
+      );
+      if (exchange === "bybit" && isGeoBlock) {
         continue;
       }
       if (!contentType.toLowerCase().includes("json")) {
