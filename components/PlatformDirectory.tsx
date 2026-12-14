@@ -293,16 +293,18 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
   const activeBoard=marketBoards.find(board=>board.key===selectedMarket)??null;
   const renderRanked=(title:string,entries:{platform:Platform;metric?:RankingMetric;score?:number}[],key:string,unitLabel?:string)=>{
     const showAll=!!expanded[key],visible=showAll?entries:entries.slice(0,10);
+    const isComparable=entries.length>1;
     return <section style={{marginTop:".9rem"}}>
       <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",gap:".5rem",flexWrap:"wrap"}}>
-        <h4 style={{margin:0}}>{title}</h4>
-        <small className="muted">{entries.length} 家符合数据条件</small>
+        <h4 style={{margin:0}}>{entries.length===1?title.replace("排名","披露数据"):title}</h4>
+        <small className="muted">{entries.length} 家披露该口径 · {isComparable?"可横向比较":"仅1家，暂不构成横向排名"}</small>
       </div>
       {entries.length===0?<p className="muted" style={{fontSize:".82rem"}}>暂无足够且可比的已核验数据。</p>:
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,210px),1fr))",gap:".35rem",marginTop:".5rem"}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,260px),1fr))",gap:".35rem",marginTop:".5rem"}}>
           {visible.map((entry,index)=><div key={entry.platform.id} style={{display:"flex",alignItems:"center",gap:".5rem",minWidth:0,padding:".25rem .35rem",borderBottom:"1px solid var(--border, #e5e7eb)"}}>
-            <strong aria-label={"第 "+(index+1)+" 名"} style={{width:26,flex:"0 0 26px",textAlign:"center",fontVariantNumeric:"tabular-nums"}}>{index+1}</strong>
+            <strong aria-label={isComparable?"第 "+(index+1)+" 名":"暂不排名"} style={{width:26,flex:"0 0 26px",textAlign:"center",fontVariantNumeric:"tabular-nums"}}>{isComparable?index+1:"—"}</strong>
             <div style={{minWidth:0,flex:1}}><PlatformQuickView platform={entry.platform} metrics={metrics}/></div>
+            {entry.metric&&<strong style={{fontSize:".88rem",fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>{Number(entry.metric.metric_value).toLocaleString("en-US")}</strong>}
           </div>)}
         </div>}
       {entries.length>10&&<button type="button" className="btn secondary" style={{marginTop:".5rem"}} onClick={()=>setExpanded(current=>({...current,[key]:!current[key]}))}>{showAll?"收起排名":"显示更多排名（+"+(entries.length-10)+"）"}</button>}
