@@ -596,6 +596,7 @@ async function scanEsmaMifidSource(env,source) {
       const candidateRows=candidates.map(item=>({
         source_key:source.source_key,regulator_name:item.regulator_name,jurisdiction:item.jurisdiction,
         candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,
+        platform_name:item.platform_name||null,licence_date:item.licence_date||null,
         registration_number:item.registration_number,permitted_activities:item.permitted_activities,
         evidence_quote:item.evidence_quote,source_url:apiUrl,last_seen_at:now,updated_at:now
       }));
