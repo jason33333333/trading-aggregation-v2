@@ -54,6 +54,16 @@ test("daily research scan selects every platform without a catalogue cap",async(
  assert.deepEqual(selectPlatformsForBatch(platforms).map(x=>x.id),["0","1","2","3","4","5","6","7"]);
 });
 
+test("research scanner excludes unpublished regulatory entity candidates from platform catalogue metrics",async()=>{
+ const {selectPublishedPlatformRecords}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const rows=[
+  {id:"published",name:"Published Broker",published:true,website_url:"https://broker.example"},
+  {id:"unpublished-entity",name:"Unpublished Legal Entity",published:false,website_url:null},
+  {id:"unpublished-with-site",name:"Unpublished Candidate",published:false,website_url:"https://candidate.example"}
+ ];
+ assert.deepEqual(selectPublishedPlatformRecords(rows).map(row=>row.id),["published"]);
+});
+
 test("platform scan capacity remains active during ESMA or BaFin pagination",async()=>{
  const {getPlatformScanBatchSize}=await import("../workers/platform-profile-research-crawler/index.mjs");
  // The regulator adapter state is intentionally not an input: it cannot pause
