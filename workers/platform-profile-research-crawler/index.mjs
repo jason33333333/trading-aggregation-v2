@@ -99,10 +99,11 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     return nowMs-checkedAt>=retryAge;
   }).sort((a,b)=>{
     const sfcInitial=source=>source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned";
+    const asicInitial=source=>source.lookup_method==="asic_afs_licensee_tsv"&&source.last_scan_status==="never_scanned";
     const hasCursor=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
       (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
-      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||sfcInitial(source);
-    const priority=source=>sfcInitial(source)?-2:(source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)?-1:hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
+      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||sfcInitial(source)||asicInitial(source);
+    const priority=source=>asicInitial(source)?-3:sfcInitial(source)?-2:(source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)?-1:hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
     const priorityDiff=priority(a)-priority(b);
     if(priorityDiff!==0)return priorityDiff;
     const at=a.last_checked_at?Date.parse(a.last_checked_at):0;
@@ -115,7 +116,8 @@ export function selectRegulatorSourceBatch(sources,limit) {
   const isResumable=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
     (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
     (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||
-    (source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned");
+    (source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned")||
+    (source.lookup_method==="asic_afs_licensee_tsv"&&source.last_scan_status==="never_scanned");
   const resumable=ordered.filter(isResumable);
   const firstTimeOrRetrying=ordered.filter(source=>!isResumable(source));
   if(limit>=2&&resumable.length&&firstTimeOrRetrying.length){

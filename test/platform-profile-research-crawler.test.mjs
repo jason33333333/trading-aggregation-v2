@@ -505,3 +505,18 @@ test("ASIC AFS TSV parser rejects non-official download URLs and schema drift",(
  const source="https://data.gov.au/data/dataset/ab7eddce-84df-4098-bc8f-500d0d9776d1/resource/abc/download/afs_lic_current.tsv";
  assert.throws(()=>parseAsicAfsLicenseeTsv("name\tid\nx\t1",source),/schema mismatch/);
 });
+
+
+test("first-time ASIC AFS dataset scan is prioritized alongside resumable CySEC pagination",async()=>{
+ const {selectDueRegulatorSources,selectRegulatorSourceBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-14T06:05:00Z");
+ const due=selectDueRegulatorSources([
+  {source_key:"old-failed",lookup_method:"search_portal",last_scan_status:"failed",last_checked_at:"2026-12-14T05:55:00Z"},
+  {source_key:"cysec",lookup_method:"cysec_investment_firms_html",discovery_offset:60,last_scan_status:"success",last_checked_at:"2026-12-14T06:00:00Z"},
+  {source_key:"asic",lookup_method:"asic_afs_licensee_tsv",last_scan_status:"never_scanned",last_checked_at:null}
+ ],now);
+ assert.equal(due[0].source_key,"asic");
+ const batch=selectRegulatorSourceBatch(due,2);
+ assert.equal(batch[0].source_key,"cysec");
+ assert.equal(batch[1].source_key,"asic");
+});
