@@ -115,7 +115,8 @@ test("official register discovery classifies markets only from explicit activity
  assert.equal(classifyDiscoveredMarket("Foreign exchange dealing and CFDs").category,"forex");
  assert.equal(classifyDiscoveredMarket("Crypto-asset services").category,"crypto");
  assert.equal(classifyDiscoveredMarket("Futures and commodity derivatives").category,"futures");
- assert.equal(classifyDiscoveredMarket("Securities dealing and investment firm").category,"stocks");
+ assert.equal(classifyDiscoveredMarket("Securities dealing and stockbroker").category,"stocks");
+ assert.equal(classifyDiscoveredMarket("Investment firm; reception and transmission of orders").category,"other");
  assert.equal(classifyDiscoveredMarket("Financial services").category,"other");
 });
 
