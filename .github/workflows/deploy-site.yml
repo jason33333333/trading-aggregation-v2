@@ -188,9 +188,24 @@ jobs:
             echo "Checking $path"
             body="$(mktemp)"
             content_type="$(mktemp)"
-            status="$(curl --silent --show-error --location --retry 12 --retry-delay 5 --retry-all-errors -o "$body" -w '%{http_code}' "$BASE_URL$path")"
+            status="000"
+            attempt=1
+            # Cloudflare may briefly serve the previous version at an edge
+            # immediately after deployment. Retry the exact resource check
+            # for up to 90 seconds; a persistent 404 remains a hard failure.
+            while [ "$attempt" -le 18 ]; do
+              status="$(curl --silent --show-error --location --max-time 20 -o "$body" -w '%{http_code}' "$BASE_URL$path" || true)"
+              if [ "$status" = "200" ]; then
+                break
+              fi
+              if [ "$attempt" -lt 18 ]; then
+                echo "Attempt $attempt returned HTTP $status for $path; waiting 5 seconds for edge propagation."
+                sleep 5
+              fi
+              attempt=$((attempt + 1))
+            done
             if [ "$status" != "200" ]; then
-              echo "::error::Expected HTTP 200 for $path, got $status"
+              echo "::error::Expected HTTP 200 for $path after 18 attempts, got $status"
               cat "$body"
               rm -f "$body" "$content_type"
               exit 1
