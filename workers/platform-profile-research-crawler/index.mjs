@@ -197,7 +197,8 @@ async function readHtml(url,officialHost) {
     const reader=res.body?.getReader();if(!reader)throw new Error("Empty response");
     const chunks=[];let total=0;
     while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;
-      if(total>MAX_HTML_BYTES){await reader.cancel();throw new Error("HTML size limit exceeded");}
+      const maxBytes=isOfficialHost(target.hostname,"cysec.gov.cy")?5_000_000:MAX_HTML_BYTES;
+      if(total>maxBytes){await reader.cancel();throw new Error("HTML size limit exceeded ("+maxBytes+" byte safety cap)");}
       chunks.push(value);
     }
     const bytes=new Uint8Array(total);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.byteLength;}
