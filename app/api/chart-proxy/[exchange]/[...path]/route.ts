@@ -15,7 +15,7 @@ const UPSTREAMS: Record<Exchange, string> = {
 
 const ALLOWED_PATHS: Record<Exchange, RegExp[]> = {
   bybit: [/^v5\/market\/(?:kline|instruments-info|tickers|orderbook)$/],
-  okx: [/^api\/v5\/market\/(?:candles|history-candles|tickers|ticker|books|instruments)$/],
+  okx: [/^api\/v5\/market\/(?:candles|history-candles|tickers|ticker|books)$/, /^api\/v5\/public\/instruments$/],
   binance: [/^api\/v3\/(?:klines|exchangeInfo|ticker\/24hr|ticker\/price)$/],
   binancef: [/^fapi\/v1\/(?:klines|exchangeInfo|ticker\/24hr|ticker\/price)$/],
   coinbase: [/^products(?:\/[A-Z0-9-]+)?(?:\/(?:candles|stats))?$/],
@@ -23,7 +23,7 @@ const ALLOWED_PATHS: Record<Exchange, RegExp[]> = {
 
 const ALLOWED_QUERY_KEYS = new Set([
   "category", "symbol", "interval", "limit", "start", "end", "startTime", "endTime",
-  "from", "to", "instId", "instType", "uly", "type", "period", "granularity",
+  "from", "to", "after", "before", "bar", "instId", "instType", "uly", "type", "period", "granularity",
   "productType", "contractType", "pair", "timezone",
 ]);
 
