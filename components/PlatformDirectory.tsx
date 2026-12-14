@@ -244,20 +244,22 @@ function PlatformRanking({platforms,metrics,reviewCounts,pendingCandidateCount}:
       for(const metric of metrics){
         if(metric.metric_type!==type||!["verified","corroborated"].includes(metric.verification_status))continue;
         if(!["regulatory_filing","audited_report","company_release"].includes(metric.source_category??""))continue;
-        if(!metric.metric_unit?.trim()||!metric.period_label?.trim())continue;
+        const metricUnit=metric.metric_unit?.trim();
+        const metricPeriod=metric.period_label?.trim();
+        if(!metricUnit||!metricPeriod)continue;
         const platform=platformById.get(metric.platform_id);
         if(!platform)continue;
-        const key=JSON.stringify([metric.platform_id,metric.metric_unit.trim().toLowerCase(),metric.period_label.trim().toLowerCase()]);
+        const key=JSON.stringify([metric.platform_id,metricUnit.toLowerCase(),metricPeriod.toLowerCase()]);
         const current=newestByPlatformUnitPeriod.get(key);
         if(!current||new Date(metric.observed_at).getTime()>new Date(current.metric.observed_at).getTime()){
           newestByPlatformUnitPeriod.set(key,{platform,metric});
         }
       }
       for(const {platform,metric} of newestByPlatformUnitPeriod.values()){
-        const key=JSON.stringify([metric.metric_unit.trim().toLowerCase(),metric.period_label.trim().toLowerCase()]);
+        const key=JSON.stringify([metric.metric_unit!.trim().toLowerCase(),metric.period_label!.trim().toLowerCase()]);
         const list=groups.get(key)??[];list.push({platform,metric});groups.set(key,list);
       }
-      return [...groups.entries()].map(([key,entries])=>({key,unit:entries[0].metric.metric_unit,period:entries[0].metric.period_label,
+      return [...groups.entries()].map(([key,entries])=>({key,unit:entries[0].metric.metric_unit,period:entries[0].metric.period_label??"",
         entries:entries.sort((a,b)=>Number(b.metric.metric_value)-Number(a.metric.metric_value))}))
         .sort((a,b)=>b.entries.length-a.entries.length||a.key.localeCompare(b.key));
     };
