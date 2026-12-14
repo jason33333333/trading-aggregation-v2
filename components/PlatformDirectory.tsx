@@ -115,6 +115,7 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
       active_customers_ytd:"年初至今活跃客户数",
       total_accounts:"账户总数",
       customer_accounts:"客户账户数",
+      us_retail_forex_customer_accounts:"美国零售外汇客户账户数（非自主账户）",
       executed_orders:"成交订单笔数",
       trades:"成交笔数",
       daily_average_revenue_trades:"日均客户收益交易笔数",
