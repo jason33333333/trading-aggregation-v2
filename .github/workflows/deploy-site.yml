@@ -244,43 +244,6 @@ jobs:
             rm -f "$body" "$headers"
           done
 
-      - name: Verify same-origin Binance market data proxy
-        run: |
-          set -eu
-          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          body="$(mktemp)"
-          trap 'rm -f "$body"' EXIT
-          url="$BASE_URL/api/chart-proxy/binance/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=2"
-          status="$(curl --silent --show-error --location --max-time 20 -o "$body" -w '%{http_code}' "$url" || true)"
-          if [ "$status" != "200" ]; then
-            echo "::error::Same-origin Binance proxy returned HTTP $status."
-            cat "$body"
-            exit 1
-          fi
-          node -e '
-            const fs = require("node:fs");
-            const payload = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-            if (!Array.isArray(payload) || payload.length < 1 || !Array.isArray(payload[0]) || payload[0].length < 6) {
-              console.error("Binance proxy returned no usable BTCUSDT candles:", payload);
-              process.exit(1);
-            }
-            console.log("Binance proxy returned", payload.length, "BTCUSDT candles.");
-          ' "$body"
-          forbidden="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/binance/api/v3/../admin" || true)"
-          if [ "$forbidden" = "200" ]; then
-            echo "::error::Market proxy accepted an unexpected path."
-            exit 1
-          fi
-          echo "Same-origin Binance market data smoke test passed."
-          # Bybit is a separate provider and may be unavailable in the Worker region.
-          # Its geo-restriction must not block deployment of the supported Binance chart feed.
-          bybit_status="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/bybit/v5/market/kline?category=spot&symbol=BTCUSDT&interval=15&limit=1" || true)"
-          if [ "$bybit_status" = "403" ]; then
-            echo "::warning::Bybit is geo-restricted from this Worker region; Binance remains the verified crypto chart provider."
-          else
-            echo "Bybit diagnostic HTTP status: $bybit_status"
-          fi
-
       - name: Verify Wickline assets on the deployed Worker
         run: |
           set -eu
@@ -451,5 +414,42 @@ jobs:
             exit 1
           fi
           echo "Verified the deployed /login HTML and its live browser assets contain the Turnstile-enabled component and configured public key."
+
+      - name: Verify same-origin Binance market data proxy
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          url="$BASE_URL/api/chart-proxy/binance/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=2"
+          status="$(curl --silent --show-error --location --max-time 20 -o "$body" -w '%{http_code}' "$url" || true)"
+          if [ "$status" != "200" ]; then
+            echo "::error::Same-origin Binance proxy returned HTTP $status."
+            cat "$body"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const payload = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (!Array.isArray(payload) || payload.length < 1 || !Array.isArray(payload[0]) || payload[0].length < 6) {
+              console.error("Binance proxy returned no usable BTCUSDT candles:", payload);
+              process.exit(1);
+            }
+            console.log("Binance proxy returned", payload.length, "BTCUSDT candles.");
+          ' "$body"
+          forbidden="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/binance/api/v3/../admin" || true)"
+          if [ "$forbidden" = "200" ]; then
+            echo "::error::Market proxy accepted an unexpected path."
+            exit 1
+          fi
+          echo "Same-origin Binance market data smoke test passed."
+          # Bybit is a separate provider and may be unavailable in the Worker region.
+          # Its geo-restriction must not block deployment of the supported Binance chart feed.
+          bybit_status="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/bybit/v5/market/kline?category=spot&symbol=BTCUSDT&interval=15&limit=1" || true)"
+          if [ "$bybit_status" = "403" ]; then
+            echo "::warning::Bybit is geo-restricted from this Worker region; Binance remains the verified crypto chart provider."
+          else
+            echo "Bybit diagnostic HTTP status: $bybit_status"
+          fi
 
 # The Turnstile secret key stays exclusively in Supabase Auth.
