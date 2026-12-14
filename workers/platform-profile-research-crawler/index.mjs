@@ -373,6 +373,7 @@ async function scanOne(env,platform,sources){
   catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0,error:String(e.message||e).slice(0,240)}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
   return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
+// Generic MiFID investment-firm status alone does not establish a stockbroker category.
 export function classifyDiscoveredMarket(activities){
   const text=String(activities||"").toLowerCase();
   if(/crypto.?asset|virtual asset|digital asset service/.test(text))return {category:"crypto",market:"加密资产",market_en:"Crypto assets"};
