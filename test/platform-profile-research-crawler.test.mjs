@@ -364,6 +364,19 @@ test("CySEC approved-domains adapter extracts supervised entities and their list
  assert.match(rows[2].evidence_quote,/listed in CySEC approved domains register/);
 });
 
+test("AI extraction status includes completed generic regulator extraction",async()=>{
+ const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(getAiExtractionStatus({aiAvailable:true,regulatorResults:[{ai_status:"completed",candidates_added:1}]}),"completed");
+});
+test("deterministic regulatory adapters do not falsely claim AI extraction completed",async()=>{
+ const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(getAiExtractionStatus({aiAvailable:true,regulatorResults:[{adapter:"esma_mifid_solr_m2m",candidates_added:32}]}),"insufficient_source_context");
+});
+test("AI extraction status reports missing binding and partial failures",async()=>{
+ const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(getAiExtractionStatus({aiAvailable:false}),"ai_binding_unavailable");
+ assert.equal(getAiExtractionStatus({aiAvailable:true,aiError:true}),"partial");
+});
 test("CySEC approved-domains adapter rejects non-official URLs", async () => {
  const {parseCysecApprovedDomainCandidates}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.throws(()=>parseCysecApprovedDomainCandidates("<table></table>","https://evil.example/entities/investment-firms/approved-domains/"));
