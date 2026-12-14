@@ -220,12 +220,17 @@ jobs:
         run: |
           set -eu
           python3 - <<'PY'
+          import os
+          import time
           from html.parser import HTMLParser
+          from urllib.error import HTTPError, URLError
           from urllib.parse import urljoin
           from urllib.request import Request, urlopen
 
           base = "https://trading-aggregation-v2.bruno19353883732.workers.dev/"
-          entry = urljoin(base, "wickline/index.html?embed=1")
+          # A unique query and no-cache headers prevent the check from reading
+          # a previously cached HTML shell immediately after a deployment.
+          entry = urljoin(base, f"wickline/index.html?embed=1&asset_check={os.environ['GITHUB_SHA']}")
 
           class Assets(HTMLParser):
               def __init__(self):
@@ -239,12 +244,24 @@ jobs:
                       self.urls.append(("stylesheet", a["href"]))
 
           def get(url):
-              req = Request(url, headers={"User-Agent": "TradingAggregation-AssetSmokeTest/1.0"})
-              with urlopen(req, timeout=30) as response:
-                  body = response.read()
-                  if response.status != 200 or not body:
-                      raise RuntimeError(f"HTTP {response.status} or empty response: {url}")
-                  return body, response.headers.get("Content-Type", "").lower()
+              req = Request(url, headers={
+                  "User-Agent": "TradingAggregation-AssetSmokeTest/1.0",
+                  "Cache-Control": "no-cache",
+                  "Pragma": "no-cache",
+              })
+              last_error = None
+              for attempt in range(1, 4):
+                  try:
+                      with urlopen(req, timeout=30) as response:
+                          body = response.read()
+                          if response.status != 200 or not body:
+                              raise RuntimeError(f"HTTP {response.status} or empty response: {url}")
+                          return body, response.headers.get("Content-Type", "").lower()
+                  except (HTTPError, URLError, TimeoutError) as error:
+                      last_error = error
+                      if attempt < 3:
+                          time.sleep(attempt * 2)
+              raise RuntimeError(f"Failed to fetch {url} after 3 attempts: {last_error}")
 
           html, _ = get(entry)
           parser = Assets()
