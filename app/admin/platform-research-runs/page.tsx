@@ -7,12 +7,12 @@ export default async function PlatformResearchRunsPage() {
   if(!user)redirect("/login");
   const {data:profile}=await db.from("profiles").select("role,account_status").eq("id",user.id).maybeSingle();
   if(!profile||!["admin","moderator"].includes(profile.role)||profile.account_status!=="active")redirect("/platforms");
-  const [{data:runs,error},{data:candidates,error:candidatesError}]=await Promise.all([
+  const [{data:runs,error},{data:candidates,error:candidatesError,count:pendingCandidateCount}]=await Promise.all([
     db.from("platform_profile_research_runs")
       .select("id,status,started_at,finished_at,duration_ms,platforms_scanned,platforms_total,platforms_due,platforms_remaining_due,platforms_without_website,platform_scan_batch_limit,platform_scan_capacity_per_day,scheduled_interval_minutes,regulator_sources_scanned,regulator_sources_failed,regulator_sources_total,regulator_sources_due,regulator_sources_remaining_due,regulator_source_batch_limit,regulator_source_capacity_per_day,coverage_status,discovery_candidates_found,public_discovery_platforms_added,error_summary,results")
       .order("started_at",{ascending:false}).limit(30),
     db.from("platform_regulatory_discovery_candidates")
-      .select("id,source_key,regulator_name,jurisdiction,candidate_name,legal_entity_name,registration_number,permitted_activities,evidence_quote,source_url,candidate_status,first_seen_at,last_seen_at")
+      .select("id,source_key,regulator_name,jurisdiction,candidate_name,legal_entity_name,registration_number,permitted_activities,evidence_quote,source_url,candidate_status,first_seen_at,last_seen_at",{count:"exact"})
       .eq("candidate_status","pending_review").order("last_seen_at",{ascending:false}).limit(200)
   ]);
   const statusLabel:Record<string,string>={running:"运行中",succeeded:"成功",partial:"部分失败",failed:"失败"};
@@ -32,7 +32,7 @@ export default async function PlatformResearchRunsPage() {
       </div>
     </section>}
     <section className="content-section">
-      <h2>待核验平台候选（{candidates?.length??0}）</h2>
+      <h2>待核验平台候选（总计 {pendingCandidateCount??0}，当前展示 {candidates?.length??0}）</h2>
       <p className="muted">候选来自官方登记册页面的原文抽取。只有核对法律实体、许可业务、品牌关系及适用地区后，才应转为公开平台档案。</p>
       {!!candidates?.length&&<div className="table-wrap"><table><thead><tr><th>候选名称</th><th>法律实体</th><th>司法辖区</th><th>监管机构</th><th>登记编号</th><th>业务范围线索</th><th>原文证据</th></tr></thead><tbody>
         {candidates.map((item:any)=><tr key={item.id}>
