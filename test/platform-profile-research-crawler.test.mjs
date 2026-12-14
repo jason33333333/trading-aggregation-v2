@@ -444,7 +444,7 @@ test("CySEC register listing links are collected separately from firm detail lic
 test("SFC official licensed VATP list parser extracts corporate operator, CE reference and platform name",async()=>{
  const {parseSfcVatpLicensedOperators}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const html='<table><tr><th>CE Reference</th><th>Company name of virtual asset trading platform operator</th><th>Chinese</th><th>Virtual asset trading platform</th><th>Date of licence</th></tr><tr><td><a href="/en/Regulatory-functions/Intermediaries/Licensing/Register-of-licensed-persons-and-registered-institutions">BPJ213</a></td><td>OSL Digital Securities Limited</td><td>OSL數字證券有限公司</td><td>OSL Exchange</td><td>15/12/2020</td></tr></table>';
- const rows=parseSfcVatpLicensedOperators(html,"https://www.sbz.sfc.hk/en/Welcome-to-the-Fintech-Contact-Point/Virtual-assets/Virtual-asset-trading-platforms-operators/Lists-of-virtual-asset-trading-platforms");
+ const rows=parseSfcVatpLicensedOperators(html,"https://cn01.dpipe.sfc.hk/en/Welcome-to-the-Fintech-Contact-Point/Virtual-assets/Virtual-asset-trading-platforms-operators/Lists-of-virtual-asset-trading-platforms");
  assert.equal(rows.length,1);
  assert.equal(rows[0].legal_entity_name,"OSL Digital Securities Limited");
  assert.equal(rows[0].registration_number,"BPJ213");
@@ -454,5 +454,5 @@ test("SFC official licensed VATP list parser extracts corporate operator, CE ref
 test("SFC VATP parser rejects non-official host and does not accept empty tables",async()=>{
  const {parseSfcVatpLicensedOperators}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.throws(()=>parseSfcVatpLicensedOperators("<table></table>","https://evil.example/Lists-of-virtual-asset-trading-platforms"));
- assert.deepEqual(parseSfcVatpLicensedOperators("<table><tr><td>nothing</td></tr></table>","https://www.sbz.sfc.hk/en/Welcome-to-the-Fintech-Contact-Point/Virtual-assets/Virtual-asset-trading-platforms-operators/Lists-of-virtual-asset-trading-platforms"),[]);
+ assert.deepEqual(parseSfcVatpLicensedOperators("<table><tr><td>nothing</td></tr></table>","https://cn01.dpipe.sfc.hk/en/Welcome-to-the-Fintech-Contact-Point/Virtual-assets/Virtual-asset-trading-platforms-operators/Lists-of-virtual-asset-trading-platforms"),[]);
 });
