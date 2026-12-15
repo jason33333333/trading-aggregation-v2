@@ -368,11 +368,21 @@ jobs:
           set -eu
           BASE="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           BODY="$(mktemp)"
-          STATUS="$(curl -sS -L -H 'Accept: text/html' -o "$BODY" -w '%{http_code}' "$BASE/wickline?__ta_root_route_smoke=$(date +%s)")"
-          test "$STATUS" = "200" || { echo "Expected /wickline root route HTTP 200, got $STATUS"; cat "$BODY"; exit 1; }
-          grep -qiE '<!doctype html|<html' "$BODY" || { echo "/wickline root route did not return HTML"; head -c 1000 "$BODY"; exit 1; }
-          echo "Clean /wickline root URL returned HTTP 200 HTML with Accept: text/html."
+          STATUS="000"
+          for attempt in $(seq 1 12); do
+            STATUS="$(curl -sS -L --max-time 20 -H 'Accept: text/html' -o "$BODY" -w '%{http_code}' "$BASE/wickline?__ta_root_route_smoke=$(date +%s%N)" || true)"
+            if [ "$STATUS" = "200" ] && grep -qiE '<!doctype html|<html' "$BODY"; then
+              echo "Clean /wickline root URL returned HTTP 200 HTML with Accept: text/html (attempt $attempt)."
+              rm -f "$BODY"
+              exit 0
+            fi
+            echo "Attempt $attempt: /wickline root route HTTP $STATUS; waiting for Worker/asset edge propagation."
+            sleep 5
+          done
+          echo "::error::Expected /wickline root route HTTP 200 HTML after 12 propagation-aware attempts; last status $STATUS."
+          head -c 1000 "$BODY"
           rm -f "$BODY"
+          exit 1
 
       - name: Verify legacy Wickline API compatibility routes
         run: |
