@@ -2,7 +2,6 @@ import { chromium } from 'playwright';
 
 const base = process.env.WICKLINE_BASE_URL || 'https://trading-aggregation-v2.bruno19353883732.workers.dev';
 const entryPath = `${base}/wickline`;
-const entryUrl = `${entryPath}?__ta_browser_smoke=${Date.now()}`;
 const chartSymbol = process.env.WICKLINE_SYMBOL || 'YAHOO:GC=F';
 const chartTimeframe = process.env.WICKLINE_TIMEFRAME || '1h';
 const chartHash = '#s=' + encodeURIComponent(chartSymbol) + '&tf=' + encodeURIComponent(chartTimeframe);
@@ -35,9 +34,8 @@ try {
   // window used by the asset smoke test before treating a transient edge 404 as final.
   for (let attempt = 1; attempt <= 18; attempt++) {
     try {
-      navigationResponse = attempt === 1
-        ? await page.goto(`${entryUrl}${chartHash}`, { waitUntil: 'domcontentloaded', timeout: 45000 })
-        : await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
+      const attemptUrl = `${entryPath}?__ta_browser_smoke=${Date.now()}-${attempt}${chartHash}`;
+      navigationResponse = await page.goto(attemptUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
       navigationAttempts.push({ attempt, status: navigationResponse?.status() ?? null });
       if (navigationResponse?.status() === 200) break;
     } catch (error) {
