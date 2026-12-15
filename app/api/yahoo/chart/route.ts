@@ -18,9 +18,15 @@ function error(message: string, status: number) {
   });
 }
 
+const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
+const offsetCache = new Map<string, Map<number, number>>();
+
 function exchangeOffset(timeZone: string, unixSeconds: number): number {
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
+  // Reuse the expensive formatter and calculate the timezone offset only once
+  // per six-hour bucket, rather than once for every returned candle.
+  let formatter = offsetFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
       timeZone,
       hourCycle: "h23",
       year: "numeric",
@@ -29,13 +35,29 @@ function exchangeOffset(timeZone: string, unixSeconds: number): number {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
-    }).formatToParts(new Date(unixSeconds * 1000));
+    });
+    offsetFormatters.set(timeZone, formatter);
+  }
+
+  const bucket = Math.floor(unixSeconds / 21600);
+  let zoneCache = offsetCache.get(timeZone);
+  if (!zoneCache) {
+    zoneCache = new Map<number, number>();
+    offsetCache.set(timeZone, zoneCache);
+  }
+  const cached = zoneCache.get(bucket);
+  if (cached !== undefined) return cached;
+
+  try {
+    const parts = formatter.formatToParts(new Date(unixSeconds * 1000));
     const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
     const wallClock = Date.UTC(
       Number(values.year), Number(values.month) - 1, Number(values.day),
       Number(values.hour), Number(values.minute), Number(values.second),
     ) / 1000;
-    return wallClock - unixSeconds;
+    const offset = wallClock - unixSeconds;
+    zoneCache.set(bucket, offset);
+    return offset;
   } catch {
     return 0;
   }
@@ -79,24 +101,24 @@ export async function GET(request: NextRequest) {
       const timestamps: number[] = Array.isArray(result.timestamp) ? result.timestamp : [];
       const quote = result.indicators?.quote?.[0] || {};
       const timezone = result.meta?.exchangeTimezoneName || "America/Chicago";
-      const bars = timestamps.flatMap((timestamp, index) => {
+      const bars: Array<{ time: number; utcTime: number; open: number; high: number; low: number; close: number; volume: number }> = [];
+      for (let index = 0; index < timestamps.length; index += 1) {
         const open = quote.open?.[index];
         const high = quote.high?.[index];
         const low = quote.low?.[index];
         const close = quote.close?.[index];
-        if (![open, high, low, close].every((value) => Number.isFinite(value))) return [];
-        const utcTime = Number(timestamp);
-        const time = utcTime + exchangeOffset(timezone, utcTime);
-        return [{
-          time,
+        if (![open, high, low, close].every((value) => Number.isFinite(value))) continue;
+        const utcTime = Number(timestamps[index]);
+        bars.push({
+          time: utcTime + exchangeOffset(timezone, utcTime),
           utcTime,
           open: Number(open),
           high: Number(high),
           low: Number(low),
           close: Number(close),
           volume: Number(quote.volume?.[index] || 0),
-        }];
-      }).sort((a, b) => a.time - b.time);
+        });
+      }
 
       if (!bars.length) {
         lastError = "Yahoo Finance returned GC=F metadata but no complete OHLC candles";
