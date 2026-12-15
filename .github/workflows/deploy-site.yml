@@ -57,6 +57,10 @@ jobs:
           test -s .upstream/wickline/public/js/chart-view.js
           cp -L .upstream/wickline/public/js/chart-view.js public/wickline/js/chart-view.js
           test -s public/wickline/js/chart-view.js
+          # Explicitly stage first-paint module; the live Worker has returned 404 for this imported asset.
+          test -s .upstream/wickline/public/js/first-paint.js
+          cp -L .upstream/wickline/public/js/first-paint.js public/wickline/js/first-paint.js
+          test -s public/wickline/js/first-paint.js
           # Explicitly materialize the confirmation-dialog module as a regular static asset.
           test -s .upstream/wickline/public/js/confirm-dialog.js
           cp -L .upstream/wickline/public/js/confirm-dialog.js public/wickline/js/confirm-dialog.js
