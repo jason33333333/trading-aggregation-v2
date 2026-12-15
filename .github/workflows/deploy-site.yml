@@ -220,7 +220,7 @@ jobs:
           subscribe(options) { return this.active.subscribe(options); }
           close() { this.primary.close(); this.fallback?.close(); }
           }
-"""
+          """
           if "class BinanceRegionalFallbackFeed" not in feed:
               if fallback_anchor not in feed:
                   raise SystemExit("Binance regional fallback insertion anchor not found")
