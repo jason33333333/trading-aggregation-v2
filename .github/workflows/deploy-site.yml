@@ -565,6 +565,7 @@ jobs:
           node scripts/wickline-browser-smoke.mjs
 
       - name: Verify chart-proxy fallbacks (independent per-symbol E2E)
+        # The script enforces a strict 45-second wall-clock budget per isolated symbol.
         run: |
           set -eu
           node scripts/chart-proxy-e2e.mjs
