@@ -64,11 +64,13 @@ export async function GET(
   // alternate host only for Bybit; never accept a caller-supplied upstream URL.
   const upstreamHosts = exchange === "bybit"
     ? ["https://api.bybit.com", "https://api.bytick.com"]
-    : exchange === "binance"
-      ? ["https://data-api.binance.vision", "https://api.binance.com"]
-      : exchange === "binancef"
-        ? ["https://fapi.binance.com", "https://fapi1.binance.com", "https://fapi2.binance.com", "https://fapi3.binance.com", "https://fapi4.binance.com"]
-        : [UPSTREAMS[exchange]];
+    : exchange === "okx"
+      ? ["https://www.okx.com", "https://aws.okx.com"]
+      : exchange === "binance"
+        ? ["https://data-api.binance.vision", "https://api.binance.com"]
+        : exchange === "binancef"
+          ? ["https://fapi.binance.com", "https://fapi1.binance.com", "https://fapi2.binance.com", "https://fapi3.binance.com", "https://fapi4.binance.com"]
+          : [UPSTREAMS[exchange]];
 
   let lastStatus = 502;
   const attemptDiagnostics: string[] = [];
@@ -99,7 +101,12 @@ export async function GET(
         normalizedBody.includes("country restriction") ||
         !contentType.toLowerCase().includes("json")
       );
-      if (exchange === "bybit" && isGeoBlock) {
+      if (exchange === "bybit" && (isGeoBlock || response.status === 451 || response.status >= 500 || !contentType.toLowerCase().includes("json"))) {
+        continue;
+      }
+      // OKX has two documented REST hosts. Retry regional edge denials and
+      // transient upstream failures against the alternate official hostname.
+      if (exchange === "okx" && (!contentType.toLowerCase().includes("json") || response.status === 403 || response.status === 451 || response.status >= 500)) {
         continue;
       }
       // Binance spot and USDⓈ-M futures have multiple documented official
