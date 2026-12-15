@@ -88,6 +88,37 @@ async function reviewEvidence(formData: FormData) {
   redirect("/admin/platforms?result=evidence_reviewed");
 }
 
+async function createRegulatoryRecord(formData: FormData) {
+  "use server";
+  const { db, user } = await requireStaff();
+  const platformId = String(formData.get("platform_id") || "");
+  const entityName = String(formData.get("entity_name") || "").trim().slice(0,240);
+  const jurisdiction = String(formData.get("jurisdiction") || "").trim().slice(0,120);
+  const regulatorName = String(formData.get("regulator_name") || "").trim().slice(0,200);
+  const registrationNumber = String(formData.get("registration_number") || "").trim().slice(0,160);
+  const registerUrl = String(formData.get("register_url") || "").trim();
+  const authorizationScope = String(formData.get("authorization_scope") || "").trim().slice(0,2000);
+  const recordStatus = String(formData.get("record_status") || "unknown");
+  let validUrl = false;
+  try { validUrl = new URL(registerUrl).protocol === "https:"; } catch {}
+  if (!platformId || entityName.length<2 || jurisdiction.length<2 || regulatorName.length<2 ||
+      !registrationNumber || !validUrl || !["active","restricted","suspended","withdrawn","not_found","unknown"].includes(recordStatus)) {
+    redirect("/admin/platforms?result=license_record_incomplete");
+  }
+  const { error } = await db.from("platform_regulatory_records").insert({
+    platform_id:platformId, entity_name:entityName, jurisdiction, regulator_name:regulatorName,
+    registration_number:registrationNumber, register_url:registerUrl, authorization_scope:authorizationScope,
+    record_status:recordStatus, verification_status:"unverified", created_by:user.id
+  });
+  if (error) {
+    console.error("[platform admin] regulatory record create failed",{code:error.code,message:error.message});
+    redirect("/admin/platforms?result=license_record_error");
+  }
+  await db.from("admin_audit_logs").insert({actor_id:user.id,action:"platform_license_record_added",target_type:"platform",target_id:platformId,details:{entity_name:entityName,regulator_name:regulatorName,registration_number:registrationNumber,register_url:registerUrl}});
+  revalidatePath("/admin/platforms"); revalidatePath("/platforms");
+  redirect("/admin/platforms?result=license_record_created");
+}
+
 async function reviewRegulatoryRecord(formData: FormData) {
   "use server";
   const { db, user } = await requireStaff();
@@ -182,6 +213,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
     evidence_required:"发布需要核验依据。",
     license_required:"不能按“官方牌照已核验”发布：请先核对并审核通过一条有效、官方来源的持牌法律实体记录。没有用户数或交易量不影响发布。",
     license_record_reviewed:"监管牌照记录审核状态已更新。",
+    license_record_created:"政府监管牌照记录已登记，当前为待核验状态。",
     license_record_incomplete:"不能标记为已核验：必须有有效状态、法律实体、监管机构、牌照编号和 HTTPS 官方登记来源。",
     license_record_error:"监管牌照记录审核失败，请检查数据库权限和日志。"
   };
@@ -214,6 +246,17 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
             <button className="btn secondary" name="decision" value="unverified">重置待核验</button>
           </div></form>
         </div>)}
+        <details><summary>登记政府监管牌照记录</summary><form action={createRegulatoryRecord} className="form">
+          <input type="hidden" name="platform_id" value={p.id}/>
+          <label>持牌法律实体全称<input name="entity_name" required minLength={2} maxLength={240}/></label>
+          <label>司法辖区<input name="jurisdiction" required minLength={2} maxLength={120} placeholder="例如：United Kingdom"/></label>
+          <label>政府/法定监管机构<input name="regulator_name" required minLength={2} maxLength={200}/></label>
+          <label>牌照/登记编号<input name="registration_number" required maxLength={160}/></label>
+          <label>监管机构官方登记页 HTTPS<input name="register_url" type="url" required placeholder="https://监管机构官方域名/..."/></label>
+          <label>授权业务范围<textarea name="authorization_scope" rows={2} maxLength={2000}/></label>
+          <label>登记状态<select name="record_status" defaultValue="unknown"><option value="active">有效</option><option value="restricted">受限制</option><option value="suspended">暂停</option><option value="withdrawn">撤销</option><option value="not_found">未查到</option><option value="unknown">未知</option></select></label>
+          <button className="btn" type="submit">登记为待核验牌照</button>
+        </form></details>
         <h4>证据档案（{evidence.length}）</h4>
         {!evidence.length&&<p className="muted">尚无证据。登记官方监管名录、平台法律文件、费用页面等可追溯来源。</p>}
         {evidence.map(item=><div className="notice" key={item.id}>
