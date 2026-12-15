@@ -498,6 +498,47 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
     } catch (e) { diagnostics.push("Bitget:" + (e instanceof Error ? e.message.slice(0, 150) : "fetch-error")); }
   }
 
+  // OKX USDT-margined perpetual candles are another genuine contract source.
+  const okxBar = interval === "1h" ? "1H" : interval === "2h" ? "2H" : interval === "4h" ? "4H"
+    : interval === "6h" ? "6H" : interval === "12h" ? "12H" : interval === "1d" ? "1D"
+    : interval === "3d" ? "3D" : interval === "1w" ? "1W" : interval;
+  for (const host of ["https://www.okx.com", "https://aws.okx.com"]) {
+    const instId = symbol.replace(/USDT$/, "-USDT-SWAP");
+    const url = new URL("/api/v5/market/candles", host);
+    url.searchParams.set("instId", instId);
+    url.searchParams.set("bar", okxBar);
+    url.searchParams.set("limit", String(Math.min(limit, 300)));
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+        signal: AbortSignal.timeout(9000), cache: "no-store",
+      });
+      const payload = await response.json().catch(() => null) as any;
+      if (!response.ok || payload?.code !== "0" || !Array.isArray(payload?.data) || !payload.data.length) {
+        diagnostics.push("OKX:" + url.hostname + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json"));
+        continue;
+      }
+      const rows: number[][] = [];
+      for (const c of payload.data as any[]) {
+        const ts = Number(c?.[0]), o = Number(c?.[1]), h = Number(c?.[2]), l = Number(c?.[3]), cl = Number(c?.[4]);
+        const baseVolume = Number(c?.[6]) || Number(c?.[5]) || 0;
+        const quoteVolume = Number(c?.[7]) || baseVolume * cl;
+        if (!Number.isFinite(ts) || ts <= 0 || !validOhlc(o, h, l, cl) ||
+            !Number.isFinite(baseVolume) || baseVolume < 0 || !Number.isFinite(quoteVolume) || quoteVolume < 0) continue;
+        rows.push([ts, o, h, l, cl, baseVolume, quoteVolume]);
+      }
+      if (rows.length) {
+        const result = formattedCandleResponse(rows, barMs, format, search);
+        result.headers.set("X-Market-Data-Fallback", "OKX");
+        result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
+        return result;
+      }
+      diagnostics.push("OKX:" + url.hostname + ":no valid OHLC rows");
+    } catch (e) {
+      diagnostics.push("OKX:" + url.hostname + ":" + (e instanceof Error ? e.message.slice(0, 150) : "fetch-error"));
+    }
+  }
+
   const gateInterval = GATE_INTERVAL[interval];
   if (gateInterval) {
     for (const host of ["https://api.gateio.ws", "https://fx-api.gateio.ws"]) {
