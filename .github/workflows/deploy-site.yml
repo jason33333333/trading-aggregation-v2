@@ -85,6 +85,20 @@ jobs:
               raise SystemExit("Wickline embed patch verification failed")
           app.write_text(js)
 
+          # Keep the upstream end-to-end test hook available without adding a query
+          # string to the deployed asset URL (the Worker asset route serves the clean path).
+          chart_view = Path("public/wickline/js/chart-view.js")
+          chart_js = chart_view.read_text()
+          e2e_anchor = 'if (typeof location !== "undefined" && new URLSearchParams(location.search).has("e2e")) window.__wickline = { views: () => [...VIEWS] };'
+          e2e_patch = 'if (typeof location !== "undefined" && (new URLSearchParams(location.search).has("e2e") || window.__TA_E2E__ === true)) window.__wickline = { views: () => [...VIEWS] };'
+          if e2e_anchor in chart_js:
+              chart_js = chart_js.replace(e2e_anchor, e2e_patch, 1)
+          elif e2e_patch not in chart_js:
+              raise SystemExit("Wickline browser test-hook anchor not found")
+          if e2e_patch not in chart_js:
+              raise SystemExit("Wickline browser test-hook patch verification failed")
+          chart_view.write_text(chart_js)
+
           # This deployment serves Wickline as a static app under /wickline/, not as
           # a standalone Wickline Node server. Do not probe /wickline/api/health:
           # there is no such backend route, and the 404 pollutes the browser console.
