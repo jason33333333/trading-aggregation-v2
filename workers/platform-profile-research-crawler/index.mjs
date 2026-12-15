@@ -13,7 +13,7 @@ const REGAFI_PAGE_SIZE = 50;
 const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
-const PAGE_TIMEOUT_MS = 12_000;
+const PAGE_TIMEOUT_MS = 8_000;
 const DB_REQUEST_TIMEOUT_MS = 20_000;
 const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const MAX_AI_CONTEXT_CHARS = 20_000;
@@ -181,7 +181,7 @@ export function officialRequestHeaders(url) {
   };
 }
 async function fetchOfficialHtmlResponse(url) {
-  for(let attempt=0;attempt<3;attempt++){
+  for(let attempt=0;attempt<2;attempt++){
     const response=await fetch(url,{redirect:"manual",headers:officialRequestHeaders(url),signal:AbortSignal.timeout(PAGE_TIMEOUT_MS)});
     if(![429,500,502,503,504].includes(response.status)||attempt===2)return response;
     await new Promise(resolve=>setTimeout(resolve,attempt===0?350:900));
@@ -1003,7 +1003,7 @@ async function scanCysecInvestmentFirmRegister(env, source) {
       ok: true, candidates_received: 0, candidates_added: 0, public_platforms_added: 0,
       adapter: "cysec_alphabetical_register_detail_lookup", letter, next_offset: nextLetterCursor };
   }
-  const selected = links.slice(pageOffset, pageOffset + 10);
+  const selected = links.slice(pageOffset, pageOffset + 3);
   const candidates = [];
   for (const link of selected) {
     const detail = await readHtml(link.evidence_url, "www.cysec.gov.cy");
@@ -1075,8 +1075,8 @@ export function isUsableGenericRegisterScan({aiStatus,candidatesReceived,candida
 const ASIC_DATASET_ID="ab7eddce-84df-4098-bc8f-500d0d9776d1";
 // The official data.gov.au CKAN API and AFS snapshot can be slow from scheduled Workers.
 // Keep bounded retries, but allow more time than the previous 10s/60s limits.
-const ASIC_METADATA_TIMEOUT_MS=20_000;
-const ASIC_DOWNLOAD_TIMEOUT_MS=90_000;
+const ASIC_METADATA_TIMEOUT_MS=10_000;
+const ASIC_DOWNLOAD_TIMEOUT_MS=25_000;
 const ASIC_CKAN_API="https://data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID;
 function parseTabDelimitedRecords(input,delimiter="\t"){
   const text=String(input||"").replace(/^\uFEFF/,"");
@@ -1415,10 +1415,36 @@ async function scanOfficialRegulatorSources(env,sources){
   await Promise.all(Array.from({length:Math.min(4,sources.length)},()=>worker()));
   return results;
 }
+export function getResearchRunRecoveryPlan(runs,nowMs=Date.now(),staleAgeMs=12*60*1000){
+  const stale=[],active=[];
+  for(const run of Array.isArray(runs)?runs:[]){
+    const started=Date.parse(run?.started_at||"");
+    if(!run?.id||!Number.isFinite(started))continue;
+    if(nowMs-started>=staleAgeMs)stale.push(run.id);
+    else active.push(run.id);
+  }
+  return {staleRunIds:stale,hasActiveRun:active.length>0,activeRunIds:active};
+}
 async function run(env){
   if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY)throw new Error("Missing Supabase configuration");
   const startedAt=Date.now();
   let runId=null;
+  try {
+    const running=await db(env,"platform_profile_research_runs?select=id,started_at&status=eq.running&order=started_at.desc&limit=20");
+    const recovery=getResearchRunRecoveryPlan(running,startedAt);
+    for(const staleId of recovery.staleRunIds){
+      await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(staleId),{
+        method:"PATCH",prefer:"return=minimal",
+        body:{status:"failed",finished_at:new Date(startedAt).toISOString(),duration_ms:Math.max(0,startedAt-Date.parse(running.find(item=>item.id===staleId)?.started_at||startedAt)),
+          error_summary:"Stale run recovery: scheduled research run exceeded the 12-minute execution budget without finalizing. Marked failed before the next run."}
+      });
+    }
+    if(recovery.hasActiveRun){
+      return {skipped:true,reason:"previous_research_run_still_active",active_run_ids:recovery.activeRunIds};
+    }
+  } catch(e) {
+    console.warn("research run overlap guard unavailable",String(e.message||e).slice(0,180));
+  }
   try {
     const inserted=await db(env,"platform_profile_research_runs",{method:"POST",prefer:"return=representation",body:{status:"running",started_at:new Date(startedAt).toISOString()}});
     runId=inserted?.[0]?.id||null;
