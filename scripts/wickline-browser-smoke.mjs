@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 
 const base = process.env.WICKLINE_BASE_URL || 'https://trading-aggregation-v2.bruno19353883732.workers.dev';
 const entryPath = `${base}/wickline`;
+const entryUrl = `${entryPath}?__ta_browser_smoke=${Date.now()}`;
 const chartHash = '#s=YAHOO%3AGC%3DF&tf=1h';
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -33,7 +34,7 @@ try {
   for (let attempt = 1; attempt <= 18; attempt++) {
     try {
       navigationResponse = attempt === 1
-        ? await page.goto(`${entryPath}${chartHash}`, { waitUntil: 'domcontentloaded', timeout: 45000 })
+        ? await page.goto(`${entryUrl}${chartHash}`, { waitUntil: 'domcontentloaded', timeout: 45000 })
         : await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
       navigationAttempts.push({ attempt, status: navigationResponse?.status() ?? null });
       if (navigationResponse?.status() === 200) break;
