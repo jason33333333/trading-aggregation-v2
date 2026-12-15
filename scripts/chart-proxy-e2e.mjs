@@ -106,6 +106,7 @@ try {
     const pageErrors = [];
     const requestFailures = [];
     const consoleErrors = [];
+    const resourceFailures = [];
 
     page.on('response', (response) => {
       if (response.url().includes('/api/chart-proxy/')) {
@@ -117,6 +118,9 @@ try {
           sourceKind: headers['x-market-data-source-kind'] || null,
         });
       }
+    });
+    page.on('response', (response) => {
+      if (response.status() >= 400) resourceFailures.push({ url: response.url(), status: response.status(), contentType: response.headers()['content-type'] || null });
     });
     page.on('pageerror', (error) => pageErrors.push(String(error?.message || error)));
     page.on('requestfailed', (request) => {
@@ -139,16 +143,29 @@ try {
       proxyCalls,
       requestFailures,
       consoleErrors,
+      resourceFailures,
+      navigationAttempts: [],
       pageErrors,
     };
     const hash = '#s=' + encodeURIComponent(symbol) + '&tf=15m';
     try {
-      const response = await page.goto(BASE + '/wickline/index.html' + hash, {
-        waitUntil: 'domcontentloaded',
-        timeout: remaining(),
-      });
-      entry.navStatus = response ? response.status() : null;
-      if (entry.navStatus !== 200) entry.navError = 'chart entry returned HTTP ' + entry.navStatus;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        const budget = remaining();
+        if (budget <= 0) throw new Error('navigation budget exhausted');
+        try {
+          const response = await page.goto(BASE + '/wickline/index.html?e2eAttempt=' + attempt + hash, {
+            waitUntil: 'domcontentloaded',
+            timeout: Math.max(1, Math.floor(budget / (3 - attempt))),
+          });
+          entry.navStatus = response ? response.status() : null;
+          entry.navigationAttempts.push({ attempt, status: entry.navStatus });
+          if (entry.navStatus === 200) break;
+        } catch (error) {
+          entry.navigationAttempts.push({ attempt, error: error?.message || String(error) });
+          if (attempt === 2) throw error;
+        }
+      }
+      if (entry.navStatus !== 200) entry.navError = 'chart entry did not return HTTP 200 after two bounded requests';
     } catch (error) {
       entry.navError = error?.message || String(error);
       if (/timeout/i.test(entry.navError) || Date.now() >= deadline) entry.timedOut = true;
@@ -186,7 +203,7 @@ try {
     const view = entry.view || {};
     const healthy = entry.navStatus === 200 && !entry.navError && !entry.timedOut &&
       view.bars >= 2 && view.canvasCount >= 1 && !view.error && !view.loading &&
-      pageErrors.length === 0 && requestFailures.length === 0;
+      pageErrors.length === 0 && requestFailures.length === 0 && resourceFailures.length === 0;
     if (!healthy) failures.push('symbol:' + symbol);
     await context.close();
   }
