@@ -77,8 +77,11 @@ async function okxTickerFallback(
   // by the Cloudflare Worker egress region (HTTP 530).
   const providers = [
     { name: "Bybit", hosts: ["https://api.bybit.com", "https://api.bytick.com"] },
-    // Kraken's public spot ticker is an independent third-party fallback when
-    // both Bybit and OKX are blocked at the Cloudflare Worker egress edge.
+    // Bitget is an independent spot/USDT-futures market-data source. In
+    // particular, it provides a real perpetual ticker for BinanceF fallback;
+    // never substitute a spot quote for a futures contract.
+    { name: "Bitget", hosts: ["https://api.bitget.com"] },
+    // Kraken is a spot-only fallback and is deliberately skipped for futures.
     { name: "Kraken", hosts: ["https://api.kraken.com"] },
     { name: "OKX", hosts: ["https://www.okx.com", "https://aws.okx.com"] },
   ];
@@ -143,6 +146,54 @@ async function okxTickerFallback(
                 firstId: 0,
                 lastId: 0,
                 count: Number(item.t?.[1]) || 1,
+              });
+            }
+          } else if (provider.name === "Bitget") {
+            const url = new URL(futures
+              ? "/api/v2/mix/market/ticker"
+              : "/api/v2/spot/market/tickers", host);
+            if (futures) url.searchParams.set("productType", "USDT-FUTURES");
+            url.searchParams.set("symbol", symbol);
+            const response = await fetch(url, {
+              headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+              signal: AbortSignal.timeout(9000),
+              cache: "no-store",
+            });
+            const payload = await response.json().catch(() => null) as any;
+            if (!response.ok || payload?.code !== "00000" || !Array.isArray(payload?.data) || !payload.data.length) {
+              lastDiagnostic = provider.name + ":" + new URL(host).hostname + ":" + symbol + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json");
+              throw new Error(lastDiagnostic);
+            }
+            item = payload.data[0];
+            const last = Number(item.lastPr);
+            const open = Number(item.open24h || item.openUtc || item.lastPr);
+            if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) continue;
+            if (isPrice) {
+              rows.push({ symbol, price: String(last) });
+            } else {
+              const now = Date.now();
+              rows.push({
+                symbol,
+                priceChange: String(last - open),
+                priceChangePercent: String(((last - open) / open) * 100),
+                weightedAvgPrice: String(last),
+                prevClosePrice: String(open),
+                lastPrice: String(last),
+                lastQty: "0",
+                bidPrice: String(Number(item.bidPr) || last),
+                bidQty: "0",
+                askPrice: String(Number(item.askPr) || last),
+                askQty: "0",
+                openPrice: String(open),
+                highPrice: String(Number(item.high24h) || last),
+                lowPrice: String(Number(item.low24h) || last),
+                volume: String(Number(item.baseVolume) || 0),
+                quoteVolume: String(Number(item.quoteVolume) || 0),
+                openTime: now - 86400000,
+                closeTime: now,
+                firstId: 0,
+                lastId: 0,
+                count: 1,
               });
             }
           } else if (provider.name === "Bybit") {
