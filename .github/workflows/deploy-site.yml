@@ -300,13 +300,16 @@ jobs:
         run: |
           set -eu
           mkdir -p .open-next/assets/wickline
-          cp -a public/wickline/. .open-next/assets/wickline/
+          # Dereference again at the final asset-bundle copy so no source symlink survives into Wrangler.
+          cp -RL public/wickline/. .open-next/assets/wickline/
           test -s .open-next/assets/wickline/index.html
           test -s .open-next/assets/wickline/js/app.js
           test -s public/wickline/js/community.js
           cp -L public/wickline/js/community.js .open-next/assets/wickline/js/community.js
           test -s .open-next/assets/wickline/js/community.js
           test -s .open-next/assets/wickline/js/lang/fr.js
+          test -s public/wickline/js/confirm-dialog.js
+          test -s .open-next/assets/wickline/js/confirm-dialog.js
           test -s .open-next/assets/wickline/css/style.css
           test -s .open-next/assets/wickline/css/wickline-options.css
           grep -q 'css/wickline-options.css' .open-next/assets/wickline/index.html
