@@ -70,104 +70,139 @@ async function okxTickerFallback(
   } else if (single) {
     requested = [single.toUpperCase()];
   }
+  if (!requested?.length) return null;
 
-  const instType = futures ? "SWAP" : "SPOT";
-  const hosts = ["https://www.okx.com", "https://aws.okx.com"];
+  // Bybit's public ticker endpoint is an independent exchange route. Try its
+  // primary and documented alternate hostname before OKX, which may be blocked
+  // by the Cloudflare Worker egress region (HTTP 530).
+  const providers = [
+    { name: "Bybit", hosts: ["https://api.bybit.com", "https://api.bytick.com"] },
+    { name: "OKX", hosts: ["https://www.okx.com", "https://aws.okx.com"] },
+  ];
   let lastDiagnostic = "no response";
-  const toBinanceTicker = (item: any, symbol: string) => {
-    const last = Number(item.last);
-    const open = Number(item.open24h || item.sodUtc0 || item.last);
-    if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) return null;
-    if (isPrice) return { symbol, price: String(last) };
-    const now = Date.now();
-    const volume = Number(item.volCcy24h || item.vol24h) || 0;
-    const quoteVolume = Number(item.volCcyQuote24h || item.volCcy24h) || 0;
-    return {
-      symbol,
-      priceChange: String(last - open),
-      priceChangePercent: String(((last - open) / open) * 100),
-      weightedAvgPrice: String(last),
-      prevClosePrice: String(open),
-      lastPrice: String(last),
-      lastQty: "0",
-      bidPrice: String(Number(item.bidPx) || last),
-      bidQty: "0",
-      askPrice: String(Number(item.askPx) || last),
-      askQty: "0",
-      openPrice: String(open),
-      highPrice: String(Number(item.high24h) || last),
-      lowPrice: String(Number(item.low24h) || last),
-      volume: String(volume),
-      quoteVolume: String(quoteVolume),
-      openTime: now - 86400000,
-      closeTime: now,
-      firstId: 0,
-      lastId: 0,
-      count: 1,
-    };
-  };
 
-  for (const host of hosts) {
-    try {
-      const rows: any[] = [];
-      if (requested?.length) {
-        // Use OKX's single-instrument endpoint for deterministic symbol lookup.
-        // This avoids relying on the large SWAP ticker catalogue at the edge.
+  for (const provider of providers) {
+    for (const host of provider.hosts) {
+      try {
+        const rows: any[] = [];
         for (const symbol of requested) {
-          const instId = okxInstId(symbol, futures);
-          if (!instId) continue;
-          const url = host + "/api/v5/market/ticker?instId=" + encodeURIComponent(instId);
-          const response = await fetch(url, {
-            headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
-            signal: AbortSignal.timeout(9000),
-            cache: "no-store",
-          });
-          const payload = await response.json().catch(() => null) as any;
-          if (!response.ok || payload?.code !== "0" || !Array.isArray(payload.data) || !payload.data.length) {
-            lastDiagnostic = new URL(host).hostname + ":ticker " + instId + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json");
-            throw new Error(lastDiagnostic);
+          const quote = ["USDT", "USDC"].find((q) => symbol.endsWith(q) && symbol.length > q.length);
+          if (!quote) continue;
+          const base = symbol.slice(0, -quote.length);
+          let item: any = null;
+
+          if (provider.name === "Bybit") {
+            const url = new URL("/v5/market/tickers", host);
+            url.searchParams.set("category", futures ? "linear" : "spot");
+            url.searchParams.set("symbol", symbol);
+            const response = await fetch(url, {
+              headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+              signal: AbortSignal.timeout(9000),
+              cache: "no-store",
+            });
+            const payload = await response.json().catch(() => null) as any;
+            if (!response.ok || payload?.retCode !== 0 || !Array.isArray(payload?.result?.list) || !payload.result.list.length) {
+              lastDiagnostic = provider.name + ":" + new URL(host).hostname + ":" + symbol + " HTTP_" + response.status + " retCode_" + String(payload?.retCode ?? "no-json");
+              throw new Error(lastDiagnostic);
+            }
+            item = payload.result.list[0];
+            const last = Number(item.lastPrice);
+            const open = Number(item.prevPrice24h || item.lastPrice);
+            if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) continue;
+            if (isPrice) {
+              rows.push({ symbol, price: String(last) });
+            } else {
+              const now = Date.now();
+              rows.push({
+                symbol,
+                priceChange: String(last - open),
+                priceChangePercent: String(Number(item.price24hPcnt || 0) * 100),
+                weightedAvgPrice: String(last),
+                prevClosePrice: String(open),
+                lastPrice: String(last),
+                lastQty: "0",
+                bidPrice: String(Number(item.bid1Price) || last),
+                bidQty: "0",
+                askPrice: String(Number(item.ask1Price) || last),
+                askQty: "0",
+                openPrice: String(open),
+                highPrice: String(Number(item.highPrice24h) || last),
+                lowPrice: String(Number(item.lowPrice24h) || last),
+                volume: String(Number(item.volume24h) || 0),
+                quoteVolume: String(Number(item.turnover24h) || 0),
+                openTime: now - 86400000,
+                closeTime: now,
+                firstId: 0,
+                lastId: 0,
+                count: 1,
+              });
+            }
+          } else {
+            const instId = base + "-" + quote + (futures ? "-SWAP" : "");
+            const url = host + "/api/v5/market/ticker?instId=" + encodeURIComponent(instId);
+            const response = await fetch(url, {
+              headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+              signal: AbortSignal.timeout(9000),
+              cache: "no-store",
+            });
+            const payload = await response.json().catch(() => null) as any;
+            if (!response.ok || payload?.code !== "0" || !Array.isArray(payload.data) || !payload.data.length) {
+              lastDiagnostic = provider.name + ":" + new URL(host).hostname + ":" + instId + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json");
+              throw new Error(lastDiagnostic);
+            }
+            item = payload.data[0];
+            const last = Number(item.last);
+            const open = Number(item.open24h || item.sodUtc0 || item.last);
+            if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) continue;
+            if (isPrice) {
+              rows.push({ symbol, price: String(last) });
+            } else {
+              const now = Date.now();
+              rows.push({
+                symbol,
+                priceChange: String(last - open),
+                priceChangePercent: String(((last - open) / open) * 100),
+                weightedAvgPrice: String(last),
+                prevClosePrice: String(open),
+                lastPrice: String(last),
+                lastQty: "0",
+                bidPrice: String(Number(item.bidPx) || last),
+                bidQty: "0",
+                askPrice: String(Number(item.askPx) || last),
+                askQty: "0",
+                openPrice: String(open),
+                highPrice: String(Number(item.high24h) || last),
+                lowPrice: String(Number(item.low24h) || last),
+                volume: String(Number(item.volCcy24h || item.vol24h) || 0),
+                quoteVolume: String(Number(item.volCcyQuote24h || item.volCcy24h) || 0),
+                openTime: now - 86400000,
+                closeTime: now,
+                firstId: 0,
+                lastId: 0,
+                count: 1,
+              });
+            }
           }
-          const mapped = toBinanceTicker(payload.data[0], symbol);
-          if (mapped) rows.push(mapped);
         }
-      } else {
-        const response = await fetch(host + "/api/v5/market/tickers?instType=" + instType, {
-          headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
-          signal: AbortSignal.timeout(9000),
-          cache: "no-store",
-        });
-        const payload = await response.json().catch(() => null) as any;
-        if (!response.ok || payload?.code !== "0" || !Array.isArray(payload.data)) {
-          lastDiagnostic = new URL(host).hostname + ":HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json");
+        if (!rows.length) {
+          lastDiagnostic = provider.name + ":" + new URL(host).hostname + ":no matching instruments";
           continue;
         }
-        for (const item of payload.data) {
-          const instId = String(item.instId || "").replace(/-SWAP$/, "");
-          const parts = instId.split("-");
-          if (parts.length !== 2) continue;
-          const symbol = parts[0] + parts[1];
-          const mapped = toBinanceTicker(item, symbol);
-          if (mapped) rows.push(mapped);
-        }
+        const result = requested.length === 1 && single ? rows[0] : rows;
+        return NextResponse.json(result, {
+          headers: {
+            "Cache-Control": "public, max-age=3, s-maxage=3",
+            "X-Content-Type-Options": "nosniff",
+            "X-Market-Data-Fallback": provider.name,
+          },
+        });
+      } catch (error) {
+        lastDiagnostic = error instanceof Error ? error.message.slice(0, 220) : "fetch-error";
       }
-      const result = requested?.length === 1 && single ? rows[0] || null : rows;
-      if (result == null || (Array.isArray(result) && result.length === 0)) {
-        lastDiagnostic = new URL(host).hostname + ":no matching OKX " + instType + " instruments";
-        continue;
-      }
-      return NextResponse.json(result, {
-        headers: {
-          "Cache-Control": "public, max-age=3, s-maxage=3",
-          "X-Content-Type-Options": "nosniff",
-          "X-Market-Data-Fallback": "OKX",
-        },
-      });
-    } catch (error) {
-      lastDiagnostic = new URL(host).hostname + ":" + (error instanceof Error ? error.message.slice(0, 220) : "fetch-error");
     }
   }
-  console.warn("[chart-proxy] OKX ticker fallback unavailable", { exchange, path, lastDiagnostic });
-  return jsonError("OKX ticker fallback unavailable: " + lastDiagnostic, 502);
+  console.warn("[chart-proxy] alternate ticker providers unavailable", { exchange, path, lastDiagnostic });
+  return jsonError("Alternate ticker providers unavailable: " + lastDiagnostic, 502);
 }
 
 export async function GET(
