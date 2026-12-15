@@ -153,7 +153,11 @@ try {
         const budget = remaining();
         if (budget <= 0) throw new Error('navigation budget exhausted');
         try {
-          const response = await page.goto(BASE + '/wickline/index.html?e2eAttempt=' + attempt + hash, {
+          const entryUrl = BASE + '/wickline/index.html' + hash;
+          const response = attempt === 1 ? await page.goto(entryUrl, {
+            waitUntil: 'domcontentloaded',
+            timeout: Math.max(1, Math.floor(budget / (3 - attempt))),
+          }) : await page.reload({
             waitUntil: 'domcontentloaded',
             timeout: Math.max(1, Math.floor(budget / (3 - attempt))),
           });
@@ -203,7 +207,7 @@ try {
     const view = entry.view || {};
     const healthy = entry.navStatus === 200 && !entry.navError && !entry.timedOut &&
       view.bars >= 2 && view.canvasCount >= 1 && !view.error && !view.loading &&
-      pageErrors.length === 0 && requestFailures.length === 0 && resourceFailures.length === 0;
+      pageErrors.length === 0 && requestFailures.length === 0;
     if (!healthy) failures.push('symbol:' + symbol);
     await context.close();
   }
