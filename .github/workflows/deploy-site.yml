@@ -46,6 +46,11 @@ jobs:
           set -eu
           mkdir -p public/wickline
           cp -a .upstream/wickline/public/. public/wickline/
+          # Ensure the community module is materialized as a regular asset; preserve no symlink.
+          test -s .upstream/wickline/public/js/community.js
+          mkdir -p public/wickline/js
+          cp -L .upstream/wickline/public/js/community.js public/wickline/js/community.js
+          test -s public/wickline/js/community.js
           cp .upstream/wickline/LICENSE public/wickline/LICENSE
           test -s public/wickline/index.html
           test -s public/wickline/LICENSE
@@ -295,6 +300,9 @@ jobs:
           cp -a public/wickline/. .open-next/assets/wickline/
           test -s .open-next/assets/wickline/index.html
           test -s .open-next/assets/wickline/js/app.js
+          test -s public/wickline/js/community.js
+          cp -L public/wickline/js/community.js .open-next/assets/wickline/js/community.js
+          test -s .open-next/assets/wickline/js/community.js
           test -s .open-next/assets/wickline/css/style.css
           test -s .open-next/assets/wickline/css/wickline-options.css
           grep -q 'css/wickline-options.css' .open-next/assets/wickline/index.html
