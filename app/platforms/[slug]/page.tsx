@@ -80,11 +80,24 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  const {data:regulatoryRecords}=await supabase.from("platform_regulatory_records").select("id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,checked_at").eq("platform_id",platform.id).eq("verification_status","verified").order("checked_at",{ascending:false});
  let downloads:any[]=[];
  try { const {data}=await supabase.from("platform_downloads").select("id,device_type,distribution,label_zh,label_en,download_url,official_source_url,version_label,minimum_os,region_notes,verified_at,expires_at").eq("platform_id",platform.id).eq("verification_status","verified").or("expires_at.is.null,expires_at.gt."+new Date().toISOString()).order("device_type"); downloads=data??[]; } catch {}
+ const {data:publishedMetrics}=await supabase.from("platform_ranking_metrics")
+  .select("metric_type,metric_value,metric_unit,period_label,source_name,source_url,verification_status,observed_at")
+  .eq("platform_id",platform.id).in("verification_status",["verified","corroborated"])
+  .in("metric_type",["user_count","trading_volume"]).order("observed_at",{ascending:false});
+ const metricRows=["user_count","trading_volume"].map(type=>{
+   const item=(publishedMetrics??[]).find((row:any)=>row.metric_type===type);
+   return {type,item};
+ });
  const regulatoryEvidence=(evidence??[]).filter((item:any)=>item.evidence_type==="regulation");
  const otherEvidence=(evidence??[]).filter((item:any)=>item.evidence_type!=="regulation");
  const {data:reviews}=await supabase.from("platform_reviews").select("id,rating,title,body,created_at").eq("platform_id",platform.id).eq("status","approved").order("created_at",{ascending:false}).limit(30);
  return <main className="container"><p><a href="/platforms">← 返回平台目录</a></p><h1>{platform.name}</h1>{platform.name_en&&<p className="muted">{platform.name_en}</p>}
  <div className="notice">核验状态： <VerificationStatusBadge status={platform.verification_status} />。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
+ <section className="card"><h2>牌照与经营数据状态</h2>
+  <p>官方牌照：{(regulatoryRecords??[]).length>0?<strong>官方登记记录已核验（仅限下方列出的法律实体、司法辖区及授权范围）</strong>:<strong>尚无已核验的有效官方牌照记录；不代表该品牌一定没有牌照。</strong>}</p>
+  <ul>{metricRows.map(({type,item}:any)=><li key={type}>{type==="user_count"?"用户数量":"交易量"}：{item? <>{Number(item.metric_value).toLocaleString("en-US")} {item.metric_unit}（{item.period_label||"统计周期未注明"}；{item.source_name||"来源未注明"}；{item.verification_status==="verified"?"已核验":"交叉印证"}）{item.source_url&&<> · <a href={item.source_url} target="_blank" rel="noreferrer">查看来源 ↗</a></>}</>:"未公开 / 暂无可核验数据"}</li>)}</ul>
+  <p className="muted">经营数据缺失不影响符合官方有效牌照条件的平台收录；未公开不等于数值为零。</p>
+ </section>
  <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>\n <BrokerInfoTable rows={[
   {label:"法律实体",value:platform.legal_entities,emptyText:"法律实体资料待补充。"},
   {label:"监管机构与牌照",value:platform.regulators,emptyText:"监管登记资料待补充。"},
