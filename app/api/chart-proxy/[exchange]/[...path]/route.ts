@@ -33,6 +33,121 @@ function jsonError(message: string, status: number) {
   });
 }
 
+function okxInstId(symbol: string, futures: boolean): string | null {
+  const quote = ["USDT", "USDC"].find((q) => symbol.endsWith(q) && symbol.length > q.length);
+  if (!quote) return null;
+  const base = symbol.slice(0, -quote.length);
+  return base + "-" + quote + (futures ? "-SWAP" : "");
+}
+
+/**
+ * Binance's public ticker endpoints are frequently geo-blocked at Cloudflare egress.
+ * Return Binance-compatible ticker objects sourced from OKX, while explicitly marking
+ * the fallback in a response header. Candle charts use the separately labelled OKX feed.
+ */
+async function okxTickerFallback(
+  exchange: Exchange,
+  path: string,
+  search: URLSearchParams,
+): Promise<NextResponse | null> {
+  const futures = exchange === "binancef";
+  if (exchange !== "binance" && !futures) return null;
+  const is24h = path.endsWith("/ticker/24hr");
+  const isPrice = path.endsWith("/ticker/price");
+  if (!is24h && !isPrice) return null;
+
+  let requested: string[] | null = null;
+  const single = search.get("symbol");
+  const batch = search.get("symbols");
+  if (batch) {
+    try {
+      const parsed = JSON.parse(batch);
+      if (!Array.isArray(parsed) || !parsed.every((v) => typeof v === "string")) return null;
+      requested = parsed.map((v: string) => v.toUpperCase());
+    } catch {
+      return null;
+    }
+  } else if (single) {
+    requested = [single.toUpperCase()];
+  }
+
+  const instType = futures ? "SWAP" : "SPOT";
+  const hosts = ["https://www.okx.com", "https://aws.okx.com"];
+  let lastDiagnostic = "no response";
+  for (const host of hosts) {
+    try {
+      const response = await fetch(host + "/api/v5/market/tickers?instType=" + instType, {
+        headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+        signal: AbortSignal.timeout(9000),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => null) as any;
+      if (!response.ok || payload?.code !== "0" || !Array.isArray(payload.data)) {
+        lastDiagnostic = new URL(host).hostname + ":HTTP_" + response.status;
+        continue;
+      }
+
+      const wanted = requested ? new Set(requested) : null;
+      const rows = payload.data.flatMap((item: any) => {
+        const instId = String(item.instId || "").replace(/-SWAP$/, "");
+        const parts = instId.split("-");
+        if (parts.length !== 2) return [];
+        const symbol = parts[0] + parts[1];
+        if (wanted && !wanted.has(symbol)) return [];
+        const last = Number(item.last);
+        const open = Number(item.open24h || item.sodUtc0 || item.last);
+        if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) return [];
+        if (isPrice) return [{ symbol, price: String(last) }];
+        const now = Date.now();
+        const volume = Number(futures ? item.volCcy24h : item.vol24h) || 0;
+        const quoteVolume = Number(futures ? item.volCcyQuote24h : item.volCcy24h) || 0;
+        return [{
+          symbol,
+          priceChange: String(last - open),
+          priceChangePercent: String(((last - open) / open) * 100),
+          weightedAvgPrice: String(last),
+          prevClosePrice: String(open),
+          lastPrice: String(last),
+          lastQty: "0",
+          bidPrice: String(Number(item.bidPx) || last),
+          bidQty: "0",
+          askPrice: String(Number(item.askPx) || last),
+          askQty: "0",
+          openPrice: String(open),
+          highPrice: String(Number(item.high24h) || last),
+          lowPrice: String(Number(item.low24h) || last),
+          volume: String(volume),
+          quoteVolume: String(quoteVolume),
+          openTime: now - 86400000,
+          closeTime: now,
+          firstId: 0,
+          lastId: 0,
+          count: 1,
+        }];
+      });
+
+      const result = requested?.length === 1 && single
+        ? rows[0] || null
+        : rows;
+      if (result == null || (Array.isArray(result) && result.length === 0)) {
+        lastDiagnostic = new URL(host).hostname + ":no matching OKX instruments";
+        continue;
+      }
+      return NextResponse.json(result, {
+        headers: {
+          "Cache-Control": "public, max-age=3, s-maxage=3",
+          "X-Content-Type-Options": "nosniff",
+          "X-Market-Data-Fallback": "OKX",
+        },
+      });
+    } catch (error) {
+      lastDiagnostic = new URL(host).hostname + ":" + (error instanceof Error ? error.name : "fetch-error");
+    }
+  }
+  console.warn("[chart-proxy] OKX ticker fallback unavailable", { exchange, path, lastDiagnostic });
+  return null;
+}
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ exchange: string; path: string[] }> },
@@ -145,6 +260,10 @@ export async function GET(
       });
       // Continue to the next explicitly configured official provider host.
     }
+  }
+  if ((exchange === "binance" || exchange === "binancef") && (lastStatus === 403 || lastStatus === 451 || lastStatus >= 500)) {
+    const fallback = await okxTickerFallback(exchange, path, request.nextUrl.searchParams);
+    if (fallback) return fallback;
   }
   const diagnostics = attemptDiagnostics.join(" | ");
   console.error("[chart-proxy] all upstream attempts failed", { exchange, diagnostics });
