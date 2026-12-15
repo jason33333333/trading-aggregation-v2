@@ -703,6 +703,41 @@ jobs:
             console.log("Verified OKX BTC-USDT 15m fallback candles:", p.data.length);
           ' "$body"
 
+          spot_body="$(mktemp)"
+          spot_url="$BASE_URL/api/chart-proxy/binance/api/v3/ticker/24hr?type=MINI&symbols=%5B%22BTCUSDT%22%2C%22ETHUSDT%22%2C%22SOLUSDT%22%5D"
+          spot_status="$(curl --silent --show-error --location --max-time 25 -o "$spot_body" -w '%{http_code}' "$spot_url" || true)"
+          if [ "$spot_status" != "200" ]; then
+            echo "::error::Binance spot ticker fallback returned HTTP $spot_status."
+            cat "$spot_body"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const rows = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (!Array.isArray(rows) || !["BTCUSDT","ETHUSDT","SOLUSDT"].every(s => rows.some(r => r.symbol === s && Number.isFinite(Number(r.lastPrice))))) {
+              throw new Error("OKX-backed Binance spot tickers are incomplete: " + JSON.stringify(rows));
+            }
+            console.log("Verified OKX-backed Binance spot tickers:", rows.map(r => r.symbol).join(", "));
+          ' "$spot_body"
+
+          futures_body="$(mktemp)"
+          futures_url="$BASE_URL/api/chart-proxy/binancef/fapi/v1/ticker/24hr?symbol=BTCUSDT"
+          futures_status="$(curl --silent --show-error --location --max-time 25 -o "$futures_body" -w '%{http_code}' "$futures_url" || true)"
+          if [ "$futures_status" != "200" ]; then
+            echo "::error::Binance Futures ticker fallback returned HTTP $futures_status."
+            cat "$futures_body"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (p.symbol !== "BTCUSDT" || !Number.isFinite(Number(p.lastPrice))) {
+              throw new Error("OKX-backed Binance Futures ticker is invalid: " + JSON.stringify(p));
+            }
+            console.log("Verified OKX-backed Binance Futures BTCUSDT ticker:", p.lastPrice);
+          ' "$futures_body"
+          rm -f "$spot_body" "$futures_body"
+
       - name: Verify same-origin Binance market data proxy
         run: |
           set -eu
