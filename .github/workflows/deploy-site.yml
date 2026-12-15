@@ -381,6 +381,23 @@ jobs:
           print(f"Verified {len(unique)} HTML-referenced Wickline stylesheet/script resources.")
           PY
 
+      - name: Verify site and Wickline favicon assets on the deployed Worker
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          for path in "/icon.svg" "/wickline/favicon.svg"; do
+            body="$(mktemp)"
+            status="$(curl --silent --show-error --location --max-time 20 -o "$body" -w '%{http_code}' "$BASE_URL$path" || true)"
+            if [ "$status" != "200" ] || [ ! -s "$body" ] || ! grep -qi '<svg' "$body"; then
+              echo "::error::Favicon asset $path failed validation (HTTP $status)."
+              head -c 1000 "$body"
+              rm -f "$body"
+              exit 1
+            fi
+            echo "Verified SVG favicon $path (HTTP 200)."
+            rm -f "$body"
+          done
+
       - name: Verify Turnstile on the deployed login page
         env:
           TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
