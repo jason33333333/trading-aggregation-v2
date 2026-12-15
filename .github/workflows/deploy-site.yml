@@ -224,7 +224,7 @@ class BinanceRegionalFallbackFeed {
           if "class BinanceRegionalFallbackFeed" not in feed:
               if fallback_anchor not in feed:
                   raise SystemExit("Binance regional fallback insertion anchor not found")
-              feed = feed.replace(fallback_anchor, fallback_patch + "\\n" + fallback_anchor, 1)
+              feed = feed.replace(fallback_anchor, fallback_patch + "\n" + fallback_anchor, 1)
           old_factory = "if (source === 'BINANCE' || source === 'BINANCEF') return new BinanceFeed(source, ticker, tf);"
           new_factory = "if (source === 'BINANCE' || source === 'BINANCEF') return new BinanceRegionalFallbackFeed(source, ticker, tf);"
           if old_factory in feed:
