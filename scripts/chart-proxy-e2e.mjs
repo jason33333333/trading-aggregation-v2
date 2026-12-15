@@ -131,6 +131,7 @@ try {
     page.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(message.text());
     });
+    await page.setExtraHTTPHeaders({ 'Accept': 'text/html', 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' });
     await page.addInitScript(() => { window.__TA_E2E__ = true; });
 
     const entry = {
