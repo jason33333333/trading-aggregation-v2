@@ -57,6 +57,10 @@ jobs:
           test -s .upstream/wickline/public/js/chart-view.js
           cp -L .upstream/wickline/public/js/chart-view.js public/wickline/js/chart-view.js
           test -s public/wickline/js/chart-view.js
+          # Explicitly materialize the confirmation-dialog module as a regular static asset.
+          test -s .upstream/wickline/public/js/confirm-dialog.js
+          cp -L .upstream/wickline/public/js/confirm-dialog.js public/wickline/js/confirm-dialog.js
+          test -s public/wickline/js/confirm-dialog.js
           cp .upstream/wickline/LICENSE public/wickline/LICENSE
           test -s public/wickline/index.html
           test -s public/wickline/LICENSE
