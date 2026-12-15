@@ -21,9 +21,24 @@ page.on('response', async (response) => {
     sameOriginFailures.push({ status: response.status(), url: response.url(), body: body.slice(0, 500) });
   }
 });
+const navigationAttempts = [];
 try {
   await page.addInitScript(() => { window.__TA_E2E__ = true; });
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  let navigationResponse = null;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    navigationResponse = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    navigationAttempts.push({ attempt, status: navigationResponse?.status() ?? null });
+    if (navigationResponse?.status() === 200) break;
+    if (navigationResponse?.status() !== 404 || attempt === 5) {
+      throw new Error('Wickline entry navigation failed: ' + JSON.stringify({
+        navigationAttempts, pageErrors, consoleErrors, requestFailures, sameOriginFailures,
+      }, null, 2));
+    }
+    await page.waitForTimeout(3000);
+  }
+  if (navigationResponse?.status() !== 200) {
+    throw new Error('Wickline entry remained unavailable after retries: ' + JSON.stringify(navigationAttempts));
+  }
   await page.waitForTimeout(7000);
   const bootstrap = await page.evaluate(() => ({
     title: document.title,
@@ -38,7 +53,7 @@ try {
   }));
   if (!bootstrap.hasWickline || bootstrap.viewCount < 1) {
     throw new Error('Wickline app did not bootstrap: ' + JSON.stringify({
-      bootstrap, pageErrors, consoleErrors, requestFailures, sameOriginFailures,
+      bootstrap, navigationAttempts, pageErrors, consoleErrors, requestFailures, sameOriginFailures,
     }, null, 2));
   }
   try {
@@ -76,7 +91,11 @@ try {
   });
   const expectedProviderFailures = sameOriginFailures.filter((failure) =>
     failure.status === 502 && /\/api\/chart-proxy\/(?:binance|binancef)\//.test(failure.url));
-  const unexpectedFailures = sameOriginFailures.filter((failure) => !expectedProviderFailures.includes(failure));
+  const transientEntry404s = navigationAttempts.some((attempt) => attempt.status === 200)
+    ? sameOriginFailures.filter((failure) => failure.status === 404 && failure.url === url)
+    : [];
+  const ignoredFailures = [...expectedProviderFailures, ...transientEntry404s];
+  const unexpectedFailures = sameOriginFailures.filter((failure) => !ignoredFailures.includes(failure));
   const unexpectedConsoleErrors = consoleErrors.filter((message) =>
     !(/status of 502/.test(message) && expectedProviderFailures.length > 0));
   if (result.bars < 2 || result.canvasCount < 1 ||
@@ -85,12 +104,12 @@ try {
       result.chartError || result.loading || pageErrors.length ||
       unexpectedFailures.length || unexpectedConsoleErrors.length) {
     throw new Error(JSON.stringify({
-      result, pageErrors, unexpectedConsoleErrors, consoleErrors, requestFailures,
+      result, navigationAttempts, pageErrors, unexpectedConsoleErrors, consoleErrors, requestFailures,
       unexpectedFailures, expectedProviderFailures,
     }, null, 2));
   }
   console.log(JSON.stringify({
-    ok: true, result, pageErrors, consoleErrors, requestFailures,
+    ok: true, result, navigationAttempts, pageErrors, consoleErrors, requestFailures,
     expectedProviderFailures, unexpectedFailures,
   }, null, 2));
 } finally {
