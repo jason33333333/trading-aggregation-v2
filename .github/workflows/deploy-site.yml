@@ -370,7 +370,7 @@ jobs:
           BODY="$(mktemp)"
           STATUS="000"
           for attempt in $(seq 1 12); do
-            STATUS="$(curl -sS -L --max-time 20 -H 'Accept: text/html' -o "$BODY" -w '%{http_code}' "$BASE/wickline?__ta_root_route_smoke=$(date +%s%N)" || true)"
+            STATUS="$(curl -sS -L --max-time 20 -H 'Accept: text/html' -o "$BODY" -w '%{http_code}' "$BASE/wickline" || true)"
             if [ "$STATUS" = "200" ] && grep -qiE '<!doctype html|<html' "$BODY"; then
               echo "Clean /wickline root URL returned HTTP 200 HTML with Accept: text/html (attempt $attempt)."
               rm -f "$BODY"

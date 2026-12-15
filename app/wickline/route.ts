@@ -23,12 +23,12 @@ async function serveWicklineIndex(request: Request) {
   // Match the catch-all asset route and request the exact static object.
   const assetRequest = new Request("https://assets.local/wickline/index.html", {
     method: request.method,
-    headers: { Accept: "*/*" },
+    headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
   });
   const response = await assets.fetch(assetRequest);
   const headers = new Headers(response.headers);
   headers.set("X-Wickline-Asset-Route", "worker-assets-binding-index");
-  headers.set("Cache-Control", "no-cache");
+  headers.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
 
   if (!response.ok) {
     console.error("[wickline-assets] index lookup failed", {
