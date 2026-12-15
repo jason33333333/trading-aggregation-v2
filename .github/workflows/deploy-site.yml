@@ -252,41 +252,37 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify deployed Wickline entry and static assets
+      - name: Verify legacy Wickline API compatibility routes
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          for asset in "index.html" "js/app.js" "css/style.css" "css/wickline-options.css"; do
-            body="$(mktemp)"
-            headers="$(mktemp)"
-            status="$(curl --silent --show-error --location --max-time 20 -D "$headers" -o "$body" -w '%{http_code}' "$BASE_URL/wickline/$asset" || true)"
-            if [ "$status" != "200" ]; then
-              echo "::error::Deployed Wickline asset /wickline/$asset returned HTTP $status."
-              echo "--- response headers ---"
-              cat "$headers"
-              echo "--- response body ---"
-              head -c 2000 "$body"
-              rm -f "$body" "$headers"
-              exit 1
-            fi
-            case "$asset" in
-              index.html)
-                grep -qi '<!doctype html' "$body" || { echo "::error::Wickline entry did not return an HTML document: $asset"; head -c 2000 "$body"; rm -f "$body" "$headers"; exit 1; }
-                grep -q '<base href="/wickline/">' "$body" || { echo "::error::Wickline base path missing: $asset"; rm -f "$body" "$headers"; exit 1; }
-                ;;
-              js/app.js)
-                grep -q 'const EMBED = ' "$body" || { echo "::error::Embedded mode code missing from app.js"; rm -f "$body" "$headers"; exit 1; }
-                ;;
-              css/style.css)
-                grep -q 'font-family' "$body" || { echo "::error::Wickline stylesheet content missing"; rm -f "$body" "$headers"; exit 1; }
-                ;;
-              css/wickline-options.css)
-                grep -qi 'option' "$body" || { echo "::error::Wickline options stylesheet content missing"; rm -f "$body" "$headers"; exit 1; }
-                ;;
-            esac
-            echo "Verified /wickline/$asset (HTTP 200; content validated)."
-            rm -f "$body" "$headers"
-          done
+          health="$(mktemp)"
+          chart="$(mktemp)"
+          trap 'rm -f "$health" "$chart"' EXIT
+          health_status="$(curl --silent --show-error --location --retry 12 --retry-delay 5 --retry-all-errors --max-time 20 -o "$health" -w '%{http_code}' "$BASE_URL/wickline/api/health")"
+          if [ "$health_status" != "200" ]; then
+            echo "::error::Legacy Wickline health URL returned HTTP $health_status."
+            cat "$health"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (p.app === "wickline" || p.mode !== "static") throw new Error("Compatibility health route must select static mode: " + JSON.stringify(p));
+            console.log("Verified legacy Wickline health URL returns static mode.");
+          ' "$health"
+          chart_status="$(curl --silent --show-error --location --retry 12 --retry-delay 5 --retry-all-errors --max-time 30 -o "$chart" -w '%{http_code}' "$BASE_URL/wickline/api/yahoo/chart?symbol=GC%3DF&tf=15m")"
+          if [ "$chart_status" != "200" ]; then
+            echo "::error::Legacy Wickline Yahoo URL returned HTTP $chart_status."
+            cat "$chart"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (p.meta?.symbol !== "GC=F" || !Array.isArray(p.bars) || p.bars.length < 1) throw new Error("Legacy Yahoo route returned no GC=F candles");
+            console.log("Verified legacy Wickline Yahoo URL returns", p.bars.length, "GC=F candles.");
+          ' "$chart"
 
       - name: Verify Wickline assets on the deployed Worker
         run: |
