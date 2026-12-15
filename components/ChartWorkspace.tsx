@@ -165,7 +165,7 @@ export function ChartWorkspace() {
           </div>
         </div>
         <iframe key={chartSrc} title="Wickline 多市场行情图表" src={chartSrc}
-          loading="eager" allow="clipboard-write; fullscreen" allowFullScreen
+          loading="eager" allow="clipboard-write" allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
           style={{ display: "block", width: "100%", height: "min(82vh, 980px)", minHeight: 680, border: 0, background: "#101318" }} />
       </section>
