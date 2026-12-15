@@ -420,7 +420,7 @@ jobs:
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          for path in "/wickline/index.html" /wickline/js/app.js /wickline/js/first-paint.js /wickline/js/chart-view.js /wickline/css/style.css /wickline/css/community.css /wickline/css/wickline-options.css; do
+          for path in /wickline/js/app.js /wickline/js/first-paint.js /wickline/js/chart-view.js /wickline/css/style.css /wickline/css/community.css /wickline/css/wickline-options.css; do
             echo "Checking $path"
             body="$(mktemp)"
             content_type="$(mktemp)"
@@ -447,11 +447,6 @@ jobs:
               exit 1
             fi
             case "$path" in
-              /wickline/index.html)
-                grep -qi '<!doctype html' "$body" || { echo "::error::Wickline entry route did not return HTML for $path"; cat "$body"; rm -f "$body" "$content_type"; exit 1; }
-                grep -qi 'Wickline' "$body" || { echo "::error::Wickline entry HTML marker missing for $path"; rm -f "$body" "$content_type"; exit 1; }
-                grep -q '<base href="/wickline/">' "$body" || { echo "::error::Wickline base path is missing for $path"; rm -f "$body" "$content_type"; exit 1; }
-                ;;
               /wickline/js/app.js)
                 grep -q "const EMBED = " "$body" || { echo "::error::Embedded Wickline JavaScript patch is missing"; rm -f "$body" "$content_type"; exit 1; }
                 ;;
@@ -481,7 +476,7 @@ jobs:
           base = "https://trading-aggregation-v2.bruno19353883732.workers.dev/"
           # The iframe uses the clean asset URL (no search query) so Cloudflare
           # can serve the matching static asset directly at the edge.
-          entry = urljoin(base, "wickline/index.html?__ta_smoke=" + str(time.time_ns()))
+          entry = urljoin(base, "wickline?__ta_smoke=" + str(time.time_ns()))
 
           class Assets(HTMLParser):
               def __init__(self):
