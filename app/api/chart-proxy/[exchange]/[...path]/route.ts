@@ -77,6 +77,9 @@ async function okxTickerFallback(
   // by the Cloudflare Worker egress region (HTTP 530).
   const providers = [
     { name: "Bybit", hosts: ["https://api.bybit.com", "https://api.bytick.com"] },
+    // Kraken's public spot ticker is an independent third-party fallback when
+    // both Bybit and OKX are blocked at the Cloudflare Worker egress edge.
+    { name: "Kraken", hosts: ["https://api.kraken.com"] },
     { name: "OKX", hosts: ["https://www.okx.com", "https://aws.okx.com"] },
   ];
   let lastDiagnostic = "no response";
@@ -91,7 +94,58 @@ async function okxTickerFallback(
           const base = symbol.slice(0, -quote.length);
           let item: any = null;
 
-          if (provider.name === "Bybit") {
+          if (provider.name === "Kraken") {
+            // Kraken spot has no USDⓈ-M perpetual equivalent; never relabel
+            // spot prices as futures. BTC is represented as XBT by Kraken.
+            if (futures) continue;
+            const krakenBase = base === "BTC" ? "XBT" : base;
+            const url = new URL("/0/public/Ticker", host);
+            url.searchParams.set("pair", krakenBase + quote);
+            const response = await fetch(url, {
+              headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+              signal: AbortSignal.timeout(9000),
+              cache: "no-store",
+            });
+            const payload = await response.json().catch(() => null) as any;
+            const item = payload?.error?.length === 0 && payload?.result
+              ? Object.values(payload.result)[0] as any
+              : null;
+            if (!response.ok || !item) {
+              lastDiagnostic = provider.name + ":" + new URL(host).hostname + ":" + krakenBase + quote + " HTTP_" + response.status + " " + String(payload?.error?.[0] ?? "no-data");
+              throw new Error(lastDiagnostic);
+            }
+            const last = Number(item.c?.[0]);
+            const open = Number(item.o);
+            if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) continue;
+            if (isPrice) {
+              rows.push({ symbol, price: String(last) });
+            } else {
+              const now = Date.now();
+              rows.push({
+                symbol,
+                priceChange: String(last - open),
+                priceChangePercent: String(((last - open) / open) * 100),
+                weightedAvgPrice: String(Number(item.p?.[1]) || last),
+                prevClosePrice: String(open),
+                lastPrice: String(last),
+                lastQty: String(Number(item.c?.[1]) || 0),
+                bidPrice: String(Number(item.b?.[0]) || last),
+                bidQty: String(Number(item.b?.[1]) || 0),
+                askPrice: String(Number(item.a?.[0]) || last),
+                askQty: String(Number(item.a?.[1]) || 0),
+                openPrice: String(open),
+                highPrice: String(Number(item.h?.[1]) || last),
+                lowPrice: String(Number(item.l?.[1]) || last),
+                volume: String(Number(item.v?.[1]) || 0),
+                quoteVolume: String((Number(item.v?.[1]) || 0) * last),
+                openTime: now - 86400000,
+                closeTime: now,
+                firstId: 0,
+                lastId: 0,
+                count: Number(item.t?.[1]) || 1,
+              });
+            }
+          } else if (provider.name === "Bybit") {
             const url = new URL("/v5/market/tickers", host);
             url.searchParams.set("category", futures ? "linear" : "spot");
             url.searchParams.set("symbol", symbol);
