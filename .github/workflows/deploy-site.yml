@@ -395,8 +395,8 @@ jobs:
           base = "https://trading-aggregation-v2.bruno19353883732.workers.dev/wickline/"
           pending = deque([urljoin(base, "js/app.js")])
           seen = set()
-          import_re = re.compile(r"""(?:\\bimport\\s*(?:[^'";]*?\\sfrom\\s*)?|\\bexport\\s+[^'";]*?\\sfrom\\s*)['"]([^'"]+)['"]""")
-          worker_re = re.compile(r"""new\\s+URL\\(\\s*['"]([^'"]+)['"]\\s*,\\s*import\\.meta\\.url\\s*\\)""")
+          import_re = re.compile(r"""(?:\bimport\s*(?:[^'";]*?\sfrom\s*)?|\bexport\s+[^'";]*?\sfrom\s*)['"]([^'"]+)['"]""")
+          worker_re = re.compile(r"""new\s+URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)""")
 
           def get(url):
               req = Request(url, headers={"User-Agent": "TradingAggregation-ModuleGraphCheck/1.0", "Cache-Control": "no-cache"})
