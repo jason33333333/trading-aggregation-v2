@@ -434,6 +434,13 @@ jobs:
           print(f"Verified {len(seen)} recursively imported Wickline JavaScript modules/workers from the live deployment.")
           PY
 
+      - name: Verify Wickline chart renders in headless Chromium
+        run: |
+          set -eu
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+          node scripts/wickline-browser-smoke.mjs
+
       - name: Verify site and Wickline favicon assets on the deployed Worker
         run: |
           set -eu
