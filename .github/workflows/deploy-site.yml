@@ -85,6 +85,29 @@ jobs:
               raise SystemExit("Wickline embed patch verification failed")
           app.write_text(js)
 
+          # This deployment serves Wickline as a static app under /wickline/, not as
+          # a standalone Wickline Node server. Do not probe /wickline/api/health:
+          # there is no such backend route, and the 404 pollutes the browser console.
+          env_js = Path("public/wickline/js/env.js")
+          env_source = env_js.read_text()
+          env_anchor = """export function dataMode() {
+            if (!detecting) {"""
+          env_patch = """export function dataMode() {
+            if (!detecting) {
+              if (typeof location !== 'undefined' && location.pathname.startsWith('/wickline/')) {
+                mode = 'static';
+                features = [];
+                detecting = Promise.resolve(mode);
+                return detecting;
+              }"""
+          if env_anchor in env_source:
+              env_source = env_source.replace(env_anchor, env_patch, 1)
+          elif "location.pathname.startsWith('/wickline/')" not in env_source:
+              raise SystemExit("Wickline dataMode health-check patch anchor not found")
+          if "location.pathname.startsWith('/wickline/')" not in env_source:
+              raise SystemExit("Wickline static-mode patch verification failed")
+          env_js.write_text(env_source)
+
           # Route browser REST requests through our same-origin, allowlisted Worker API.
           # Keep WebSocket URLs untouched: only HTTP REST endpoints need CORS mediation.
           proxy_rewrites = {
@@ -114,7 +137,7 @@ jobs:
               raise SystemExit("Wickline YahooFeed.loadInitial anchor not found")
           feed = feed.replace(yahoo_load_anchor, yahoo_load_patch, 1)
           old_res = "    const res = this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);"
-          new_res = "    const res = gcFuturesProxy ? await getJson(apiUrl('api/yahoo/chart?symbol=GC%3DF&tf=' + encodeURIComponent(this.tf.id))) : this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);"
+          new_res = "    const res = gcFuturesProxy ? await getJson('/api/yahoo/chart?symbol=GC%3DF&tf=' + encodeURIComponent(this.tf.id)) : this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);"
           if old_res not in feed:
               raise SystemExit("Wickline Yahoo history request anchor not found")
           feed = feed.replace(old_res, new_res, 1)
@@ -123,8 +146,10 @@ jobs:
               raise SystemExit("Wickline Yahoo history pagination anchor not found")
           feed = feed.replace(old_full, "      this.canLoadMore = gcFuturesProxy ? false : res.full;", 1)
           Path("public/wickline/js/datafeed.js").write_text(feed)
-          if "gcFuturesProxy ? await getJson(apiUrl(" not in feed:
-              raise SystemExit("GC=F Yahoo proxy patch verification failed")
+          if "gcFuturesProxy ? await getJson('/api/yahoo/chart?" not in feed:
+              raise SystemExit("GC=F Yahoo proxy path must be rooted at the host origin")
+          if "location.pathname.startsWith('/wickline/')" not in env_source:
+              raise SystemExit("Wickline must not probe a nonexistent /wickline/api/health endpoint")
           if "https://api.bybit.com" in exchanges or "https://www.okx.com" in exchanges:
               raise SystemExit("Wickline crypto exchange REST hosts were not fully proxied")
           if "https://data-api.binance.vision" in feed or "https://fapi.binance.com" in feed:
