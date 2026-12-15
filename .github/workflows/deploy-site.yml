@@ -106,6 +106,25 @@ jobs:
 
           exchanges = Path("public/wickline/js/crypto-exchanges.js").read_text()
           feed = Path("public/wickline/js/datafeed.js").read_text()
+          # GC=F is a COMEX gold-futures contract. Do not route its history through
+          # Twelve Data's XAU/USD spot mapping; use the site's allowlisted Yahoo proxy.
+          yahoo_load_anchor = "    this.server = (await dataMode()) === 'server';\n    // Twelve Data history (static site) is regular-session only"
+          yahoo_load_patch = "    const gcFuturesProxy = this.ticker === 'GC=F';\n    this.server = (await dataMode()) === 'server';\n    // Twelve Data history (static site) is regular-session only"
+          if yahoo_load_anchor not in feed:
+              raise SystemExit("Wickline YahooFeed.loadInitial anchor not found")
+          feed = feed.replace(yahoo_load_anchor, yahoo_load_patch, 1)
+          old_res = "    const res = this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);"
+          new_res = "    const res = gcFuturesProxy ? await getJson(apiUrl('api/yahoo/chart?symbol=GC%3DF&tf=' + encodeURIComponent(this.tf.id))) : this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);"
+          if old_res not in feed:
+              raise SystemExit("Wickline Yahoo history request anchor not found")
+          feed = feed.replace(old_res, new_res, 1)
+          old_full = "      this.canLoadMore = res.full;"
+          if old_full not in feed:
+              raise SystemExit("Wickline Yahoo history pagination anchor not found")
+          feed = feed.replace(old_full, "      this.canLoadMore = gcFuturesProxy ? false : res.full;", 1)
+          Path("public/wickline/js/datafeed.js").write_text(feed)
+          if "gcFuturesProxy ? await getJson(apiUrl(" not in feed:
+              raise SystemExit("GC=F Yahoo proxy patch verification failed")
           if "https://api.bybit.com" in exchanges or "https://www.okx.com" in exchanges:
               raise SystemExit("Wickline crypto exchange REST hosts were not fully proxied")
           if "https://data-api.binance.vision" in feed or "https://fapi.binance.com" in feed:
@@ -414,6 +433,29 @@ jobs:
             exit 1
           fi
           echo "Verified the deployed /login HTML and its live browser assets contain the Turnstile-enabled component and configured public key."
+
+      - name: Verify real Yahoo GC=F futures candles for supported timeframes
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          for tf in 1m 5m 15m 30m 1h; do
+            body="$(mktemp)"
+            status="$(curl --silent --show-error --location --max-time 25 -o "$body" -w '%{http_code}' "$BASE_URL/api/yahoo/chart?symbol=GC%3DF&tf=$tf" || true)"
+            if [ "$status" != "200" ]; then
+              echo "::error::Yahoo GC=F $tf history endpoint returned HTTP $status."
+              cat "$body"
+              rm -f "$body"
+              exit 1
+            fi
+            TF="$tf" node -e '
+              const fs = require("node:fs");
+              const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (p.meta?.symbol !== "GC=F" || !Array.isArray(p.bars) || p.bars.length < 1) throw new Error("No GC=F futures candles");
+              if (!p.bars.every(b => [b.time,b.utcTime,b.open,b.high,b.low,b.close].every(Number.isFinite) && b.close > 0 && b.high >= b.low)) throw new Error("Invalid OHLC/time fields");
+              console.log("Verified", process.env.TF, p.bars.length, "Yahoo GC=F futures candles from", p.meta.exchange, p.meta.exchangeTz);
+            ' "$body"
+            rm -f "$body"
+          done
 
       - name: Verify same-origin Binance market data proxy
         run: |
