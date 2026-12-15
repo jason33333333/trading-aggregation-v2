@@ -160,6 +160,77 @@ jobs:
           if old_full not in feed:
               raise SystemExit("Wickline Yahoo history pagination anchor not found")
           feed = feed.replace(old_full, "      this.canLoadMore = gcFuturesProxy ? false : res.full;", 1)
+          # If Binance is region-blocked at the Worker egress, preserve the requested
+          # Binance symbol but transparently load equivalent OKX spot/swap candles.
+          fallback_anchor = "export function createFeed(symbol, tf) {"
+          fallback_patch = r"""
+class BinanceRegionalFallbackFeed {
+  constructor(src, ticker, tf) {
+    this.src = src;
+    this.ticker = ticker.toUpperCase();
+    this.tf = tf;
+    this.primary = new BinanceFeed(src, ticker, tf);
+    this.fallback = null;
+  }
+  get active() { return this.fallback || this.primary; }
+  get canLoadMore() { return this.active.canLoadMore; }
+  get pendingAsk() { return this.active.pendingAsk; }
+  get shift() { return this.active.shift; }
+  get loadWindow() {
+    const feed = this.active;
+    return typeof feed.loadWindow === 'function' ? feed.loadWindow.bind(feed) : undefined;
+  }
+  async loadInitial() {
+    try {
+      const result = await this.primary.loadInitial();
+      if (Array.isArray(result.bars) && result.bars.length >= 2) return result;
+      throw Object.assign(new Error('Binance returned no usable candles'), { status: 502 });
+    } catch (primaryError) {
+      const message = primaryError?.message || String(primaryError);
+      const status = Number(primaryError?.status);
+      const unavailable = [403, 451, 502].includes(status) ||
+        /geo.?restrict|region|HTTP_403|HTTP_451|temporarily unavailable|no usable candles/i.test(message);
+      if (!unavailable) throw primaryError;
+      const quote = ['USDT', 'USDC'].find((q) => this.ticker.endsWith(q) && this.ticker.length > q.length);
+      if (!quote) throw primaryError;
+      const base = this.ticker.slice(0, -quote.length);
+      const backupSource = this.src === 'BINANCEF' ? 'OKXF' : 'OKX';
+      const backup = new ExchangeFeed(backupSource, base + '-' + quote, this.tf);
+      try {
+        const result = await backup.loadInitial();
+        if (!Array.isArray(result.bars) || result.bars.length < 2) throw new Error('OKX returned fewer than two candles');
+        this.fallback = backup;
+        result.meta = {
+          ...result.meta,
+          symbol: this.ticker,
+          exchange: backupSource === 'OKXF' ? 'OKX Futures (regional fallback)' : 'OKX (regional fallback)',
+        };
+        return result;
+      } catch (backupError) {
+        backup.close();
+        throw new Error('Binance is unavailable from this server region (' + message + '); OKX fallback failed (' + (backupError?.message || backupError) + ')');
+      }
+    }
+  }
+  loadOlder(firstTime, options) { return this.active.loadOlder(firstTime, options); }
+  loadWindow(from, count) {
+    const feed = this.active;
+    return typeof feed.loadWindow === 'function' ? feed.loadWindow(from, count) : Promise.resolve(null);
+  }
+  subscribe(options) { return this.active.subscribe(options); }
+  close() { this.primary.close(); this.fallback?.close(); }
+}
+"""
+          if "class BinanceRegionalFallbackFeed" not in feed:
+              if fallback_anchor not in feed:
+                  raise SystemExit("Binance regional fallback insertion anchor not found")
+              feed = feed.replace(fallback_anchor, fallback_patch + "\\n" + fallback_anchor, 1)
+          old_factory = "if (source === 'BINANCE' || source === 'BINANCEF') return new BinanceFeed(source, ticker, tf);"
+          new_factory = "if (source === 'BINANCE' || source === 'BINANCEF') return new BinanceRegionalFallbackFeed(source, ticker, tf);"
+          if old_factory in feed:
+              feed = feed.replace(old_factory, new_factory, 1)
+          if new_factory not in feed or "OKX (regional fallback)" not in feed:
+              raise SystemExit("Binance regional fallback factory verification failed")
           Path("public/wickline/js/datafeed.js").write_text(feed)
           if "gcFuturesProxy ? await getJson('/api/yahoo/chart?" not in feed:
               raise SystemExit("GC=F Yahoo proxy path must be rooted at the host origin")
@@ -569,6 +640,29 @@ jobs:
             ' "$body"
             rm -f "$body"
           done
+
+      - name: Verify OKX regional fallback market data
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          url="$BASE_URL/api/chart-proxy/okx/api/v5/market/candles?instId=BTC-USDT&bar=15m&limit=3"
+          status="$(curl --silent --show-error --location --retry 3 --retry-delay 3 --max-time 25 -o "$body" -w '%{http_code}' "$url" || true)"
+          if [ "$status" != "200" ]; then
+            echo "::error::OKX fallback candles returned HTTP $status."
+            cat "$body"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (p.code !== "0" || !Array.isArray(p.data) || p.data.length < 2 ||
+                !p.data[0].slice(0, 5).every((v) => Number.isFinite(Number(v)))) {
+              throw new Error("OKX fallback returned no valid BTC-USDT candles: " + JSON.stringify(p));
+            }
+            console.log("Verified OKX BTC-USDT 15m fallback candles:", p.data.length);
+          ' "$body"
 
       - name: Verify same-origin Binance market data proxy
         run: |
