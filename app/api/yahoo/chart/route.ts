@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-const SYMBOL = "GC=F";
+const ALLOWED_SYMBOLS = new Set(["GC=F", "XAUUSD=X"]);
 const TIMEFRAMES: Record<string, { interval: string; range: string; spacing: number }> = {
   "1m": { interval: "1m", range: "7d", spacing: 60 },
   "5m": { interval: "5m", range: "60d", spacing: 300 },
@@ -68,9 +68,9 @@ export async function GET(request: NextRequest) {
   const timeframe = request.nextUrl.searchParams.get("tf") || "15m";
 
   // This first integration intentionally serves only the COMEX gold-futures ticker.
-  if (symbol !== SYMBOL) return error("Only GC=F futures history is enabled", 403);
+  if (!ALLOWED_SYMBOLS.has(symbol)) return error("Unsupported Yahoo Finance symbol", 403);
   const config = TIMEFRAMES[timeframe];
-  if (!config) return error("Unsupported GC=F timeframe", 400);
+  if (!config) return error("Unsupported Yahoo Finance timeframe", 400);
 
   const query = new URLSearchParams({ range: config.range, interval: config.interval, includePrePost: "false" });
   const path = `/v8/finance/chart/${encodeURIComponent(SYMBOL)}?${query.toString()}`;
@@ -94,7 +94,7 @@ export async function GET(request: NextRequest) {
 
       const result = payload?.chart?.result?.[0];
       if (!result) {
-        lastError = payload?.chart?.error?.description || "Yahoo Finance returned no GC=F chart result";
+        lastError = payload?.chart?.error?.description || "Yahoo Finance returned no chart result";
         continue;
       }
 
@@ -121,18 +121,18 @@ export async function GET(request: NextRequest) {
       }
 
       if (!bars.length) {
-        lastError = "Yahoo Finance returned GC=F metadata but no complete OHLC candles";
+        lastError = "Yahoo Finance returned metadata but no complete OHLC candles";
         continue;
       }
 
       const meta = result.meta || {};
       return NextResponse.json({
         meta: {
-          symbol: SYMBOL,
-          name: meta.longName || meta.shortName || "Gold Futures",
+          symbol,
+          name: meta.longName || meta.shortName || (symbol === "GC=F" ? "Gold Futures" : "Gold Spot"),
           currency: meta.currency || "USD",
           exchange: meta.fullExchangeName || meta.exchangeName || "COMEX",
-          type: meta.instrumentType || "FUTURE",
+          type: meta.instrumentType || (symbol === "GC=F" ? "FUTURE" : "CURRENCY"),
           precision: Number.isInteger(meta.priceHint) ? meta.priceHint : 2,
           price: Number.isFinite(meta.regularMarketPrice) ? meta.regularMarketPrice : bars[bars.length - 1].close,
           tzOffset: Number.isFinite(meta.gmtoffset) ? meta.gmtoffset : 0,
@@ -140,7 +140,7 @@ export async function GET(request: NextRequest) {
           sessionOpen: null,
         },
         bars,
-        source: "Yahoo Finance GC=F futures",
+        source: "Yahoo Finance " + symbol,
         timeframe,
       }, {
         headers: {
@@ -153,6 +153,6 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  console.error("[yahoo-gc-proxy] upstream unavailable", { timeframe, message: lastError });
-  return error(`GC=F futures data temporarily unavailable: ${lastError}`, 502);
+  console.error("[yahoo-gold-proxy] upstream unavailable", { symbol, timeframe, message: lastError });
+  return error("Yahoo Finance " + symbol + " data temporarily unavailable: " + lastError, 502);
 }
