@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-main-site
+  group: deploy-main-site-api-fixes
   cancel-in-progress: true
 
 jobs:
