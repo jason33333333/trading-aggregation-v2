@@ -88,6 +88,41 @@ async function reviewEvidence(formData: FormData) {
   redirect("/admin/platforms?result=evidence_reviewed");
 }
 
+async function reviewRegulatoryRecord(formData: FormData) {
+  "use server";
+  const { db, user } = await requireStaff();
+  const recordId = String(formData.get("record_id") || "");
+  const platformId = String(formData.get("platform_id") || "");
+  const decision = String(formData.get("decision") || "");
+  if (!recordId || !platformId || !["verified","corroborated","unverified"].includes(decision)) redirect("/admin/platforms?result=invalid");
+  const { data: record, error: readError } = await db.from("platform_regulatory_records")
+    .select("id,entity_name,regulator_name,registration_number,register_url,record_status")
+    .eq("id",recordId).eq("platform_id",platformId).maybeSingle();
+  if (readError || !record) redirect("/admin/platforms?result=license_record_error");
+  if (decision === "verified") {
+    let validOfficialRecord = false;
+    try {
+      const url = new URL(record.register_url || "");
+      validOfficialRecord = url.protocol === "https:" && !!record.entity_name?.trim() &&
+        !!record.regulator_name?.trim() && !!record.registration_number?.trim() &&
+        record.record_status === "active";
+    } catch {}
+    if (!validOfficialRecord) redirect("/admin/platforms?result=license_record_incomplete");
+  }
+  const now = new Date().toISOString();
+  const { error } = await db.from("platform_regulatory_records").update({
+    verification_status:decision, checked_at:now, source_checked_at:now,
+    reviewed_by:user.id, reviewed_at:now, updated_at:now
+  }).eq("id",recordId).eq("platform_id",platformId);
+  if (error) {
+    console.error("[platform admin] regulatory review failed",{code:error.code,message:error.message});
+    redirect("/admin/platforms?result=license_record_error");
+  }
+  await db.from("admin_audit_logs").insert({actor_id:user.id,action:"platform_license_record_reviewed",target_type:"platform_regulatory_record",target_id:recordId,details:{platform_id:platformId,decision}});
+  revalidatePath("/admin/platforms"); revalidatePath("/platforms");
+  redirect("/admin/platforms?result=license_record_reviewed");
+}
+
 async function updatePlatform(formData: FormData) {
   "use server";
   const { db, user } = await requireStaff();
@@ -96,9 +131,10 @@ async function updatePlatform(formData: FormData) {
   const note = String(formData.get("note") || "").trim().slice(0,1000);
   if (!id || !["under_review","partially_verified","verified","unverified","unpublish"].includes(decision)) redirect("/admin/platforms?result=invalid");
   if (decision === "verified") {
-    const { data: evidence, error: evidenceError } = await db.from("platform_evidence").select("id")
-      .eq("platform_id",id).eq("verification_status","verified").limit(1);
-    if (evidenceError || !evidence?.length) redirect("/admin/platforms?result=evidence_required");
+    const { data: licenseRecords, error: licenseError } = await db.from("platform_regulatory_records")
+      .select("id").eq("platform_id",id).eq("record_status","active")
+      .eq("verification_status","verified").limit(1);
+    if (licenseError || !licenseRecords?.length) redirect("/admin/platforms?result=license_required");
   }
   const update: Record<string, unknown> = { updated_by:user.id };
   if (decision === "unpublish") update.published = false;
@@ -124,11 +160,16 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
     .select("id,name,name_en,slug,category,region,verification_status,published,last_verified_at,website_url,created_at")
     .order("updated_at",{ascending:false}).limit(200);
   const evidenceByPlatform = new Map<string, any[]>();
+  const regulatoryByPlatform = new Map<string, any[]>();
   for (const p of platforms ?? []) {
-    const {data} = await db.from("platform_evidence")
-      .select("id,evidence_type,title,source_name,source_url,verification_status,observed_at,reviewed_at")
-      .eq("platform_id",p.id).order("observed_at",{ascending:false}).limit(30);
-    evidenceByPlatform.set(p.id,data ?? []);
+    const [{data:evidenceData},{data:regulatoryData}] = await Promise.all([
+      db.from("platform_evidence").select("id,evidence_type,title,source_name,source_url,verification_status,observed_at,reviewed_at")
+        .eq("platform_id",p.id).order("observed_at",{ascending:false}).limit(30),
+      db.from("platform_regulatory_records").select("id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,verification_status,checked_at")
+        .eq("platform_id",p.id).order("checked_at",{ascending:false}).limit(20)
+    ]);
+    evidenceByPlatform.set(p.id,evidenceData ?? []);
+    regulatoryByPlatform.set(p.id,regulatoryData ?? []);
   }
   const messages:Record<string,string>={
     created:"档案已创建，当前为未核验草稿。",updated:"档案状态已更新。",
@@ -138,12 +179,16 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
     evidence_error:"证据保存或审核失败，请检查数据库权限和日志。",
     evidence_created:"证据已登记，当前仍为未核验状态。",
     evidence_reviewed:"证据核验状态已更新。",
-    evidence_required:"不能公开平台档案：至少需要一条已由工作人员核验为“verified”的证据。"
+    evidence_required:"发布需要核验依据。",
+    license_required:"不能按“官方牌照已核验”发布：请先核对并审核通过一条有效、官方来源的持牌法律实体记录。没有用户数或交易量不影响发布。",
+    license_record_reviewed:"监管牌照记录审核状态已更新。",
+    license_record_incomplete:"不能标记为已核验：必须有有效状态、法律实体、监管机构、牌照编号和 HTTPS 官方登记来源。",
+    license_record_error:"监管牌照记录审核失败，请检查数据库权限和日志。"
   };
   const typeLabels:Record<string,string>={regulation:"监管注册",fees:"费用",spread:"点差",slippage:"滑点",withdrawal:"出入金",complaint:"投诉",news:"新闻",company:"公司实体",other:"其他"};
   return <main className="container content-page">
     <p><a href="/admin">← 返回管理控制台</a></p>
-    <div className="admin-heading"><div><span className="section-kicker">PLATFORM RESEARCH</span><h1>全球平台档案管理</h1><p className="muted">建立档案、登记来源证据、逐条核验并控制公开状态。审核通过不代表投资推荐。</p></div><span className="tag">管理员 / 审核员</span></div>
+    <div className="admin-heading"><div><span className="section-kicker">PLATFORM RESEARCH</span><h1>全球平台档案管理</h1><p className="muted">以政府/法定监管机构登记的有效牌照作为公开核验门槛；用户数、交易量等经营数据缺失不阻止发布，缺失项在前台标注“未公开/暂无可核验数据”。</p></div><span className="tag">管理员 / 审核员</span></div>
     {result&&messages[result]&&<div className="notice" role="status">{messages[result]}</div>}
     {error&&<div className="notice">读取平台档案失败：{error.message}</div>}
     <section className="card"><h2>新增平台档案</h2><p className="muted">新档案默认不公开、未核验。不要填写推测的监管或费用信息。</p>
@@ -157,6 +202,18 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
       const evidence=evidenceByPlatform.get(p.id)??[];
       return <article className="card" key={p.id}>
         <span className="tag">{p.category} · {p.region||"地区待补充"}</span><h3>{p.name}{p.name_en&&<small> / {p.name_en}</small>}</h3><p className="muted">/{p.slug} · {p.verification_status} · {p.published?"公开":"未公开"}</p>{p.website_url&&<p><a href={p.website_url} target="_blank" rel="noreferrer">官网来源 ↗</a></p>}
+        <h4>政府监管牌照记录（{(regulatoryByPlatform.get(p.id)??[]).length}）</h4>
+        {!(regulatoryByPlatform.get(p.id)??[]).length&&<p className="muted">暂无结构化牌照记录。请先由官方监管来源采集并登记；不得仅凭品牌名称推定持牌。</p>}
+        {(regulatoryByPlatform.get(p.id)??[]).map(record=><div className="notice" key={record.id}>
+          <strong>{record.entity_name}</strong>
+          <p className="muted">{record.regulator_name} · {record.jurisdiction} · 牌照/登记编号：{record.registration_number||"缺失"} · 状态：{record.record_status} · 核验：{record.verification_status}</p>
+          <p>{record.authorization_scope||"授权范围未说明"} · <a href={record.register_url} target="_blank" rel="noreferrer">打开监管机构登记来源 ↗</a></p>
+          <form action={reviewRegulatoryRecord} className="form"><input type="hidden" name="record_id" value={record.id}/><input type="hidden" name="platform_id" value={p.id}/><div className="actions">
+            <button className="btn" name="decision" value="verified">确认官方有效牌照</button>
+            <button className="btn secondary" name="decision" value="corroborated">交叉印证</button>
+            <button className="btn secondary" name="decision" value="unverified">重置待核验</button>
+          </div></form>
+        </div>)}
         <h4>证据档案（{evidence.length}）</h4>
         {!evidence.length&&<p className="muted">尚无证据。登记官方监管名录、平台法律文件、费用页面等可追溯来源。</p>}
         {evidence.map(item=><div className="notice" key={item.id}>
@@ -182,7 +239,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
         <form action={updatePlatform} className="form"><input type="hidden" name="id" value={p.id}/><label>审核备注<input name="note" maxLength={1000} placeholder="记录核验依据或处理原因"/></label><div className="actions">
           <button className="btn secondary" name="decision" value="under_review">标记审核中</button>
           <button className="btn secondary" name="decision" value="partially_verified">部分核验</button>
-          <button className="btn" name="decision" value="verified">核验通过并公开</button>
+          <button className="btn" name="decision" value="verified">官方牌照核验通过并公开</button>
           <button className="btn secondary" name="decision" value="unpublish">下架</button>
         </div></form>
         <p><a href={`/platforms/${p.slug}`}>查看公开详情（若已发布） →</a></p>
