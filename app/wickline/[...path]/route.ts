@@ -8,30 +8,30 @@ type RouteContext = { params: Promise<{ path: string[] }> };
 async function serveWicklineAsset(request: Request, context: RouteContext) {
   const { path } = await context.params;
   if (!Array.isArray(path) || path.length === 0 || path.some((part) => !/^[A-Za-z0-9._-]+$/.test(part) || part === "." || part === "..")) {
-    return new Response("Not found", { status: 404 });
+    return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   }
 
   const { env } = await getCloudflareContext({ async: true });
-  const assets = (env as unknown as {
-    ASSETS?: { fetch(input: Request): Promise<Response> };
-  }).ASSETS;
-
+  const assets = (env as unknown as { ASSETS?: { fetch(input: Request): Promise<Response> } }).ASSETS;
   if (!assets) {
-    console.error("[wickline-assets] Cloudflare ASSETS binding is unavailable");
+    console.error("[wickline-assets] Cloudflare ASSETS binding is unavailable", { path });
     return new Response("Chart assets are temporarily unavailable", {
       status: 503,
       headers: { "Cache-Control": "no-store" },
     });
   }
 
-  const assetUrl = new URL(`https://assets.local/wickline/${path.join("/")}`);
+  // Use the request's own origin and a normalized path. Do not forward the browser's
+  // HTML Accept negotiation to the static binding; the extension sets Content-Type.
+  const assetUrl = new URL("/wickline/" + path.join("/"), request.url);
   const assetRequest = new Request(assetUrl, {
     method: request.method,
-    headers: request.headers,
+    headers: { Accept: "*/*" },
   });
   const response = await assets.fetch(assetRequest);
   const responseHeaders = new Headers(response.headers);
-  responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding");
+  responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding-catchall");
+  if (path[path.length - 1] === "index.html") responseHeaders.set("Cache-Control", "no-cache");
 
   if (!response.ok) {
     console.error("[wickline-assets] asset lookup failed", {
@@ -39,7 +39,6 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
       status: response.status,
     });
   }
-
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -50,7 +49,6 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
 export async function GET(request: Request, context: RouteContext) {
   return serveWicklineAsset(request, context);
 }
-
 export async function HEAD(request: Request, context: RouteContext) {
   return serveWicklineAsset(request, context);
 }
