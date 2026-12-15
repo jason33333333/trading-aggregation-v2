@@ -26,10 +26,11 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
   const assetUrl = new URL("https://assets.local/wickline/" + path.join("/"));
   const assetRequest = new Request(assetUrl, {
     method: request.method,
-    headers: { Accept: "*/*" },
+    headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
   });
   const response = await assets.fetch(assetRequest);
   const responseHeaders = new Headers(response.headers);
+  responseHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding-catchall-v2");
   if (path[path.length - 1] === "index.html") responseHeaders.set("Cache-Control", "no-cache");
 
