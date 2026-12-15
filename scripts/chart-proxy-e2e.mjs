@@ -153,7 +153,7 @@ try {
         const budget = remaining();
         if (budget <= 0) throw new Error('navigation budget exhausted');
         try {
-          const entryUrl = BASE + '/wickline/index.html' + hash;
+          const entryUrl = BASE + '/wickline' + hash;
           const response = attempt === 1 ? await page.goto(entryUrl, {
             waitUntil: 'domcontentloaded',
             timeout: Math.max(1, Math.floor(budget / (3 - attempt))),
