@@ -21,12 +21,12 @@ page.on('requestfailed', (request) => requestFailures.push({
 page.on('response', async (response) => {
   if (response.url().startsWith(base) && response.status() >= 400) {
     const body = await response.text().catch(() => '');
-    sameOriginFailures.push({ status: response.status(), url: response.url(), body: body.slice(0, 500) });
+    sameOriginFailures.push({ status: response.status(), url: response.url(), body: body.slice(0, 500), route: response.headers()['x-wickline-asset-route'] || null, ray: response.headers()['cf-ray'] || null });
   }
 });
 const navigationAttempts = [];
 try {
-  await page.setExtraHTTPHeaders({ 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' });
+  await page.setExtraHTTPHeaders({ 'Accept': 'text/html', 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' });
   await page.addInitScript(() => { window.__TA_E2E__ = true; });
   let navigationResponse = null;
   // Worker versions and their static-asset manifests propagate across Cloudflare
