@@ -1,18 +1,49 @@
-import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function redirectToWicklineIndex(request: Request) {
-  const target = new URL("/wickline/index.html", request.url);
-  target.search = new URL(request.url).search;
-  return NextResponse.redirect(target, 307);
+async function serveWicklineIndex(request: Request) {
+  const { env } = await getCloudflareContext({ async: true });
+  const assets = (env as unknown as {
+    ASSETS?: { fetch(input: Request): Promise<Response> };
+  }).ASSETS;
+
+  if (!assets) {
+    console.error("[wickline-assets] Cloudflare ASSETS binding is unavailable");
+    return new Response("Chart assets are temporarily unavailable", {
+      status: 503,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  const assetRequest = new Request("https://assets.local/wickline/index.html", {
+    method: request.method,
+    headers: request.headers,
+  });
+  const response = await assets.fetch(assetRequest);
+  const headers = new Headers(response.headers);
+  headers.set("X-Wickline-Asset-Route", "worker-assets-binding-index");
+  headers.set("Cache-Control", "no-cache");
+
+  if (!response.ok) {
+    console.error("[wickline-assets] index lookup failed", {
+      path: "/wickline/index.html",
+      status: response.status,
+    });
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 export async function GET(request: Request) {
-  return redirectToWicklineIndex(request);
+  return serveWicklineIndex(request);
 }
 
 export async function HEAD(request: Request) {
-  return redirectToWicklineIndex(request);
+  return serveWicklineIndex(request);
 }
