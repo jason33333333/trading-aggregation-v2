@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 
 const base = process.env.WICKLINE_BASE_URL || 'https://trading-aggregation-v2.bruno19353883732.workers.dev';
-const url = `${base}/wickline/index.html#s=YAHOO%3AGC%3DF&tf=1h`;
+const url = `${base}/wickline/index.html?__ta_smoke=${Date.now()}#s=YAHOO%3AGC%3DF&tf=1h`;
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const pageErrors = [];
@@ -26,15 +26,19 @@ try {
   await page.addInitScript(() => { window.__TA_E2E__ = true; });
   let navigationResponse = null;
   for (let attempt = 1; attempt <= 5; attempt++) {
-    navigationResponse = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    navigationAttempts.push({ attempt, status: navigationResponse?.status() ?? null });
-    if (navigationResponse?.status() === 200) break;
-    if (navigationResponse?.status() !== 404 || attempt === 5) {
-      throw new Error('Wickline entry navigation failed: ' + JSON.stringify({
-        navigationAttempts, pageErrors, consoleErrors, requestFailures, sameOriginFailures,
-      }, null, 2));
+    try {
+      navigationResponse = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      navigationAttempts.push({ attempt, status: navigationResponse?.status() ?? null });
+      if (navigationResponse?.status() === 200) break;
+    } catch (error) {
+      navigationAttempts.push({ attempt, status: null, error: String(error?.message || error).slice(0, 300) });
     }
-    await page.waitForTimeout(3000);
+    if (attempt < 5) await page.waitForTimeout(3000);
+  }
+  if (navigationResponse?.status() !== 200) {
+    throw new Error('Wickline entry navigation failed after cache-busted retries: ' + JSON.stringify({
+      navigationAttempts, pageErrors, consoleErrors, requestFailures, sameOriginFailures,
+    }, null, 2));
   }
   if (navigationResponse?.status() !== 200) {
     throw new Error('Wickline entry remained unavailable after retries: ' + JSON.stringify(navigationAttempts));
