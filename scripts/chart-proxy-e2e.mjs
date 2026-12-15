@@ -153,11 +153,8 @@ try {
         const budget = remaining();
         if (budget <= 0) throw new Error('navigation budget exhausted');
         try {
-          const entryUrl = BASE + '/wickline?__ta_chart_e2e=' + Date.now() + hash;
-          const response = attempt === 1 ? await page.goto(entryUrl, {
-            waitUntil: 'domcontentloaded',
-            timeout: Math.max(1, Math.floor(budget / (3 - attempt))),
-          }) : await page.reload({
+                    const attemptUrl = BASE + '/wickline?__ta_chart_e2e=' + Date.now() + '-' + attempt + hash;
+          const response = await page.goto(attemptUrl, {
             waitUntil: 'domcontentloaded',
             timeout: Math.max(1, Math.floor(budget / (3 - attempt))),
           });
