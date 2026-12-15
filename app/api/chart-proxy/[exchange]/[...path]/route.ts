@@ -33,6 +33,13 @@ function jsonError(message: string, status: number) {
   });
 }
 
+function diagnosticPayload(value: unknown): string {
+  let body = "";
+  try { body = JSON.stringify(value ?? null); }
+  catch { body = String(value); }
+  return body.replace(/\s+/g, " ").slice(0, 220);
+}
+
 function okxInstId(symbol: string, futures: boolean): string | null {
   const quote = ["USDT", "USDC"].find((q) => symbol.endsWith(q) && symbol.length > q.length);
   if (!quote) return null;
@@ -165,14 +172,14 @@ async function okxTickerFallback(
             });
             const payload = await response.json().catch(() => null) as any;
             if (!response.ok || payload?.code !== "00000" || !Array.isArray(payload?.data) || !payload.data.length) {
-              lastDiagnostic = provider.name + ":" + url.hostname + ":" + symbol + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json");
+              lastDiagnostic = provider.name + ":" + url.hostname + ":" + symbol + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json") + " body=" + diagnosticPayload(payload);
               throw new Error(lastDiagnostic);
             }
             item = payload.data.find((d: any) => String(d?.symbol).toUpperCase() === symbol) || payload.data[0];
             const last = Number(item.lastPrice ?? item.lastPr);
             const open = Number(item.openPrice24h ?? item.open24h ?? item.openUtc ?? item.lastPrice ?? item.lastPr);
             if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) {
-              lastDiagnostic = provider.name + ":" + url.hostname + ":" + symbol + ":invalid ticker numeric fields";
+              lastDiagnostic = provider.name + ":" + url.hostname + ":" + symbol + ":invalid ticker numeric fields body=" + diagnosticPayload(payload);
               throw new Error(lastDiagnostic);
             }
             if (isPrice) {
@@ -377,6 +384,7 @@ async function okxTickerFallback(
             "Cache-Control": "public, max-age=3, s-maxage=3",
             "X-Content-Type-Options": "nosniff",
             "X-Market-Data-Fallback": provider.name,
+            ...(futures && provider.name === "Bitget" ? { "X-Market-Data-Source-Kind": "USDT-FUTURES-ticker" } : {}),
           },
         });
       } catch (error) {
