@@ -704,6 +704,11 @@ jobs:
             ' "$body"
             rm -f "$body"
           done
+          body="$(mktemp)"
+          status="$(curl --silent --show-error --location --max-time 25 -o "$body" -w '%{http_code}' "$BASE_URL/api/yahoo/chart?symbol=XAUUSD%3DX&tf=15m" || true)"
+          if [ "$status" != "200" ]; then echo "::error::XAU/USD spot chart endpoint returned HTTP $status."; cat "$body"; rm -f "$body"; exit 1; fi
+          node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(p.meta?.symbol!=="XAUUSD=X" || !Array.isArray(p.bars) || p.bars.length<1 || !String(p.source).includes("XAUS")) throw new Error("No XAUS XAU/USD spot candles"); console.log("Verified XAUS XAU/USD spot candles:",p.bars.length);' "$body"
+          rm -f "$body"
 
       - name: Verify OKX regional fallback market data
         run: |
