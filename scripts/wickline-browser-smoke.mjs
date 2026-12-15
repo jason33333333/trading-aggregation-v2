@@ -1,7 +1,8 @@
 import { chromium } from 'playwright';
 
 const base = process.env.WICKLINE_BASE_URL || 'https://trading-aggregation-v2.bruno19353883732.workers.dev';
-const url = `${base}/wickline/index.html#s=YAHOO%3AGC%3DF&tf=1h`;
+const entryPath = `${base}/wickline/index.html`;
+const chartHash = '#s=YAHOO%3AGC%3DF&tf=1h';
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const pageErrors = [];
@@ -31,7 +32,7 @@ try {
   // window used by the asset smoke test before treating a transient edge 404 as final.
   for (let attempt = 1; attempt <= 18; attempt++) {
     try {
-      navigationResponse = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      navigationResponse = await page.goto(`${entryPath}?smokeAttempt=${attempt}${chartHash}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
       navigationAttempts.push({ attempt, status: navigationResponse?.status() ?? null });
       if (navigationResponse?.status() === 200) break;
     } catch (error) {
@@ -100,7 +101,7 @@ try {
   const expectedProviderFailures = sameOriginFailures.filter((failure) =>
     failure.status === 502 && /\/api\/chart-proxy\/(?:binance|binancef)\//.test(failure.url));
   const transientEntry404s = navigationAttempts.some((attempt) => attempt.status === 200)
-    ? sameOriginFailures.filter((failure) => failure.status === 404 && failure.url === url)
+    ? sameOriginFailures.filter((failure) => failure.status === 404 && new URL(failure.url).pathname === '/wickline/index.html')
     : [];
   const ignoredFailures = [...expectedProviderFailures, ...transientEntry404s];
   const unexpectedFailures = sameOriginFailures.filter((failure) => !ignoredFailures.includes(failure));
