@@ -102,11 +102,13 @@ export async function GET(
       if (exchange === "bybit" && isGeoBlock) {
         continue;
       }
-      // Binance's documented public market-data host can return an edge HTML
-      // denial in some regions. Retry the official api.binance.com host before
-      // failing; do not expose an HTML/CDN response to the chart client.
+      // Binance spot and USDⓈ-M futures have multiple documented official
+      // API hosts. Retry those hosts when a regional edge blocks or errors.
       const isNonJson = !contentType.toLowerCase().includes("json");
-      if (exchange === "binance" && (isNonJson || response.status === 403 || response.status === 451)) {
+      if (exchange === "binance" && (isNonJson || response.status === 403 || response.status === 451 || response.status >= 500)) {
+        continue;
+      }
+      if (exchange === "binancef" && (isNonJson || response.status === 403 || response.status === 451 || response.status >= 500)) {
         continue;
       }
       if (isNonJson) {
