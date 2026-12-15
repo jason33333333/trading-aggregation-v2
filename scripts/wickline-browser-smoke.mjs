@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 
 const base = process.env.WICKLINE_BASE_URL || 'https://trading-aggregation-v2.bruno19353883732.workers.dev';
-const url = `${base}/wickline/index.html?e2e#s=YAHOO%3AGC%3DF&tf=1h`;
+const url = `${base}/wickline/index.html#s=YAHOO%3AGC%3DF&tf=1h`;
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const pageErrors = [];
@@ -21,6 +21,7 @@ page.on('response', (response) => {
   }
 });
 try {
+  await page.addInitScript(() => { window.__TA_E2E__ = true; });
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(7000);
   const bootstrap = await page.evaluate(() => ({
