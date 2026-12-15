@@ -45,7 +45,10 @@ jobs:
         run: |
           set -eu
           mkdir -p public/wickline
-          cp -a .upstream/wickline/public/. public/wickline/
+          # Dereference symlinks throughout the upstream public tree. Wrangler uploads regular assets;
+          # preserving source symlinks can leave imported JS modules missing at the deployed edge.
+          cp -RL .upstream/wickline/public/. public/wickline/
+          test -s public/wickline/js/lang/fr.js
           # Ensure the community module is materialized as a regular asset; preserve no symlink.
           test -s .upstream/wickline/public/js/community.js
           mkdir -p public/wickline/js
@@ -303,6 +306,7 @@ jobs:
           test -s public/wickline/js/community.js
           cp -L public/wickline/js/community.js .open-next/assets/wickline/js/community.js
           test -s .open-next/assets/wickline/js/community.js
+          test -s .open-next/assets/wickline/js/lang/fr.js
           test -s .open-next/assets/wickline/css/style.css
           test -s .open-next/assets/wickline/css/wickline-options.css
           grep -q 'css/wickline-options.css' .open-next/assets/wickline/index.html
