@@ -164,12 +164,12 @@ jobs:
           # Binance symbol but transparently load equivalent OKX spot/swap candles.
           fallback_anchor = "export function createFeed(symbol, tf) {"
           fallback_patch = r"""
-          class BinanceRegionalFallbackFeed {
+          class RegionalCryptoFallbackFeed {
           constructor(src, ticker, tf) {
           this.src = src;
           this.ticker = ticker.toUpperCase();
           this.tf = tf;
-          this.primary = new BinanceFeed(src, ticker, tf);
+          this.primary = (src === 'BINANCE' || src === 'BINANCEF') ? new BinanceFeed(src, ticker, tf) : new ExchangeFeed(src, ticker, tf);
           this.fallback = null;
           }
           get active() { return this.fallback || this.primary; }
@@ -194,7 +194,7 @@ jobs:
           const quote = ['USDT', 'USDC'].find((q) => this.ticker.endsWith(q) && this.ticker.length > q.length);
           if (!quote) throw primaryError;
           const base = this.ticker.slice(0, -quote.length);
-          const backupSource = this.src === 'BINANCEF' ? 'OKXF' : 'OKX';
+          const backupSource = this.src.endsWith('F') ? 'OKXF' : 'OKX';
           const backup = new ExchangeFeed(backupSource, base + '-' + quote, this.tf);
           try {
           const result = await backup.loadInitial();
@@ -203,7 +203,7 @@ jobs:
           result.meta = {
           ...result.meta,
           symbol: this.ticker,
-          exchange: backupSource === 'OKXF' ? 'OKX Futures (regional fallback)' : 'OKX (regional fallback)',
+          exchange: backupSource === 'OKXF' ? 'OKX Futures (regional fallback from ' + this.src + ')' : 'OKX (regional fallback from ' + this.src + ')',
           };
           return result;
           } catch (backupError) {
@@ -221,15 +221,15 @@ jobs:
           close() { this.primary.close(); this.fallback?.close(); }
           }
           """
-          if "class BinanceRegionalFallbackFeed" not in feed:
+          if "class RegionalCryptoFallbackFeed" not in feed:
               if fallback_anchor not in feed:
                   raise SystemExit("Binance regional fallback insertion anchor not found")
               feed = feed.replace(fallback_anchor, fallback_patch + "\n" + fallback_anchor, 1)
           old_factory = "if (source === 'BINANCE' || source === 'BINANCEF') return new BinanceFeed(source, ticker, tf);"
-          new_factory = "if (source === 'BINANCE' || source === 'BINANCEF') return new BinanceRegionalFallbackFeed(source, ticker, tf);"
+          new_factory = "if (['BINANCE', 'BINANCEF', 'BYBIT', 'BYBITF'].includes(source)) return new RegionalCryptoFallbackFeed(source, ticker, tf);"
           if old_factory in feed:
               feed = feed.replace(old_factory, new_factory, 1)
-          if new_factory not in feed or "OKX (regional fallback)" not in feed:
+          if new_factory not in feed or "regional fallback from" not in feed:
               raise SystemExit("Binance regional fallback factory verification failed")
           Path("public/wickline/js/datafeed.js").write_text(feed)
           if "gcFuturesProxy ? await getJson('/api/yahoo/chart?" not in feed:
