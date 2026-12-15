@@ -23,7 +23,7 @@ const ALLOWED_PATHS: Record<Exchange, RegExp[]> = {
 const ALLOWED_QUERY_KEYS = new Set([
   "category", "symbol", "interval", "limit", "start", "end", "startTime", "endTime",
   "from", "to", "after", "before", "bar", "instId", "instType", "uly", "type", "period", "granularity",
-  "productType", "contractType", "pair", "timezone",
+  "productType", "contractType", "pair", "timezone", "symbols",
 ]);
 
 function jsonError(message: string, status: number) {
@@ -66,7 +66,9 @@ export async function GET(
     ? ["https://api.bybit.com", "https://api.bytick.com"]
     : exchange === "binance"
       ? ["https://data-api.binance.vision", "https://api.binance.com"]
-      : [UPSTREAMS[exchange]];
+      : exchange === "binancef"
+        ? ["https://fapi.binance.com", "https://fapi1.binance.com", "https://fapi2.binance.com", "https://fapi3.binance.com", "https://fapi4.binance.com"]
+        : [UPSTREAMS[exchange]];
 
   let lastStatus = 502;
   const attemptDiagnostics: string[] = [];
