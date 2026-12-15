@@ -486,7 +486,7 @@ jobs:
               def __init__(self):
                   super().__init__()
                   self.urls = []
-              self.base_href = None
+                  self.base_href = None
               def handle_starttag(self, tag, attrs):
                   a = dict(attrs)
                   if tag == "base" and a.get("href"):
