@@ -560,10 +560,17 @@ jobs:
             const errors = [];
             page.on('pageerror', (e) => errors.push(e.message));
             await page.addInitScript(() => { window.__TA_E2E__ = true; });
+            let firstNavigation = true;
             for (const symbol of ['BINANCE:BTCUSDT', 'BINANCEF:BTCUSDT', 'BYBIT:BTCUSDT', 'BYBITF:BTCUSDT']) {
-              const url = base + '/wickline/index.html#s=' + encodeURIComponent(symbol) + '&tf=15m';
-              const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-              if (response?.status() !== 200) throw new Error(symbol + ' entry HTTP ' + response?.status());
+              const hash = '#s=' + encodeURIComponent(symbol) + '&tf=15m';
+              if (firstNavigation) {
+                const response = await page.goto(base + '/wickline/index.html' + hash, { waitUntil: 'domcontentloaded', timeout: 45000 });
+                if (response?.status() !== 200) throw new Error(symbol + ' entry HTTP ' + response?.status());
+                firstNavigation = false;
+              } else {
+                // Same-path hash changes are SPA navigations; page.goto() can return null.
+                await page.evaluate((nextHash) => { location.hash = nextHash; }, hash);
+              }
               await page.waitForFunction((expected) => {
                 const view = window.__wickline?.views?.()[0];
                 return !!view && view.state.symbol === expected && view.bars?.length >= 2;
