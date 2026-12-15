@@ -15,9 +15,10 @@ page.on('console', (message) => {
 page.on('requestfailed', (request) => requestFailures.push({
   url: request.url(), error: request.failure()?.errorText || 'unknown',
 }));
-page.on('response', (response) => {
+page.on('response', async (response) => {
   if (response.url().startsWith(base) && response.status() >= 400) {
-    sameOriginFailures.push({ status: response.status(), url: response.url() });
+    const body = await response.text().catch(() => '');
+    sameOriginFailures.push({ status: response.status(), url: response.url(), body: body.slice(0, 500) });
   }
 });
 try {
@@ -73,13 +74,25 @@ try {
       loading: !view.el.querySelector('.overlay.loading')?.hidden,
     };
   });
+  const expectedProviderFailures = sameOriginFailures.filter((failure) =>
+    failure.status === 502 && /\/api\/chart-proxy\/(?:binance|binancef)\//.test(failure.url));
+  const unexpectedFailures = sameOriginFailures.filter((failure) => !expectedProviderFailures.includes(failure));
+  const unexpectedConsoleErrors = consoleErrors.filter((message) =>
+    !(/status of 502/.test(message) && expectedProviderFailures.length > 0));
   if (result.bars < 2 || result.canvasCount < 1 ||
       result.chartBox.width < 300 || result.chartBox.height < 200 ||
       result.canvasPixels.every((canvas) => canvas.width < 300 || canvas.height < 200) ||
-      result.chartError || result.loading || pageErrors.length || sameOriginFailures.length) {
-    throw new Error(JSON.stringify({ result, pageErrors, consoleErrors, requestFailures, sameOriginFailures }, null, 2));
+      result.chartError || result.loading || pageErrors.length ||
+      unexpectedFailures.length || unexpectedConsoleErrors.length) {
+    throw new Error(JSON.stringify({
+      result, pageErrors, unexpectedConsoleErrors, consoleErrors, requestFailures,
+      unexpectedFailures, expectedProviderFailures,
+    }, null, 2));
   }
-  console.log(JSON.stringify({ ok: true, result, pageErrors, consoleErrors, requestFailures, sameOriginFailures }, null, 2));
+  console.log(JSON.stringify({
+    ok: true, result, pageErrors, consoleErrors, requestFailures,
+    expectedProviderFailures, unexpectedFailures,
+  }, null, 2));
 } finally {
   await browser.close();
 }
