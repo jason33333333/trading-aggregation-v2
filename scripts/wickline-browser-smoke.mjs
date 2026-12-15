@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 
 const base = process.env.WICKLINE_BASE_URL || 'https://trading-aggregation-v2.bruno19353883732.workers.dev';
-const entryPath = `${base}/wickline/index.html`;
+const entryPath = `${base}/wickline`;
 const chartHash = '#s=YAHOO%3AGC%3DF&tf=1h';
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -103,7 +103,7 @@ try {
   const expectedProviderFailures = sameOriginFailures.filter((failure) =>
     failure.status === 502 && /\/api\/chart-proxy\/(?:binance|binancef)\//.test(failure.url));
   const transientEntry404s = navigationAttempts.some((attempt) => attempt.status === 200)
-    ? sameOriginFailures.filter((failure) => failure.status === 404 && new URL(failure.url).pathname === '/wickline/index.html')
+    ? sameOriginFailures.filter((failure) => failure.status === 404 && new URL(failure.url).pathname === '/wickline')
     : [];
   const ignoredFailures = [...expectedProviderFailures, ...transientEntry404s];
   const unexpectedFailures = sameOriginFailures.filter((failure) => !ignoredFailures.includes(failure));
