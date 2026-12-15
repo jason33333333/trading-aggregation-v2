@@ -77,7 +77,7 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  if(error||!platform) notFound();
  // Only independently reviewed evidence is public. Unverified submissions stay in the staff workspace.
  const {data:evidence}=await supabase.from("platform_evidence").select("id,evidence_type,title,title_en,source_name,source_url,observed_at,summary_zh,summary_en,verification_status").eq("platform_id",platform.id).in("verification_status",["corroborated","verified"]).order("observed_at",{ascending:false});
- const {data:regulatoryRecords}=await supabase.from("platform_regulatory_records").select("id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,checked_at").eq("platform_id",platform.id).eq("verification_status","verified").order("checked_at",{ascending:false});
+ const {data:regulatoryRecords}=await supabase.from("platform_regulatory_records").select("id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,checked_at").eq("platform_id",platform.id).eq("record_status","active").eq("verification_status","verified").order("checked_at",{ascending:false});
  let downloads:any[]=[];
  try { const {data}=await supabase.from("platform_downloads").select("id,device_type,distribution,label_zh,label_en,download_url,official_source_url,version_label,minimum_os,region_notes,verified_at,expires_at").eq("platform_id",platform.id).eq("verification_status","verified").or("expires_at.is.null,expires_at.gt."+new Date().toISOString()).order("device_type"); downloads=data??[]; } catch {}
  const {data:publishedMetrics}=await supabase.from("platform_ranking_metrics")
