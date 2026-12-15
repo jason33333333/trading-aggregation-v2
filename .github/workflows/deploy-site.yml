@@ -585,6 +585,33 @@ jobs:
             cat "$body"
             exit 1
           fi
+          # The ticker widget uses Binance's batch `symbols` parameter. This must pass
+          # the local allowlist; a 400 "Unsupported market data query parameter" is a regression.
+          ticker_body="$(mktemp)"
+          trap 'rm -f "$body" "$ticker_body"' EXIT
+          ticker_url="$BASE_URL/api/chart-proxy/binance/api/v3/ticker/24hr?type=MINI&symbols=%5B%22BTCUSDT%22%2C%22ETHUSDT%22%5D"
+          ticker_status="$(curl --silent --show-error --location --max-time 20 -o "$ticker_body" -w '%{http_code}' "$ticker_url" || true)"
+          if [ "$ticker_status" = "400" ] && grep -q "Unsupported market data query parameter" "$ticker_body"; then
+            echo "::error::Binance batch symbols query was rejected by the local proxy allowlist."
+            cat "$ticker_body"
+            exit 1
+          elif [ "$ticker_status" = "200" ]; then
+            node -e '
+              const fs = require("node:fs");
+              const rows = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (!Array.isArray(rows) || rows.length < 1 || !rows[0].symbol) {
+                console.error("Binance batch ticker response is invalid:", rows);
+                process.exit(1);
+              }
+              console.log("Verified Binance batch ticker symbols:", rows.map((row) => row.symbol).join(", "));
+            ' "$ticker_body"
+          elif [ "$ticker_status" = "502" ] && grep -Eq 'HTTP_(403|451)' "$ticker_body"; then
+            echo "::warning::Binance batch ticker query passed local validation, but the upstream is region-restricted."
+          else
+            echo "::error::Unexpected Binance batch ticker response HTTP $ticker_status."
+            cat "$ticker_body"
+            exit 1
+          fi
           # Verify the proxy path allowlist independently, even when the upstream is region-blocked.
           forbidden="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/binance/api/v3/../admin" || true)"
           if [ "$forbidden" = "200" ]; then
