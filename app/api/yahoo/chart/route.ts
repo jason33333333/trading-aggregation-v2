@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
   if (!config) return error("Unsupported Yahoo Finance timeframe", 400);
 
   const query = new URLSearchParams({ range: config.range, interval: config.interval, includePrePost: "false" });
-  const path = `/v8/finance/chart/${encodeURIComponent(SYMBOL)}?${query.toString()}`;
+  const path = `/v8/finance/chart/${encodeURIComponent(symbol)}?${query.toString()}`;
   let lastError = "Yahoo Finance did not return market data";
 
   for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
