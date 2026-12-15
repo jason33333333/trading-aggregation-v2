@@ -100,7 +100,7 @@ try {
       // is retried once, while a persistent 404 remains a hard failure.
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
-          const resp = await page.goto(BASE + '/wickline/index.html' + hash, {
+          const resp = await page.goto(BASE + '/wickline/index.html?e2eAttempt=' + attempt + hash, {
             waitUntil: 'domcontentloaded',
             timeout: Math.floor(NAV_TIMEOUT_MS / 2),
           });
