@@ -175,19 +175,19 @@ jobs:
           # GC=F is a COMEX gold-futures contract. Do not route its history through
           # Twelve Data's XAU/USD spot mapping; use the site's allowlisted Yahoo proxy.
           yahoo_load_anchor = "    this.server = (await dataMode()) === 'server';\n    // Twelve Data history (static site) is regular-session only"
-          yahoo_load_patch = "    const gcFuturesProxy = this.ticker === 'GC=F';\n    this.server = (await dataMode()) === 'server';\n    // Twelve Data history (static site) is regular-session only"
+          yahoo_load_patch = "    const yahooProxySymbol = this.ticker === 'GC=F' || this.ticker === 'XAUUSD=X';\n    this.server = (await dataMode()) === 'server';\n    // Twelve Data history (static site) is regular-session only"
           if yahoo_load_anchor not in feed:
               raise SystemExit("Wickline YahooFeed.loadInitial anchor not found")
           feed = feed.replace(yahoo_load_anchor, yahoo_load_patch, 1)
           old_res = "    const res = this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);"
-          new_res = "    const res = gcFuturesProxy ? await getJson('/api/yahoo/chart?symbol=GC%3DF&tf=' + encodeURIComponent(this.tf.id)) : this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);"
+          new_res = "    const res = yahooProxySymbol ? await getJson('/api/yahoo/chart?symbol=' + encodeURIComponent(this.ticker) + '&tf=' + encodeURIComponent(this.tf.id)) : this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);"
           if old_res not in feed:
               raise SystemExit("Wickline Yahoo history request anchor not found")
           feed = feed.replace(old_res, new_res, 1)
           old_full = "      this.canLoadMore = res.full;"
           if old_full not in feed:
               raise SystemExit("Wickline Yahoo history pagination anchor not found")
-          feed = feed.replace(old_full, "      this.canLoadMore = gcFuturesProxy ? false : res.full;", 1)
+          feed = feed.replace(old_full, "      this.canLoadMore = yahooProxySymbol ? false : res.full;", 1)
           # If Binance is region-blocked at the Worker egress, preserve the requested
           # Binance symbol but transparently load equivalent OKX spot/swap candles.
           fallback_anchor = "export function createFeed(symbol, tf) {"
@@ -260,7 +260,7 @@ jobs:
           if new_factory not in feed or "regional fallback from" not in feed:
               raise SystemExit("Binance regional fallback factory verification failed")
           Path("public/wickline/js/datafeed.js").write_text(feed)
-          if "gcFuturesProxy ? await getJson('/api/yahoo/chart?" not in feed:
+          if "yahooProxySymbol ? await getJson('/api/yahoo/chart?" not in feed:
               raise SystemExit("GC=F Yahoo proxy path must be rooted at the host origin")
           if "location.pathname.startsWith('/wickline/')" not in env_source:
               raise SystemExit("Wickline must not probe a nonexistent /wickline/api/health endpoint")
