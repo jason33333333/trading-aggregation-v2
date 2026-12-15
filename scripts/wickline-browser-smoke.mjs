@@ -14,11 +14,11 @@ page.on('response', (response) => {
 });
 try {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-  await page.waitForFunction(() => window.__wickline?.views?.().length > 0, { timeout: 30000 });
+  await page.waitForFunction(() => window.__wickline?.views?.().length > 0, null, { timeout: 30000 });
   await page.waitForFunction(() => {
     const view = window.__wickline?.views?.()[0];
     return !!view && view.bars?.length > 0;
-  }, { timeout: 60000 });
+  }, null, { timeout: 60000 });
   const result = await page.evaluate(() => {
     const view = window.__wickline.views()[0];
     const rect = view.chartEl.getBoundingClientRect();
