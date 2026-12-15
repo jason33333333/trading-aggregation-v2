@@ -560,28 +560,29 @@ jobs:
             const errors = [];
             page.on('pageerror', (e) => errors.push(e.message));
             await page.addInitScript(() => { window.__TA_E2E__ = true; });
-            const response = await page.goto(base + '/wickline/index.html#s=BINANCE%3ABTCUSDT&tf=15m', {
-              waitUntil: 'domcontentloaded', timeout: 45000,
-            });
-            if (response?.status() !== 200) throw new Error('Wickline entry HTTP ' + response?.status());
-            await page.waitForFunction(() => {
-              const view = window.__wickline?.views?.()[0];
-              return !!view && view.state.symbol === 'BINANCE:BTCUSDT' && view.bars?.length >= 2;
-            }, null, { timeout: 90000 });
-            const result = await page.evaluate(() => {
-              const view = window.__wickline.views()[0];
-              return {
-                symbol: view.state.symbol,
-                bars: view.bars.length,
-                canvasCount: view.chartEl.querySelectorAll('canvas').length,
-                error: view.el.querySelector('.overlay.error')?.innerText?.trim() || null,
-                loading: !view.el.querySelector('.overlay.loading')?.hidden,
-              };
-            });
-            if (result.bars < 2 || result.canvasCount < 1 || result.error || result.loading || errors.length) {
-              throw new Error(JSON.stringify({ result, errors }));
+            for (const symbol of ['BINANCE:BTCUSDT', 'BINANCEF:BTCUSDT', 'BYBIT:BTCUSDT', 'BYBITF:BTCUSDT']) {
+              const url = base + '/wickline/index.html#s=' + encodeURIComponent(symbol) + '&tf=15m';
+              const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+              if (response?.status() !== 200) throw new Error(symbol + ' entry HTTP ' + response?.status());
+              await page.waitForFunction((expected) => {
+                const view = window.__wickline?.views?.()[0];
+                return !!view && view.state.symbol === expected && view.bars?.length >= 2;
+              }, symbol, { timeout: 90000 });
+              const result = await page.evaluate(() => {
+                const view = window.__wickline.views()[0];
+                return {
+                  symbol: view.state.symbol,
+                  bars: view.bars.length,
+                  canvasCount: view.chartEl.querySelectorAll('canvas').length,
+                  error: view.el.querySelector('.overlay.error')?.innerText?.trim() || null,
+                  loading: !view.el.querySelector('.overlay.loading')?.hidden,
+                };
+              });
+              if (result.bars < 2 || result.canvasCount < 1 || result.error || result.loading || errors.length) {
+                throw new Error(JSON.stringify({ result, errors }));
+              }
+              console.log('Verified regional OKX chart fallback:', JSON.stringify(result));
             }
-            console.log('Verified Binance symbol renders through regional OKX fallback:', JSON.stringify(result));
           } finally {
             await browser.close();
           }
