@@ -23,14 +23,14 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
 
   // Use the request's own origin and a normalized path. Do not forward the browser's
   // HTML Accept negotiation to the static binding; the extension sets Content-Type.
-  const assetUrl = new URL("/wickline/" + path.join("/"), request.url);
+  const assetUrl = new URL("https://assets.local/wickline/" + path.join("/"));
   const assetRequest = new Request(assetUrl, {
     method: request.method,
     headers: { Accept: "*/*" },
   });
   const response = await assets.fetch(assetRequest);
   const responseHeaders = new Headers(response.headers);
-  responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding-catchall");
+  responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding-catchall-v2");
   if (path[path.length - 1] === "index.html") responseHeaders.set("Cache-Control", "no-cache");
 
   if (!response.ok) {
