@@ -482,9 +482,12 @@ jobs:
               def __init__(self):
                   super().__init__()
                   self.urls = []
+              self.base_href = None
               def handle_starttag(self, tag, attrs):
                   a = dict(attrs)
-                  if tag == "script" and a.get("src"):
+                  if tag == "base" and a.get("href"):
+                      self.base_href = a["href"]
+                  elif tag == "script" and a.get("src"):
                       self.urls.append(("script", a["src"]))
                   elif tag == "link" and a.get("href") and "stylesheet" in a.get("rel", "").lower().split():
                       self.urls.append(("stylesheet", a["href"]))
@@ -516,10 +519,11 @@ jobs:
           if not unique:
               raise SystemExit("No stylesheet or script references found in Wickline entry HTML.")
 
+          asset_base = urljoin(entry, parser.base_href or "/wickline/")
           for kind, raw in unique:
               if raw.startswith(("data:", "javascript:")):
                   continue
-              url = urljoin(entry, raw)
+              url = urljoin(asset_base, raw)
               body, content_type = get(url)
               sample = body[:512].lstrip().lower()
               if "text/html" in content_type or sample.startswith((b"<!doctype html", b"<html")):
