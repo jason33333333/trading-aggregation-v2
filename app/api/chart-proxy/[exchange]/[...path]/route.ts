@@ -74,63 +74,85 @@ async function okxTickerFallback(
   const instType = futures ? "SWAP" : "SPOT";
   const hosts = ["https://www.okx.com", "https://aws.okx.com"];
   let lastDiagnostic = "no response";
+  const toBinanceTicker = (item: any, symbol: string) => {
+    const last = Number(item.last);
+    const open = Number(item.open24h || item.sodUtc0 || item.last);
+    if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) return null;
+    if (isPrice) return { symbol, price: String(last) };
+    const now = Date.now();
+    const volume = Number(item.volCcy24h || item.vol24h) || 0;
+    const quoteVolume = Number(item.volCcyQuote24h || item.volCcy24h) || 0;
+    return {
+      symbol,
+      priceChange: String(last - open),
+      priceChangePercent: String(((last - open) / open) * 100),
+      weightedAvgPrice: String(last),
+      prevClosePrice: String(open),
+      lastPrice: String(last),
+      lastQty: "0",
+      bidPrice: String(Number(item.bidPx) || last),
+      bidQty: "0",
+      askPrice: String(Number(item.askPx) || last),
+      askQty: "0",
+      openPrice: String(open),
+      highPrice: String(Number(item.high24h) || last),
+      lowPrice: String(Number(item.low24h) || last),
+      volume: String(volume),
+      quoteVolume: String(quoteVolume),
+      openTime: now - 86400000,
+      closeTime: now,
+      firstId: 0,
+      lastId: 0,
+      count: 1,
+    };
+  };
+
   for (const host of hosts) {
     try {
-      const response = await fetch(host + "/api/v5/market/tickers?instType=" + instType, {
-        headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
-        signal: AbortSignal.timeout(9000),
-        cache: "no-store",
-      });
-      const payload = await response.json().catch(() => null) as any;
-      if (!response.ok || payload?.code !== "0" || !Array.isArray(payload.data)) {
-        lastDiagnostic = new URL(host).hostname + ":HTTP_" + response.status;
-        continue;
+      const rows: any[] = [];
+      if (requested?.length) {
+        // Use OKX's single-instrument endpoint for deterministic symbol lookup.
+        // This avoids relying on the large SWAP ticker catalogue at the edge.
+        for (const symbol of requested) {
+          const instId = okxInstId(symbol, futures);
+          if (!instId) continue;
+          const url = host + "/api/v5/market/ticker?instId=" + encodeURIComponent(instId);
+          const response = await fetch(url, {
+            headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+            signal: AbortSignal.timeout(9000),
+            cache: "no-store",
+          });
+          const payload = await response.json().catch(() => null) as any;
+          if (!response.ok || payload?.code !== "0" || !Array.isArray(payload.data) || !payload.data.length) {
+            lastDiagnostic = new URL(host).hostname + ":ticker " + instId + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json");
+            throw new Error(lastDiagnostic);
+          }
+          const mapped = toBinanceTicker(payload.data[0], symbol);
+          if (mapped) rows.push(mapped);
+        }
+      } else {
+        const response = await fetch(host + "/api/v5/market/tickers?instType=" + instType, {
+          headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+          signal: AbortSignal.timeout(9000),
+          cache: "no-store",
+        });
+        const payload = await response.json().catch(() => null) as any;
+        if (!response.ok || payload?.code !== "0" || !Array.isArray(payload.data)) {
+          lastDiagnostic = new URL(host).hostname + ":HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json");
+          continue;
+        }
+        for (const item of payload.data) {
+          const instId = String(item.instId || "").replace(/-SWAP$/, "");
+          const parts = instId.split("-");
+          if (parts.length !== 2) continue;
+          const symbol = parts[0] + parts[1];
+          const mapped = toBinanceTicker(item, symbol);
+          if (mapped) rows.push(mapped);
+        }
       }
-
-      const wanted = requested ? new Set(requested) : null;
-      const rows = payload.data.flatMap((item: any) => {
-        const instId = String(item.instId || "").replace(/-SWAP$/, "");
-        const parts = instId.split("-");
-        if (parts.length !== 2) return [];
-        const symbol = parts[0] + parts[1];
-        if (wanted && !wanted.has(symbol)) return [];
-        const last = Number(item.last);
-        const open = Number(item.open24h || item.sodUtc0 || item.last);
-        if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) return [];
-        if (isPrice) return [{ symbol, price: String(last) }];
-        const now = Date.now();
-        const volume = Number(futures ? item.volCcy24h : item.vol24h) || 0;
-        const quoteVolume = Number(futures ? item.volCcyQuote24h : item.volCcy24h) || 0;
-        return [{
-          symbol,
-          priceChange: String(last - open),
-          priceChangePercent: String(((last - open) / open) * 100),
-          weightedAvgPrice: String(last),
-          prevClosePrice: String(open),
-          lastPrice: String(last),
-          lastQty: "0",
-          bidPrice: String(Number(item.bidPx) || last),
-          bidQty: "0",
-          askPrice: String(Number(item.askPx) || last),
-          askQty: "0",
-          openPrice: String(open),
-          highPrice: String(Number(item.high24h) || last),
-          lowPrice: String(Number(item.low24h) || last),
-          volume: String(volume),
-          quoteVolume: String(quoteVolume),
-          openTime: now - 86400000,
-          closeTime: now,
-          firstId: 0,
-          lastId: 0,
-          count: 1,
-        }];
-      });
-
-      const result = requested?.length === 1 && single
-        ? rows[0] || null
-        : rows;
+      const result = requested?.length === 1 && single ? rows[0] || null : rows;
       if (result == null || (Array.isArray(result) && result.length === 0)) {
-        lastDiagnostic = new URL(host).hostname + ":no matching OKX instruments";
+        lastDiagnostic = new URL(host).hostname + ":no matching OKX " + instType + " instruments";
         continue;
       }
       return NextResponse.json(result, {
@@ -141,11 +163,11 @@ async function okxTickerFallback(
         },
       });
     } catch (error) {
-      lastDiagnostic = new URL(host).hostname + ":" + (error instanceof Error ? error.name : "fetch-error");
+      lastDiagnostic = new URL(host).hostname + ":" + (error instanceof Error ? error.message.slice(0, 220) : "fetch-error");
     }
   }
   console.warn("[chart-proxy] OKX ticker fallback unavailable", { exchange, path, lastDiagnostic });
-  return null;
+  return jsonError("OKX ticker fallback unavailable: " + lastDiagnostic, 502);
 }
 
 export async function GET(
