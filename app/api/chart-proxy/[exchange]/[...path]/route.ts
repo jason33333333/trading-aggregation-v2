@@ -394,18 +394,6 @@ async function okxTickerFallback(
  * Binance USDⓈ-M futures klines are region-blocked at some Worker egress
  * locations. Fall back only to Bitget USDT-FUTURES candles, never spot.
  */
-const BITGET_INTERVAL: Record<string, string> = {
-  "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m",
-  "1h": "1H", "2h": "2H", "4h": "4H", "6h": "6H", "12h": "12H",
-  "1d": "1D", "3d": "3D", "1w": "1W",
-};
-const INTERVAL_MS: Record<string, number> = {
-  "1m": 60000, "3m": 180000, "5m": 300000, "15m": 900000, "30m": 1800000,
-  "1h": 3600000, "2h": 7200000, "4h": 14400000, "6h": 21600000, "12h": 43200000,
-  "1d": 86400000, "3d": 259200000, "1w": 604800000,
-};
-
-
 function candleSymbol(search: URLSearchParams): string {
   const direct = (search.get("symbol") || "").toUpperCase();
   if (direct) return direct;
