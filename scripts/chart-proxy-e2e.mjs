@@ -93,11 +93,26 @@ try {
     });
     page.on('pageerror', (e) => pageErrors.push(String(e?.message || e)));
     await page.addInitScript(() => { window.__TA_E2E__ = true; });
-    const entry = { symbol, navStatus: null, navError: null, timedOut: false, view: null, proxyCalls, pageErrors };
+    const entry = { symbol, navStatus: null, navError: null, navigationAttempts: [], timedOut: false, view: null, proxyCalls, pageErrors };
     const hash = '#s=' + encodeURIComponent(symbol) + '&tf=15m';
     try {
-      const resp = await page.goto(BASE + '/wickline/index.html' + hash, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS });
-      entry.navStatus = resp ? resp.status() : null;
+      // Two bounded attempts share the same 15-second navigation budget; a transient edge 404
+      // is retried once, while a persistent 404 remains a hard failure.
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const resp = await page.goto(BASE + '/wickline/index.html' + hash, {
+            waitUntil: 'domcontentloaded',
+            timeout: Math.floor(NAV_TIMEOUT_MS / 2),
+          });
+          entry.navStatus = resp ? resp.status() : null;
+          entry.navigationAttempts.push({ attempt, status: entry.navStatus });
+          if (entry.navStatus === 200) break;
+        } catch (e) {
+          entry.navigationAttempts.push({ attempt, error: e?.message || String(e) });
+          if (attempt === 2) throw e;
+        }
+      }
+      if (entry.navStatus !== 200) entry.navError = 'navigation did not return HTTP 200 after two bounded attempts';
     } catch (e) {
       entry.navError = e?.message || String(e);
     }
