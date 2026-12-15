@@ -36,6 +36,18 @@ test("AI research text removes navigation noise and preserves legal body text",a
  const html='<nav>Products Pricing Login</nav><main><h1>General Business Terms</h1><p>Saxo Bank A/S is regulated by the Danish FSA.</p></main><footer>Cookie settings Contact</footer>';
  assert.equal(extractResearchText(html),"General Business Terms Saxo Bank A/S is regulated by the Danish FSA.");
 });
+
+test("research run recovery marks stale runs failed and skips while a recent run is active",async()=>{
+ const {getResearchRunRecoveryPlan}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-15T02:00:00Z");
+ const plan=getResearchRunRecoveryPlan([
+  {id:"stale",started_at:"2026-12-15T01:40:00Z"},
+  {id:"active",started_at:"2026-12-15T01:55:00Z"},
+  {id:"invalid",started_at:"not-a-date"}
+ ],now,12*60*1000);
+ assert.deepEqual(plan,{staleRunIds:["stale"],hasActiveRun:true,activeRunIds:["active"]});
+});
+
 test("health endpoint reports crawler identity without database access",async()=>{
  const {default:worker}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const response=await worker.fetch(new Request("https://crawler.example/health"),{});
