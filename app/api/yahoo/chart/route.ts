@@ -1,0 +1,136 @@
+import { NextRequest, NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+
+const SYMBOL = "GC=F";
+const TIMEFRAMES: Record<string, { interval: string; range: string; spacing: number }> = {
+  "1m": { interval: "1m", range: "7d", spacing: 60 },
+  "5m": { interval: "5m", range: "60d", spacing: 300 },
+  "15m": { interval: "15m", range: "60d", spacing: 900 },
+  "30m": { interval: "30m", range: "60d", spacing: 1800 },
+  "1h": { interval: "60m", range: "60d", spacing: 3600 },
+};
+
+function error(message: string, status: number) {
+  return NextResponse.json({ error: message }, {
+    status,
+    headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+  });
+}
+
+function exchangeOffset(timeZone: string, unixSeconds: number): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).formatToParts(new Date(unixSeconds * 1000));
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    const wallClock = Date.UTC(
+      Number(values.year), Number(values.month) - 1, Number(values.day),
+      Number(values.hour), Number(values.minute), Number(values.second),
+    ) / 1000;
+    return wallClock - unixSeconds;
+  } catch {
+    return 0;
+  }
+}
+
+export async function GET(request: NextRequest) {
+  const symbol = request.nextUrl.searchParams.get("symbol") || "";
+  const timeframe = request.nextUrl.searchParams.get("tf") || "15m";
+
+  // This first integration intentionally serves only the COMEX gold-futures ticker.
+  if (symbol !== SYMBOL) return error("Only GC=F futures history is enabled", 403);
+  const config = TIMEFRAMES[timeframe];
+  if (!config) return error("Unsupported GC=F timeframe", 400);
+
+  const query = new URLSearchParams({ range: config.range, interval: config.interval, includePrePost: "false" });
+  const path = `/v8/finance/chart/${encodeURIComponent(SYMBOL)}?${query.toString()}`;
+  let lastError = "Yahoo Finance did not return market data";
+
+  for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
+    try {
+      const response = await fetch(`https://${host}${path}`, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "Mozilla/5.0 (compatible; TradingAggregation/1.0)",
+        },
+        signal: AbortSignal.timeout(10000),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => null) as any;
+      if (!response.ok || !payload) {
+        lastError = `Yahoo Finance HTTP ${response.status}`;
+        continue;
+      }
+
+      const result = payload?.chart?.result?.[0];
+      if (!result) {
+        lastError = payload?.chart?.error?.description || "Yahoo Finance returned no GC=F chart result";
+        continue;
+      }
+
+      const timestamps: number[] = Array.isArray(result.timestamp) ? result.timestamp : [];
+      const quote = result.indicators?.quote?.[0] || {};
+      const timezone = result.meta?.exchangeTimezoneName || "America/Chicago";
+      const bars = timestamps.flatMap((timestamp, index) => {
+        const open = quote.open?.[index];
+        const high = quote.high?.[index];
+        const low = quote.low?.[index];
+        const close = quote.close?.[index];
+        if (![open, high, low, close].every((value) => Number.isFinite(value))) return [];
+        const utcTime = Number(timestamp);
+        const time = utcTime + exchangeOffset(timezone, utcTime);
+        return [{
+          time,
+          utcTime,
+          open: Number(open),
+          high: Number(high),
+          low: Number(low),
+          close: Number(close),
+          volume: Number(quote.volume?.[index] || 0),
+        }];
+      }).sort((a, b) => a.time - b.time);
+
+      if (!bars.length) {
+        lastError = "Yahoo Finance returned GC=F metadata but no complete OHLC candles";
+        continue;
+      }
+
+      const meta = result.meta || {};
+      return NextResponse.json({
+        meta: {
+          symbol: SYMBOL,
+          name: meta.longName || meta.shortName || "Gold Futures",
+          currency: meta.currency || "USD",
+          exchange: meta.fullExchangeName || meta.exchangeName || "COMEX",
+          type: meta.instrumentType || "FUTURE",
+          precision: Number.isInteger(meta.priceHint) ? meta.priceHint : 2,
+          price: Number.isFinite(meta.regularMarketPrice) ? meta.regularMarketPrice : bars[bars.length - 1].close,
+          tzOffset: Number.isFinite(meta.gmtoffset) ? meta.gmtoffset : 0,
+          exchangeTz: timezone,
+          sessionOpen: null,
+        },
+        bars,
+        source: "Yahoo Finance GC=F futures",
+        timeframe,
+      }, {
+        headers: {
+          "Cache-Control": "public, max-age=15, s-maxage=15",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    } catch (cause) {
+      lastError = cause instanceof Error ? cause.message.slice(0, 180) : "Yahoo Finance request failed";
+    }
+  }
+
+  console.error("[yahoo-gc-proxy] upstream unavailable", { timeframe, message: lastError });
+  return error(`GC=F futures data temporarily unavailable: ${lastError}`, 502);
+}
