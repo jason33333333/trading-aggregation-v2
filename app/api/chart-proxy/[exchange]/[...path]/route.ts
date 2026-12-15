@@ -81,6 +81,9 @@ async function okxTickerFallback(
     // particular, it provides a real perpetual ticker for BinanceF fallback;
     // never substitute a spot quote for a futures contract.
     { name: "Bitget", hosts: ["https://api.bitget.com"] },
+    // Independent genuine USDT-settled perpetual venues.
+    { name: "Gate.io", hosts: ["https://api.gateio.ws", "https://fx-api.gateio.ws"] },
+    { name: "KuCoin Futures", hosts: ["https://api-futures.kucoin.com"] },
     // Kraken is a spot-only fallback and is deliberately skipped for futures.
     { name: "Kraken", hosts: ["https://api.kraken.com"] },
     { name: "OKX", hosts: ["https://www.okx.com", "https://aws.okx.com"] },
@@ -198,6 +201,76 @@ async function okxTickerFallback(
                 firstId: 0,
                 lastId: 0,
                 count: 1,
+              });
+            }
+          } else if (provider.name === "Gate.io") {
+            if (!futures || quote !== "USDT") continue;
+            const url = new URL("/api/v4/futures/usdt/tickers", host);
+            url.searchParams.set("contract", base + "_USDT");
+            const response = await fetch(url, {
+              headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+              signal: AbortSignal.timeout(9000), cache: "no-store",
+            });
+            const payload = await response.json().catch(() => null) as any;
+            item = Array.isArray(payload) ? payload.find((d: any) => String(d?.contract).toUpperCase() === base + "_USDT") : null;
+            if (!response.ok || !item) {
+              lastDiagnostic = provider.name + ":" + url.hostname + ":" + base + "_USDT HTTP_" + response.status + ":no ticker";
+              throw new Error(lastDiagnostic);
+            }
+            const last = Number(item.last);
+            const pct = Number(item.change_percentage);
+            const change = Number(item.change_price);
+            const open = Number.isFinite(change) ? last - change : Number.isFinite(pct) && pct > -100 ? last / (1 + pct / 100) : last;
+            if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(open) || open <= 0) {
+              lastDiagnostic = provider.name + ":" + url.hostname + ":" + base + "_USDT:invalid ticker numeric fields";
+              throw new Error(lastDiagnostic);
+            }
+            if (isPrice) rows.push({ symbol, price: String(last) });
+            else {
+              const now = Date.now();
+              rows.push({
+                symbol, priceChange: String(last - open),
+                priceChangePercent: String(Number.isFinite(pct) ? pct : ((last - open) / open) * 100),
+                weightedAvgPrice: String(last), prevClosePrice: String(open), lastPrice: String(last),
+                lastQty: "0", bidPrice: String(Number(item.highest_bid) || last), bidQty: "0",
+                askPrice: String(Number(item.lowest_ask) || last), askQty: "0",
+                openPrice: String(open), highPrice: String(Number(item.high_24h) || last),
+                lowPrice: String(Number(item.low_24h) || last),
+                volume: String(Number(item.volume_24h_base) || 0), quoteVolume: String(Number(item.volume_24h_quote) || 0),
+                openTime: now - 86400000, closeTime: now, firstId: 0, lastId: 0, count: 1,
+              });
+            }
+          } else if (provider.name === "KuCoin Futures") {
+            if (!futures || quote !== "USDT") continue;
+            const kucoinSymbol = (base === "BTC" ? "XBT" : base) + "USDTM";
+            const url = new URL("/api/v1/ticker", host);
+            url.searchParams.set("symbol", kucoinSymbol);
+            const response = await fetch(url, {
+              headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+              signal: AbortSignal.timeout(9000), cache: "no-store",
+            });
+            const payload = await response.json().catch(() => null) as any;
+            item = payload?.code === "200000" ? payload.data : null;
+            if (!response.ok || !item) {
+              lastDiagnostic = provider.name + ":" + url.hostname + ":" + kucoinSymbol + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json");
+              throw new Error(lastDiagnostic);
+            }
+            const last = Number(item.price);
+            if (!Number.isFinite(last) || last <= 0) {
+              lastDiagnostic = provider.name + ":" + url.hostname + ":" + kucoinSymbol + ":invalid ticker price";
+              throw new Error(lastDiagnostic);
+            }
+            if (isPrice) rows.push({ symbol, price: String(last) });
+            else {
+              const now = Date.now();
+              rows.push({
+                symbol, priceChange: "0", priceChangePercent: "0", weightedAvgPrice: String(last),
+                prevClosePrice: String(last), lastPrice: String(last), lastQty: String(Number(item.size) || 0),
+                bidPrice: String(Number(item.bestBidPrice) || last), bidQty: String(Number(item.bestBidSize) || 0),
+                askPrice: String(Number(item.bestAskPrice) || last), askQty: String(Number(item.bestAskSize) || 0),
+                openPrice: String(last), highPrice: String(last), lowPrice: String(last),
+                volume: "0", quoteVolume: "0", openTime: now - 86400000, closeTime: now,
+                firstId: 0, lastId: 0, count: 1,
               });
             }
           } else if (provider.name === "Bybit") {
@@ -332,70 +405,188 @@ const INTERVAL_MS: Record<string, number> = {
   "1d": 86400000, "3d": 259200000, "1w": 604800000,
 };
 
-async function bitgetCandlesFallback(search: URLSearchParams): Promise<NextResponse | null> {
-  const symbol = (search.get("symbol") || "").toUpperCase();
-  const interval = search.get("interval") || "15m";
-  const bitgetInterval = BITGET_INTERVAL[interval];
+
+function candleSymbol(search: URLSearchParams): string {
+  const direct = (search.get("symbol") || "").toUpperCase();
+  if (direct) return direct;
+  return (search.get("instId") || "").toUpperCase().replace(/-SWAP$/, "").replace(/-/g, "");
+}
+function candleInterval(search: URLSearchParams): string {
+  return (search.get("interval") || search.get("bar") || "15m").toLowerCase();
+}
+function validOhlc(open: number, high: number, low: number, close: number): boolean {
+  return [open, high, low, close].every(Number.isFinite) &&
+    open > 0 && close > 0 && high >= Math.max(open, close) && low <= Math.min(open, close) && high >= low;
+}
+function binanceRows(rows: number[][], barMs: number): NextResponse {
+  rows.sort((a, b) => a[0] - b[0]);
+  return NextResponse.json(rows.map((r) => [
+    r[0], r[1], r[2], r[3], r[4], r[5], r[0] + barMs - 1, r[6], 0, 0, 0, 0,
+  ]), {
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=3, s-maxage=3", "X-Content-Type-Options": "nosniff" },
+  });
+}
+const BITGET_INTERVAL: Record<string, string> = {
+  "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m",
+  "1h": "1H", "2h": "2H", "4h": "4H", "6h": "6H", "12h": "12H", "1d": "1D", "3d": "3D", "1w": "1W",
+};
+const GATE_INTERVAL: Record<string, string> = {
+  "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1h", "4h": "4h", "8h": "8h", "1d": "1d", "1w": "7d",
+};
+const KUCOIN_GRANULARITY: Record<string, number> = {
+  "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600,
+  "2h": 7200, "4h": 14400, "8h": 28800, "12h": 43200, "1d": 86400, "1w": 604800,
+};
+const INTERVAL_MS: Record<string, number> = {
+  "1m": 60000, "3m": 180000, "5m": 300000, "15m": 900000, "30m": 1800000,
+  "1h": 3600000, "2h": 7200000, "4h": 14400000, "6h": 21600000, "8h": 28800000,
+  "12h": 43200000, "1d": 86400000, "3d": 259200000, "1w": 604800000,
+};
+async function usdtFuturesCandlesFallback(search: URLSearchParams): Promise<NextResponse | null> {
+  const symbol = candleSymbol(search);
+  const interval = candleInterval(search);
   const barMs = INTERVAL_MS[interval];
-  if (!symbol.endsWith("USDT") || symbol.length <= 4 || !bitgetInterval || !barMs) return null;
+  if (!symbol.endsWith("USDT") || symbol.length <= 4 || !barMs) return null;
   const requestedLimit = Number(search.get("limit") || "200");
-  const limit = Number.isFinite(requestedLimit)
-    ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 1000)
-    : 200;
-  const url = new URL("https://api.bitget.com/api/v3/market/candles");
-  url.searchParams.set("category", "USDT-FUTURES");
-  url.searchParams.set("symbol", symbol);
-  url.searchParams.set("interval", bitgetInterval);
-  url.searchParams.set("limit", String(limit));
+  const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 1000) : 200;
   const diagnostics: string[] = [];
+
+  const bitgetInterval = BITGET_INTERVAL[interval];
+  if (bitgetInterval) {
+    const url = new URL("https://api.bitget.com/api/v3/market/candles");
+    url.searchParams.set("category", "USDT-FUTURES");
+    url.searchParams.set("symbol", symbol);
+    url.searchParams.set("interval", bitgetInterval);
+    url.searchParams.set("limit", String(limit));
+    try {
+      const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(9000), cache: "no-store" });
+      const payload = await response.json().catch(() => null) as any;
+      if (!response.ok || payload?.code !== "00000" || !Array.isArray(payload?.data) || !payload.data.length) {
+        diagnostics.push("Bitget:" + url.hostname + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json"));
+      } else {
+        const rows: number[][] = [];
+        for (const c of payload.data as any[]) {
+          const ts = Number(c?.[0]), o = Number(c?.[1]), h = Number(c?.[2]), l = Number(c?.[3]), cl = Number(c?.[4]), vol = Number(c?.[5]);
+          if (!Number.isFinite(ts) || ts <= 0 || !validOhlc(o, h, l, cl) || !Number.isFinite(vol) || vol < 0) continue;
+          rows.push([ts, o, h, l, cl, vol, Number(c?.[6]) || 0]);
+        }
+        if (rows.length) {
+          const result = binanceRows(rows, barMs);
+          result.headers.set("X-Market-Data-Fallback", "Bitget");
+          result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
+          return result;
+        }
+        diagnostics.push("Bitget:" + url.hostname + ":no valid OHLCV rows");
+      }
+    } catch (e) { diagnostics.push("Bitget:" + (e instanceof Error ? e.message.slice(0, 150) : "fetch-error")); }
+  }
+
+  const gateInterval = GATE_INTERVAL[interval];
+  if (gateInterval) {
+    for (const host of ["https://api.gateio.ws", "https://fx-api.gateio.ws"]) {
+      const url = new URL("/api/v4/futures/usdt/candlesticks", host);
+      url.searchParams.set("contract", symbol.replace(/USDT$/, "_USDT"));
+      url.searchParams.set("interval", gateInterval);
+      url.searchParams.set("limit", String(Math.min(limit, 1000)));
+      try {
+        const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(9000), cache: "no-store" });
+        const payload = await response.json().catch(() => null) as any;
+        if (!response.ok || !Array.isArray(payload) || !payload.length) {
+          diagnostics.push("Gate.io:" + url.hostname + " HTTP_" + response.status + ":no candles");
+          continue;
+        }
+        const rows: number[][] = [];
+        for (const c of payload as any[]) {
+          const ts = Number(c?.t) * 1000, o = Number(c?.o), h = Number(c?.h), l = Number(c?.l), cl = Number(c?.c);
+          const quoteVolume = Number(c?.sum) || 0;
+          const baseVolume = quoteVolume > 0 && cl > 0 ? quoteVolume / cl : 0;
+          if (!Number.isFinite(ts) || ts <= 0 || !validOhlc(o, h, l, cl)) continue;
+          rows.push([ts, o, h, l, cl, baseVolume, quoteVolume]);
+        }
+        if (rows.length) {
+          const result = binanceRows(rows, barMs);
+          result.headers.set("X-Market-Data-Fallback", "Gate.io");
+          result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
+          return result;
+        }
+        diagnostics.push("Gate.io:" + url.hostname + ":no valid OHLC rows");
+      } catch (e) { diagnostics.push("Gate.io:" + url.hostname + ":" + (e instanceof Error ? e.message.slice(0, 150) : "fetch-error")); }
+    }
+  }
+
+  const granularity = KUCOIN_GRANULARITY[interval];
+  if (granularity) {
+    const kucoinSymbol = (symbol.startsWith("BTC") ? "XBT" + symbol.slice(3) : symbol) + "M";
+    const end = Date.now();
+    const url = new URL("https://api-futures.kucoin.com/api/v1/kline/query");
+    url.searchParams.set("symbol", kucoinSymbol);
+    url.searchParams.set("granularity", String(granularity));
+    url.searchParams.set("from", String(end - Math.min(limit, 500) * barMs));
+    url.searchParams.set("to", String(end));
+    try {
+      const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(9000), cache: "no-store" });
+      const payload = await response.json().catch(() => null) as any;
+      if (!response.ok || payload?.code !== "200000" || !Array.isArray(payload?.data) || !payload.data.length) {
+        diagnostics.push("KuCoin-Futures:" + url.hostname + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json"));
+      } else {
+        const rows: number[][] = [];
+        for (const c of payload.data as any[]) {
+          const ts = Number(c?.[0]), o = Number(c?.[1]), h = Number(c?.[2]), l = Number(c?.[3]), cl = Number(c?.[4]);
+          const quoteVolume = Number(c?.[6]) || 0;
+          const baseVolume = quoteVolume > 0 && cl > 0 ? quoteVolume / cl : Number(c?.[5]) || 0;
+          if (!Number.isFinite(ts) || ts <= 0 || !validOhlc(o, h, l, cl) || !Number.isFinite(baseVolume) || baseVolume < 0) continue;
+          rows.push([ts, o, h, l, cl, baseVolume, quoteVolume]);
+        }
+        if (rows.length) {
+          const result = binanceRows(rows, barMs);
+          result.headers.set("X-Market-Data-Fallback", "KuCoin Futures");
+          result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
+          return result;
+        }
+        diagnostics.push("KuCoin-Futures:" + url.hostname + ":no valid OHLC rows");
+      }
+    } catch (e) { diagnostics.push("KuCoin-Futures:" + (e instanceof Error ? e.message.slice(0, 150) : "fetch-error")); }
+  }
+
+  console.warn("[chart-proxy] all USDT-FUTURES candle fallbacks unavailable", { symbol, interval, diagnostics });
+  return jsonError("USDT-FUTURES candle fallbacks unavailable [" + (diagnostics.join(" | ") || "no compatible provider") + "]", 502);
+}
+const KRAKEN_INTERVAL: Record<string, number> = {
+  "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440, "1w": 10080,
+};
+async function krakenSpotCandlesFallback(search: URLSearchParams): Promise<NextResponse | null> {
+  const symbol = candleSymbol(search);
+  const interval = candleInterval(search);
+  const minutes = KRAKEN_INTERVAL[interval];
+  const barMs = INTERVAL_MS[interval];
+  if (!symbol.endsWith("USDT") || symbol.length <= 4 || !minutes || !barMs) return null;
+  const requestedLimit = Number(search.get("limit") || "200");
+  const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 720) : 200;
+  const base = symbol.slice(0, -4);
+  const krakenBase = base === "BTC" ? "XBT" : base;
+  const url = new URL("https://api.kraken.com/0/public/OHLC");
+  url.searchParams.set("pair", krakenBase + "USDT");
+  url.searchParams.set("interval", String(minutes));
   try {
-    const response = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
-      signal: AbortSignal.timeout(9000),
-      cache: "no-store",
-    });
+    const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(9000), cache: "no-store" });
     const payload = await response.json().catch(() => null) as any;
-    if (!response.ok || payload?.code !== "00000" || !Array.isArray(payload?.data) || payload.data.length === 0) {
-      diagnostics.push("Bitget-candles:" + url.hostname + ":" + symbol + ":" + bitgetInterval +
-        " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json"));
-      console.warn("[chart-proxy] bitget candles fallback unavailable", { diagnostics });
-      return null;
+    const pair = payload?.result ? Object.entries(payload.result).find(([key, value]) => key !== "last" && Array.isArray(value))?.[1] as any[] : null;
+    if (!response.ok || payload?.error?.length || !Array.isArray(pair) || !pair.length) {
+      return jsonError("Kraken SPOT candle fallback unavailable [HTTP_" + response.status + " " + String(payload?.error?.[0] || "no candles") + "]", 502);
     }
-    // V3 rows are [timestamp, open, high, low, close, volume, turnover]
-    // and arrive newest-first. Normalize to Binance's ascending 12-field rows.
-    const rows: any[] = [];
-    for (const c of payload.data as any[]) {
-      const openTime = Number(c?.[0]);
-      const open = Number(c?.[1]);
-      const high = Number(c?.[2]);
-      const low = Number(c?.[3]);
-      const close = Number(c?.[4]);
-      const volume = Number(c?.[5]);
-      if (![openTime, open, high, low, close, volume].every(Number.isFinite)) continue;
-      if (openTime <= 0 || open <= 0 || close <= 0 || high < low || high < Math.max(open, close) || low > Math.min(open, close)) continue;
-      rows.push([
-        openTime, open, high, low, close, volume, openTime + barMs - 1,
-        Number(c?.[6]) || 0, 0, 0, 0, 0,
-      ]);
+    const rows: number[][] = [];
+    for (const c of pair.slice(-limit)) {
+      const ts = Number(c?.[0]) * 1000, o = Number(c?.[1]), h = Number(c?.[2]), l = Number(c?.[3]), cl = Number(c?.[4]), vol = Number(c?.[6]);
+      if (!Number.isFinite(ts) || ts <= 0 || !validOhlc(o, h, l, cl) || !Number.isFinite(vol) || vol < 0) continue;
+      rows.push([ts, o, h, l, cl, vol, vol * cl]);
     }
-    rows.sort((a, b) => Number(a[0]) - Number(b[0]));
-    if (!rows.length) {
-      console.warn("[chart-proxy] bitget candles fallback returned no valid rows", { symbol, interval });
-      return null;
-    }
-    return NextResponse.json(rows, {
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "public, max-age=3, s-maxage=3",
-        "X-Content-Type-Options": "nosniff",
-        "X-Market-Data-Fallback": "Bitget",
-        "X-Market-Data-Source-Kind": "USDT-FUTURES-candles",
-      },
-    });
-  } catch (error) {
-    diagnostics.push("Bitget-candles:" + (error instanceof Error ? error.message.slice(0, 160) : "fetch-error"));
-    console.warn("[chart-proxy] bitget candles fallback error", { diagnostics });
-    return null;
+    if (!rows.length) return jsonError("Kraken SPOT candle fallback returned no valid OHLCV rows", 502);
+    const result = binanceRows(rows, barMs);
+    result.headers.set("X-Market-Data-Fallback", "Kraken");
+    result.headers.set("X-Market-Data-Source-Kind", "SPOT-candles");
+    return result;
+  } catch (e) {
+    return jsonError("Kraken SPOT candle fallback failed [" + (e instanceof Error ? e.message.slice(0, 160) : "fetch-error") + "]", 502);
   }
 }
 
@@ -472,7 +663,7 @@ export async function GET(
       }
       // OKX has two documented REST hosts. Retry regional edge denials and
       // transient upstream failures against the alternate official hostname.
-      if (exchange === "okx" && (!contentType.toLowerCase().includes("json") || response.status === 403 || response.status === 451 || response.status >= 500)) {
+      if (exchange === "okx" && (!contentType.toLowerCase().includes("json") || response.status === 403 || response.status === 429 || response.status === 451 || response.status >= 500)) {
         continue;
       }
       // Binance spot and USDⓈ-M futures have multiple documented official
@@ -512,11 +703,27 @@ export async function GET(
       // Continue to the next explicitly configured official provider host.
     }
   }
-  if ((exchange === "binance" || exchange === "binancef") && (lastStatus === 403 || lastStatus === 451 || lastStatus >= 500)) {
+  const shouldFallback = lastStatus === 403 || lastStatus === 429 || lastStatus === 451 || lastStatus >= 500;
+  if (shouldFallback && (exchange === "binance" || exchange === "binancef")) {
     const fallback = await okxTickerFallback(exchange, path, request.nextUrl.searchParams);
     if (fallback) return fallback;
-    if (exchange === "binancef" && path === "fapi/v1/klines") {
-      const candles = await bitgetCandlesFallback(request.nextUrl.searchParams);
+  }
+  if (shouldFallback) {
+    const params = request.nextUrl.searchParams;
+    const bybitCategory = params.get("category");
+    const okxInstId = (params.get("instId") || "").toUpperCase();
+    const isSpotKline = (exchange === "binance" && path === "api/v3/klines") ||
+      (exchange === "bybit" && path === "v5/market/kline" && bybitCategory === "spot") ||
+      (exchange === "okx" && path === "api/v5/market/candles" && !okxInstId.endsWith("-SWAP"));
+    const isFuturesKline = (exchange === "binancef" && path === "fapi/v1/klines") ||
+      (exchange === "bybit" && path === "v5/market/kline" && bybitCategory === "linear") ||
+      (exchange === "okx" && path === "api/v5/market/candles" && okxInstId.endsWith("-SWAP"));
+    if (isSpotKline) {
+      const candles = await krakenSpotCandlesFallback(params);
+      if (candles) return candles;
+    }
+    if (isFuturesKline) {
+      const candles = await usdtFuturesCandlesFallback(params);
       if (candles) return candles;
     }
   }
