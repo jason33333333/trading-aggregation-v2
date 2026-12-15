@@ -67,10 +67,60 @@ export async function GET(request: NextRequest) {
   const symbol = request.nextUrl.searchParams.get("symbol") || "";
   const timeframe = request.nextUrl.searchParams.get("tf") || "15m";
 
-  // This first integration intentionally serves only the COMEX gold-futures ticker.
-  if (!ALLOWED_SYMBOLS.has(symbol)) return error("Unsupported Yahoo Finance symbol", 403);
+  // Gold futures are available from Yahoo as GC=F. Yahoo does not currently serve
+  // the XAUUSD=X spot pair (its chart endpoint returns 404), so route spot gold to XAUS.
+  if (!ALLOWED_SYMBOLS.has(symbol)) return error("Unsupported gold chart symbol", 403);
   const config = TIMEFRAMES[timeframe];
-  if (!config) return error("Unsupported Yahoo Finance timeframe", 400);
+  if (!config) return error("Unsupported gold chart timeframe", 400);
+
+  if (symbol === "XAUUSD=X") {
+    const xausIntervals: Record<string, string> = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1h" };
+    const xausRanges: Record<string, string> = { "1m": "1d", "5m": "5d", "15m": "5d", "30m": "1mo", "1h": "3mo" };
+    try {
+      const url = new URL("https://xaus.com/api/v1/chart");
+      url.searchParams.set("symbol", "xau");
+      url.searchParams.set("range", xausRanges[timeframe]);
+      url.searchParams.set("interval", xausIntervals[timeframe]);
+      const response = await fetch(url, {
+        headers: { Accept: "application/json", "User-Agent": "TradingAggregation/1.0" },
+        signal: AbortSignal.timeout(12000),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => null) as any;
+      if (!response.ok || !Array.isArray(payload?.points)) {
+        return error("XAUS XAU/USD spot history unavailable (HTTP " + response.status + ")", 502);
+      }
+      const bars = payload.points.flatMap((point: any) => {
+        const t = Number(point.t);
+        const open = Number(point.o);
+        const high = Number(point.h);
+        const low = Number(point.l);
+        const close = Number(point.c);
+        if (![t, open, high, low, close].every(Number.isFinite) || close <= 0 || high < low) return [];
+        return [{ time: t, utcTime: t, open, high, low, close, volume: Number(point.v ?? 0) || 0 }];
+      });
+      if (!bars.length) return error("XAUS returned no complete XAU/USD spot candles", 502);
+      const last = bars[bars.length - 1];
+      return NextResponse.json({
+        meta: {
+          symbol: "XAUUSD=X", name: "Gold Spot (XAU/USD)", currency: "USD",
+          exchange: "XAUS spot composite", type: "CURRENCY", precision: 2,
+          price: last.close, tzOffset: 0, exchangeTz: "UTC", sessionOpen: null,
+        },
+        bars,
+        source: "XAUS XAU/USD spot chart",
+        sourceUpdatedAt: payload.updated_at || null,
+        dataState: payload.data_state || null,
+        timeframe,
+      }, {
+        headers: { "Cache-Control": "public, max-age=30, s-maxage=60", "X-Content-Type-Options": "nosniff" },
+      });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message.slice(0, 180) : "XAUS request failed";
+      console.error("[xau-spot-proxy] upstream unavailable", { timeframe, message });
+      return error("XAUS XAU/USD spot data temporarily unavailable: " + message, 502);
+    }
+  }
 
   const query = new URLSearchParams({ range: config.range, interval: config.interval, includePrePost: "false" });
   const path = `/v8/finance/chart/${encodeURIComponent(symbol)}?${query.toString()}`;
