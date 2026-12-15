@@ -61,6 +61,10 @@ jobs:
           test -s .upstream/wickline/public/js/first-paint.js
           cp -L .upstream/wickline/public/js/first-paint.js public/wickline/js/first-paint.js
           test -s public/wickline/js/first-paint.js
+          # Explicitly stage paper.js, a dynamically imported chart module found missing in production.
+          test -s .upstream/wickline/public/js/paper.js
+          cp -L .upstream/wickline/public/js/paper.js public/wickline/js/paper.js
+          test -s public/wickline/js/paper.js
           # Explicitly materialize the confirmation-dialog module as a regular static asset.
           test -s .upstream/wickline/public/js/confirm-dialog.js
           cp -L .upstream/wickline/public/js/confirm-dialog.js public/wickline/js/confirm-dialog.js
