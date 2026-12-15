@@ -646,7 +646,7 @@ export async function GET(
         normalizedBody.includes("country restriction") ||
         !contentType.toLowerCase().includes("json")
       );
-      if (exchange === "bybit" && (isGeoBlock || response.status === 451 || response.status >= 500 || !contentType.toLowerCase().includes("json"))) {
+      if (exchange === "bybit" && (isGeoBlock || response.status === 403 || response.status === 451 || response.status >= 500 || !contentType.toLowerCase().includes("json"))) {
         continue;
       }
       // OKX has two documented REST hosts. Retry regional edge denials and
