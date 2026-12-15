@@ -33,32 +33,27 @@ async function probe(context, name, url) {
       rec.lastPrice = ticker?.lastPrice ?? ticker?.price ?? null;
       if (!finitePositive(rec.lastPrice)) rec.validationErrors.push('ticker lastPrice/price is not a finite positive number');
     } else if (name.endsWith('-klines') || name === 'okx-candles') {
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        rec.validationErrors.push('kline response has no rows');
-      } else {
-        rec.rows = parsed.length;
-        let previous = -Infinity;
-        for (const [i, row] of parsed.entries()) {
-          if (!Array.isArray(row) || row.length < 6) {
-            rec.validationErrors.push('kline row ' + i + ' has fewer than 6 fields');
-            continue;
-          }
+      const bybitProbe = name === 'bybit-spot-klines' || name === 'bybitf-klines';
+      const okxProbe = name === 'okx-candles';
+      const rows = bybitProbe ? parsed?.result?.list : okxProbe ? parsed?.data : parsed;
+      if (!Array.isArray(rows) || rows.length === 0) rec.validationErrors.push('native kline response has no rows');
+      else {
+        rec.rows = rows.length;
+        let previous = bybitProbe || okxProbe ? Infinity : -Infinity;
+        for (const [i, row] of rows.entries()) {
+          if (!Array.isArray(row) || row.length < 6) { rec.validationErrors.push('kline row ' + i + ' has fewer than 6 fields'); continue; }
           const nums = row.slice(0, 6).map(Number);
-          if (!nums.every(Number.isFinite) || nums[0] <= previous || nums[1] <= 0 ||
-              nums[2] < Math.max(nums[1], nums[4]) || nums[3] > Math.min(nums[1], nums[4]) ||
-              nums[4] <= 0 || nums[5] < 0) {
-            rec.validationErrors.push('kline row ' + i + ' has invalid OHLCV or non-ascending timestamp');
+          const orderBad = bybitProbe || okxProbe ? nums[0] >= previous : nums[0] <= previous;
+          if (!nums.every(Number.isFinite) || orderBad || nums[1] <= 0 ||
+              nums[2] < Math.max(nums[1], nums[4]) || nums[3] > Math.min(nums[1], nums[4]) || nums[4] <= 0 || nums[5] < 0) {
+            rec.validationErrors.push('kline row ' + i + ' has invalid OHLCV or timestamp ordering');
           }
           previous = nums[0];
         }
       }
       const futuresProbe = name === 'binancef-klines' || name === 'bybitf-klines';
-      if (rec.provider && futuresProbe && rec.sourceKind !== 'USDT-FUTURES-candles') {
-        rec.validationErrors.push('perpetual fallback missing USDT-FUTURES-candles source marker');
-      }
-      if (rec.provider && !futuresProbe && rec.sourceKind !== 'SPOT-candles') {
-        rec.validationErrors.push('spot fallback missing SPOT-candles source marker');
-      }
+      if (rec.provider && futuresProbe && rec.sourceKind !== 'USDT-FUTURES-candles') rec.validationErrors.push('perpetual fallback missing USDT-FUTURES-candles source marker');
+      if (rec.provider && !futuresProbe && rec.sourceKind !== 'SPOT-candles') rec.validationErrors.push('spot fallback missing SPOT-candles source marker');
     } else if (name === 'spot-tickers') {
       const rows = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
       rec.rows = rows.length;
@@ -155,7 +150,7 @@ try {
     ['binancef-ticker', BASE + '/api/chart-proxy/binancef/fapi/v1/ticker/24hr?symbol=BTCUSDT'],
     ['binancef-klines', BASE + '/api/chart-proxy/binancef/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=3'],
     ['binance-spot-klines', BASE + '/api/chart-proxy/binance/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=3'],
-    ['bybitf-klines', BASE + '/api/chart-proxy/bybit/v5/market/kline?category=linear&symbol=BTCUSDT&interval=15&limit=3'],
+    ['bybit-spot-klines', BASE + '/api/chart-proxy/bybit/v5/market/kline?category=spot&symbol=BTCUSDT&interval=15&limit=3'],
     ['spot-tickers', BASE + '/api/chart-proxy/binance/api/v3/ticker/24hr?type=MINI&symbols=%5B%22BTCUSDT%22%5D'],
     ['okx-candles', BASE + '/api/chart-proxy/okx/api/v5/market/candles?instId=BTC-USDT&bar=15m&limit=3'],
   ];

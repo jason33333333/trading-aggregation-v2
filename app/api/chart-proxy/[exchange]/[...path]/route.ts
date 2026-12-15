@@ -412,8 +412,23 @@ function validOhlc(open: number, high: number, low: number, close: number): bool
   return [open, high, low, close].every(Number.isFinite) &&
     open > 0 && close > 0 && high >= Math.max(open, close) && low <= Math.min(open, close) && high >= low;
 }
-function binanceRows(rows: number[][], barMs: number): NextResponse {
+function formattedCandleResponse(rows: number[][], barMs: number, format: "binance" | "bybit" | "okx", search: URLSearchParams): NextResponse {
   rows.sort((a, b) => a[0] - b[0]);
+  const descending = [...rows].reverse();
+  if (format === "bybit") {
+    const list = descending.map((r) => [r[0], r[1], r[2], r[3], r[4], r[5], r[6]].map(String));
+    return NextResponse.json({
+      retCode: 0, retMsg: "OK",
+      result: { category: search.get("category") || "spot", symbol: candleSymbol(search), list },
+      retExtInfo: {}, time: Date.now(),
+    }, { headers: { "Cache-Control": "public, max-age=3, s-maxage=3", "X-Content-Type-Options": "nosniff" } });
+  }
+  if (format === "okx") {
+    const data = descending.map((r) => [r[0], r[1], r[2], r[3], r[4], r[5], r[5], r[6], "1"].map(String));
+    return NextResponse.json({ code: "0", msg: "", data }, {
+      headers: { "Cache-Control": "public, max-age=3, s-maxage=3", "X-Content-Type-Options": "nosniff" },
+    });
+  }
   return NextResponse.json(rows.map((r) => [
     r[0], r[1], r[2], r[3], r[4], r[5], r[0] + barMs - 1, r[6], 0, 0, 0, 0,
   ]), {
@@ -436,7 +451,7 @@ const INTERVAL_MS: Record<string, number> = {
   "1h": 3600000, "2h": 7200000, "4h": 14400000, "6h": 21600000, "8h": 28800000,
   "12h": 43200000, "1d": 86400000, "3d": 259200000, "1w": 604800000,
 };
-async function usdtFuturesCandlesFallback(search: URLSearchParams): Promise<NextResponse | null> {
+async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "binance" | "bybit" | "okx"): Promise<NextResponse | null> {
   const symbol = candleSymbol(search);
   const interval = candleInterval(search);
   const barMs = INTERVAL_MS[interval];
@@ -465,7 +480,7 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams): Promise<Next
           rows.push([ts, o, h, l, cl, vol, Number(c?.[6]) || 0]);
         }
         if (rows.length) {
-          const result = binanceRows(rows, barMs);
+          const result = formattedCandleResponse(rows, barMs, format, search);
           result.headers.set("X-Market-Data-Fallback", "Bitget");
           result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
           return result;
@@ -498,7 +513,7 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams): Promise<Next
           rows.push([ts, o, h, l, cl, baseVolume, quoteVolume]);
         }
         if (rows.length) {
-          const result = binanceRows(rows, barMs);
+          const result = formattedCandleResponse(rows, barMs, format, search);
           result.headers.set("X-Market-Data-Fallback", "Gate.io");
           result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
           return result;
@@ -532,7 +547,7 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams): Promise<Next
           rows.push([ts, o, h, l, cl, baseVolume, quoteVolume]);
         }
         if (rows.length) {
-          const result = binanceRows(rows, barMs);
+          const result = formattedCandleResponse(rows, barMs, format, search);
           result.headers.set("X-Market-Data-Fallback", "KuCoin Futures");
           result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
           return result;
@@ -548,7 +563,7 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams): Promise<Next
 const KRAKEN_INTERVAL: Record<string, number> = {
   "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440, "1w": 10080,
 };
-async function krakenSpotCandlesFallback(search: URLSearchParams): Promise<NextResponse | null> {
+async function krakenSpotCandlesFallback(search: URLSearchParams, format: "binance" | "bybit" | "okx"): Promise<NextResponse | null> {
   const symbol = candleSymbol(search);
   const interval = candleInterval(search);
   const minutes = KRAKEN_INTERVAL[interval];
@@ -575,7 +590,7 @@ async function krakenSpotCandlesFallback(search: URLSearchParams): Promise<NextR
       rows.push([ts, o, h, l, cl, vol, vol * cl]);
     }
     if (!rows.length) return jsonError("Kraken SPOT candle fallback returned no valid OHLCV rows", 502);
-    const result = binanceRows(rows, barMs);
+    const result = formattedCandleResponse(rows, barMs, format, search);
     result.headers.set("X-Market-Data-Fallback", "Kraken");
     result.headers.set("X-Market-Data-Source-Kind", "SPOT-candles");
     return result;
@@ -713,11 +728,13 @@ export async function GET(
       (exchange === "bybit" && path === "v5/market/kline" && bybitCategory === "linear") ||
       (exchange === "okx" && path === "api/v5/market/candles" && okxInstId.endsWith("-SWAP"));
     if (isSpotKline) {
-      const candles = await krakenSpotCandlesFallback(params);
+      const format = exchange === "bybit" ? "bybit" : exchange === "okx" ? "okx" : "binance";
+      const candles = await krakenSpotCandlesFallback(params, format);
       if (candles) return candles;
     }
     if (isFuturesKline) {
-      const candles = await usdtFuturesCandlesFallback(params);
+      const format = exchange === "bybit" ? "bybit" : exchange === "okx" ? "okx" : "binance";
+      const candles = await usdtFuturesCandlesFallback(params, format);
       if (candles) return candles;
     }
   }
