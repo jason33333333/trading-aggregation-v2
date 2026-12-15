@@ -23,9 +23,13 @@ page.on('response', async (response) => {
 });
 const navigationAttempts = [];
 try {
+  await page.setExtraHTTPHeaders({ 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' });
   await page.addInitScript(() => { window.__TA_E2E__ = true; });
   let navigationResponse = null;
-  for (let attempt = 1; attempt <= 5; attempt++) {
+  // Worker versions and their static-asset manifests propagate across Cloudflare
+  // locations after deploy. Retry the clean production URL for the same 90-second
+  // window used by the asset smoke test before treating a transient edge 404 as final.
+  for (let attempt = 1; attempt <= 18; attempt++) {
     try {
       navigationResponse = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
       navigationAttempts.push({ attempt, status: navigationResponse?.status() ?? null });
@@ -33,7 +37,7 @@ try {
     } catch (error) {
       navigationAttempts.push({ attempt, status: null, error: String(error?.message || error).slice(0, 300) });
     }
-    if (attempt < 5) await page.waitForTimeout(3000);
+    if (attempt < 18) await page.waitForTimeout(5000);
   }
   if (navigationResponse?.status() !== 200) {
     throw new Error('Wickline entry navigation failed after clean-path retries: ' + JSON.stringify({
