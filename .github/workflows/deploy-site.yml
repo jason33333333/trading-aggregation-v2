@@ -435,7 +435,7 @@ jobs:
           base = "https://trading-aggregation-v2.bruno19353883732.workers.dev/"
           # The iframe uses the clean asset URL (no search query) so Cloudflare
           # can serve the matching static asset directly at the edge.
-          entry = urljoin(base, "wickline/index.html")
+          entry = urljoin(base, "wickline/index.html?__ta_smoke=" + str(time.time_ns()))
 
           class Assets(HTMLParser):
               def __init__(self):
