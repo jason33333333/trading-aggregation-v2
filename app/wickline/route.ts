@@ -17,9 +17,13 @@ async function serveWicklineIndex(request: Request) {
     });
   }
 
+  // The browser requests /wickline as a document (Accept: text/html). Do not
+  // forward that negotiation header to the static asset binding: it can make
+  // the HTML asset lookup return 404 even though /wickline/index.html exists.
+  // Match the catch-all asset route and request the exact static object.
   const assetRequest = new Request("https://assets.local/wickline/index.html", {
     method: request.method,
-    headers: request.headers,
+    headers: { Accept: "*/*" },
   });
   const response = await assets.fetch(assetRequest);
   const headers = new Headers(response.headers);
