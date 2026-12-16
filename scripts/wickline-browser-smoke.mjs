@@ -34,7 +34,7 @@ try {
   // window used by the asset smoke test before treating a transient edge 404 as final.
   for (let attempt = 1; attempt <= 18; attempt++) {
     try {
-      const attemptUrl = `${entryPath}${chartHash}`;
+      const attemptUrl = `${entryPath}?__ta_smoke=${Date.now()}-${attempt}${chartHash}`;
       navigationResponse = await page.goto(attemptUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
       navigationAttempts.push({ attempt, status: navigationResponse?.status() ?? null });
       if (navigationResponse?.status() === 200) break;
@@ -103,8 +103,9 @@ try {
   });
   const expectedProviderFailures = sameOriginFailures.filter((failure) =>
     failure.status === 502 && /\/api\/chart-proxy\/(?:binance|binancef)\//.test(failure.url));
+  const transientEntry404Paths = new Set(['/wickline', '/wickline/index.html']);
   const transientEntry404s = navigationAttempts.some((attempt) => attempt.status === 200)
-    ? sameOriginFailures.filter((failure) => failure.status === 404 && new URL(failure.url).pathname === '/wickline')
+    ? sameOriginFailures.filter((failure) => failure.status === 404 && transientEntry404Paths.has(new URL(failure.url).pathname))
     : [];
   const ignoredFailures = [...expectedProviderFailures, ...transientEntry404s];
   const unexpectedFailures = sameOriginFailures.filter((failure) => !ignoredFailures.includes(failure));
