@@ -31,9 +31,15 @@ export default async function Platforms() {
       .select("*",{count:"exact",head:true}).eq("candidate_status","pending_review");
     if(candidateCountResult.error) console.error("Regulatory discovery candidate count query failed",candidateCountResult.error);
     else pendingCandidateCount=candidateCountResult.count??0;
-    rows=await fetchAllRows<any>(()=>db.from("platforms")
-      .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
-      .eq("published",true).order("name"));
+    const {data:eligibleLicenses,error:licenseError}=await db.from("platform_regulatory_records")
+      .select("platform_id").eq("record_status","active").eq("verification_status","verified");
+    if(licenseError) throw licenseError;
+    const eligiblePlatformIds=[...new Set((eligibleLicenses??[]).map((record:any)=>record.platform_id).filter(Boolean))];
+    rows=eligiblePlatformIds.length
+      ? await fetchAllRows<any>(()=>db.from("platforms")
+          .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
+          .eq("published",true).eq("verification_status","verified").in("id",eligiblePlatformIds).order("name"))
+      : [];
     if(rows.length) {
       const idGroups=chunks(rows.map((platform:any)=>platform.id),200);
       const related=await Promise.all(idGroups.map(async ids=>{
@@ -89,7 +95,7 @@ export default async function Platforms() {
     <p className="muted">按市场展示交易量、用户数量和综合排名。平台档案不设数量上限；首页不再铺开平台目录列表，用户可通过排名或搜索查询进入平台详情。数据仅采用可追溯来源，不接受付费排名或平台广告。</p>
     <p><a className="btn secondary" href="/platform-sources">全球金融监管官方查询入口 →</a></p>
     {!ready&&<div className="notice">平台数据库暂时无法读取。请稍后重试；不会用虚构数据填充排名。</div>}
-    {ready&&rows.length===0&&<div className="notice">平台档案库目前没有已公开档案。官方来源扫描发现的候选将先进入核验流程。</div>}
+    {ready&&rows.length===0&&<div className="notice">目前没有同时满足“公开状态 + 有效且已核验官方牌照”的平台档案。监管来源扫描发现的候选会先进入人工核验流程。</div>}
     {ready&&rows.length>0&&<>
       <div className="notice">排名和搜索只显示已收录平台；未完成独立核验的档案会明确标记。监管登记信息只适用于对应法律实体、牌照和司法辖区。</div>
       <PlatformDirectory platforms={rows} rankingMetrics={rankingMetrics} reviewCounts={reviewCounts} pendingCandidateCount={pendingCandidateCount}/>
