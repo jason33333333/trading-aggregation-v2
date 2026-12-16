@@ -14,5 +14,6 @@ test("rejects lookalike domains, wrong regulator domains and unsafe URL forms", 
   assert.equal(isOfficialRegulatorSource("FCA", "https://example.com/fca-register"), false);
   assert.equal(isOfficialRegulatorSource("FCA", "http://register.fca.org.uk/s/firm"), false);
   assert.equal(isOfficialRegulatorSource("Unknown Regulator", "https://register.fca.org.uk/s/firm"), false);
+  assert.equal(isOfficialRegulatorSource("Securities Commission of Exampleland", "https://www.sec.gov/edgar"), false);
   assert.equal(isOfficialRegulatorSource("FCA", "https://user:pass@register.fca.org.uk/s/firm"), false);
 });
