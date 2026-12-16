@@ -459,6 +459,22 @@ const INTERVAL_MS: Record<string, number> = {
   "1h": 3600000, "2h": 7200000, "4h": 14400000, "6h": 21600000, "8h": 28800000,
   "12h": 43200000, "1d": 86400000, "3d": 259200000, "1w": 604800000,
 };
+type FuturesCandleCacheEntry = { rows: number[][]; provider: string; expiresAt: number };
+// Worker-isolate cache: adjacent chart requests can reuse a verified perpetual
+// candle response even when their requested limits differ (e.g. 1000 then 3).
+// This is opportunistic only; correctness never depends on isolate reuse.
+const futuresCandleCache = new Map<string, FuturesCandleCacheEntry>();
+const FUTURES_CANDLE_CACHE_TTL_MS = 20_000;
+function rememberFuturesCandles(key: string, rows: number[][], provider: string) {
+  const sorted = rows.map((row) => [...row]).sort((a, b) => a[0] - b[0]);
+  futuresCandleCache.delete(key);
+  futuresCandleCache.set(key, { rows: sorted, provider, expiresAt: Date.now() + FUTURES_CANDLE_CACHE_TTL_MS });
+  while (futuresCandleCache.size > 64) {
+    const oldest = futuresCandleCache.keys().next().value;
+    if (oldest === undefined) break;
+    futuresCandleCache.delete(oldest);
+  }
+}
 async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "binance" | "bybit" | "okx"): Promise<NextResponse | null> {
   const symbol = candleSymbol(search);
   const interval = candleInterval(search);
@@ -466,6 +482,16 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
   if (!symbol.endsWith("USDT") || symbol.length <= 4 || !barMs) return null;
   const requestedLimit = Number(search.get("limit") || "200");
   const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 1000) : 200;
+  const cacheKey = symbol + ":" + interval;
+  const cached = futuresCandleCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now() && cached.rows.length >= limit) {
+    const result = formattedCandleResponse(cached.rows.slice(-limit), barMs, format, search);
+    result.headers.set("X-Market-Data-Fallback", cached.provider);
+    result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
+    result.headers.set("X-Market-Data-Cache", "HIT");
+    return result;
+  }
+  if (cached && cached.expiresAt <= Date.now()) futuresCandleCache.delete(cacheKey);
   const diagnostics: string[] = [];
 
   const bitgetInterval = BITGET_INTERVAL[interval];
@@ -488,7 +514,8 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
           rows.push([ts, o, h, l, cl, vol, Number(c?.[6]) || 0]);
         }
         if (rows.length) {
-          const result = formattedCandleResponse(rows, barMs, format, search);
+          rememberFuturesCandles(cacheKey, rows, "Bitget");
+          const result = formattedCandleResponse(rows.slice(-limit), barMs, format, search);
           result.headers.set("X-Market-Data-Fallback", "Bitget");
           result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
           return result;
@@ -528,7 +555,8 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
         rows.push([ts, o, h, l, cl, baseVolume, quoteVolume]);
       }
       if (rows.length) {
-        const result = formattedCandleResponse(rows, barMs, format, search);
+        rememberFuturesCandles(cacheKey, rows, "OKX");
+        const result = formattedCandleResponse(rows.slice(-limit), barMs, format, search);
         result.headers.set("X-Market-Data-Fallback", "OKX");
         result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
         return result;
@@ -562,7 +590,8 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
           rows.push([ts, o, h, l, cl, baseVolume, quoteVolume]);
         }
         if (rows.length) {
-          const result = formattedCandleResponse(rows, barMs, format, search);
+          rememberFuturesCandles(cacheKey, rows, "Gate.io");
+          const result = formattedCandleResponse(rows.slice(-limit), barMs, format, search);
           result.headers.set("X-Market-Data-Fallback", "Gate.io");
           result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
           return result;
@@ -596,7 +625,8 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
           rows.push([ts, o, h, l, cl, baseVolume, quoteVolume]);
         }
         if (rows.length) {
-          const result = formattedCandleResponse(rows, barMs, format, search);
+          rememberFuturesCandles(cacheKey, rows, "KuCoin Futures");
+          const result = formattedCandleResponse(rows.slice(-limit), barMs, format, search);
           result.headers.set("X-Market-Data-Fallback", "KuCoin Futures");
           result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
           return result;
