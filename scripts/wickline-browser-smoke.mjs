@@ -34,7 +34,7 @@ try {
   // window used by the asset smoke test before treating a transient edge 404 as final.
   for (let attempt = 1; attempt <= 18; attempt++) {
     try {
-      const attemptUrl = `${entryPath}?__ta_browser_smoke=${Date.now()}-${attempt}${chartHash}`;
+      const attemptUrl = `${entryPath}${chartHash}`;
       navigationResponse = await page.goto(attemptUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
       navigationAttempts.push({ attempt, status: navigationResponse?.status() ?? null });
       if (navigationResponse?.status() === 200) break;
