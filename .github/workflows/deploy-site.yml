@@ -337,11 +337,22 @@ jobs:
           PY
           grep -q '<base href="/wickline/">' public/wickline/index.html
           grep -q "base-uri 'self'" public/wickline/index.html
-          # Cloudflare's asset manifest has omitted .html keys; stage a byte-identical
-          # .txt asset before the Next/OpenNext build so it is present in the manifest.
-          cp -L public/wickline/index.html public/wickline/entry.html.txt
-          test -s public/wickline/entry.html.txt
-          echo "Wickline static app staged with an explicit /wickline/ asset base and HTML text alias."
+          # Cloudflare's asset manifest omits .html and .txt aliases. Stage the
+          # canonical document as a JavaScript data asset before the Next/OpenNext build.
+          rm -f public/wickline/entry.html.txt
+          python - <<'PY'
+          import base64
+          from pathlib import Path
+          html = Path("public/wickline/index.html").read_bytes()
+          encoded = base64.b64encode(html).decode("ascii")
+          Path("public/wickline/js/entry-html-data.js").write_text(
+              f'export const wicklineHtmlBase64 = "{encoded}";\\n',
+              encoding="utf-8",
+          )
+          PY
+          test -s public/wickline/js/entry-html-data.js
+          grep -q 'export const wicklineHtmlBase64' public/wickline/js/entry-html-data.js
+          echo "Wickline static app staged with a manifest-safe JavaScript HTML data asset."
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -393,9 +404,9 @@ jobs:
           # Publish a second, uniquely named entry document so the Worker can recover if the index.html manifest key is absent.
           cp -L .open-next/assets/wickline/index.html .open-next/assets/wickline/entry.html
           test -s .open-next/assets/wickline/entry.html
-          cp -L public/wickline/entry.html.txt .open-next/assets/wickline/entry.html.txt
-          test -s .open-next/assets/wickline/entry.html.txt
-          grep -q '<title>Wickline</title>' .open-next/assets/wickline/entry.html.txt
+          cp -L public/wickline/js/entry-html-data.js .open-next/assets/wickline/js/entry-html-data.js
+          test -s .open-next/assets/wickline/js/entry-html-data.js
+          grep -q 'export const wicklineHtmlBase64' .open-next/assets/wickline/js/entry-html-data.js
           test -s .open-next/assets/wickline/js/app.js
           test -s public/wickline/js/community.js
           cp -L public/wickline/js/community.js .open-next/assets/wickline/js/community.js
@@ -480,6 +491,14 @@ jobs:
           BASE="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           BODY="$(mktemp)"
           HEADERS="$(mktemp)"
+          DATA_BODY="$(mktemp)"
+          DATA_STATUS="$(curl -sS --max-time 20 -o "$DATA_BODY" -w '%{http_code}' "$BASE/wickline/js/entry-html-data.js" || true)"
+          if [ "$DATA_STATUS" != "200" ] || ! grep -q 'export const wicklineHtmlBase64' "$DATA_BODY"; then
+            echo "::error::Wickline manifest-safe HTML data asset is not publicly available (HTTP $DATA_STATUS)."
+            rm -f "$DATA_BODY"
+            exit 1
+          fi
+          rm -f "$DATA_BODY"
           STATUS="$(curl -sS --max-time 20 -D "$HEADERS" -o "$BODY" -w '%{http_code}' "$BASE/wickline/entry.html?__ta_entry_probe=$(date +%s)" || true)"
           if [ "$STATUS" != "200" ] || ! grep -qi '^content-type: text/html' "$HEADERS" || ! grep -qi '<title>Wickline</title>' "$BODY"; then
             echo "::error::Wickline entry alias did not serve the canonical HTML document (HTTP $STATUS)."
