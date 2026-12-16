@@ -29,24 +29,33 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
     headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
   });
   let response = await assets.fetch(assetRequest);
-  // Cloudflare's asset manifest is returning 404 for both .html aliases even
-  // though the build contains them. Stage the same HTML under a .txt asset key
-  // before the build, then serve that known static key as HTML for either alias.
+  // Cloudflare's asset manifest omits the .html aliases (and did not expose a
+  // .txt alias either). The deployment stages the same HTML as a JavaScript data
+  // asset, a type already present in the manifest; decode it here and serve HTML.
   if (!response.ok && path.length === 1 && (path[0] === "index.html" || path[0] === "entry.html")) {
-    const fallbackUrl = new URL("https://assets.local/wickline/entry.html.txt");
+    const fallbackUrl = new URL("https://assets.local/wickline/js/entry-html-data.js");
     const fallback = await assets.fetch(new Request(fallbackUrl, {
-      method: request.method,
+      method: "GET",
       headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
     }));
     if (fallback.ok) {
-      const fallbackHeaders = new Headers(fallback.headers);
-      fallbackHeaders.set("Content-Type", "text/html; charset=utf-8");
-      fallbackHeaders.set("X-Wickline-Asset-Fallback", "entry-html-text");
-      response = new Response(fallback.body, {
-        status: fallback.status,
-        statusText: fallback.statusText,
-        headers: fallbackHeaders,
-      });
+      const source = await fallback.text();
+      const encoded = source.match(/export const wicklineHtmlBase64 = "([A-Za-z0-9+/=]+)";/)?.[1];
+      if (!encoded) {
+        response = new Response("Wickline HTML fallback asset is malformed", { status: 500 });
+      } else {
+        const binary = atob(encoded);
+        const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+        const fallbackHeaders = new Headers({
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+          "X-Wickline-Asset-Fallback": "entry-html-js-data",
+        });
+        response = new Response(request.method === "HEAD" ? null : bytes, {
+          status: 200,
+          headers: fallbackHeaders,
+        });
+      }
     } else {
       response = fallback;
     }
