@@ -1,3 +1,4 @@
+import { SectionSearch } from "@/components/SectionSearch";
 import { createClient } from "@/lib/supabase/server";
 import { NewsEngagement } from "@/components/NewsEngagement";
 
@@ -23,7 +24,7 @@ export default async function NewsPage() {
   }
 
   return (
-    <main className="container content-page content-news">
+    <main className="container content-page content-news"><SectionSearch placeholder="搜索资讯标题、监管机构、关键词…"/>
       <h1>金融监管与市场资讯</h1>
       <p className="muted">官方机构资讯经来源核验后可免人工审核发布，并保留机构名称、原文链接与发布时间。涉及指控、调查、处罚等内容仅代表发布机构原文所述，不代表本站独立认定事实；请会员查阅原文并自行判断。</p>
       {unavailable ? (
