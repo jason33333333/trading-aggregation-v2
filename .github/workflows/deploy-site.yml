@@ -73,6 +73,11 @@ jobs:
           test -s .upstream/wickline/public/js/confirm-dialog.js
           cp -L .upstream/wickline/public/js/confirm-dialog.js public/wickline/js/confirm-dialog.js
           test -s public/wickline/js/confirm-dialog.js
+          # Explicitly stage the market browser module: the live recursive module check
+          # found that this upstream import was missing from the deployed static asset set.
+          test -s .upstream/wickline/public/js/markets.js
+          cp -L .upstream/wickline/public/js/markets.js public/wickline/js/markets.js
+          test -s public/wickline/js/markets.js
           cp .upstream/wickline/LICENSE public/wickline/LICENSE
           test -s public/wickline/index.html
           test -s public/wickline/LICENSE
