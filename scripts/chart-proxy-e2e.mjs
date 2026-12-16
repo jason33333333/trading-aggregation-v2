@@ -104,6 +104,7 @@ try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     const proxyCalls = [];
+    const assetRetries = [];
     const pageErrors = [];
     const requestFailures = [];
     const consoleErrors = [];
@@ -134,6 +135,23 @@ try {
     });
     await page.setExtraHTTPHeaders({ 'Accept': 'text/html', 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' });
     await page.addInitScript(() => { window.__TA_E2E__ = true; });
+    // Cloudflare may briefly expose a stale asset manifest at one edge after deployment.
+    // Retry 404s for Wickline static assets within this symbol's existing 45-second budget.
+    // A persistent 404 remains visible to the strict health check below.
+    await page.route('**/wickline/**', async (route) => {
+      const request = route.request();
+      const attempts = [];
+      let response;
+      for (let attempt = 1; attempt <= 8; attempt++) {
+        response = await route.fetch({ timeout: Math.max(1000, Math.min(10000, remaining())) });
+        if (response.status() !== 404) break;
+        attempts.push({ attempt, status: 404, ray: response.headers()['cf-ray'] || null });
+        if (attempt < 8 && remaining() > 5000) await new Promise((resolve) => setTimeout(resolve, 5000));
+        else break;
+      }
+      if (attempts.length) assetRetries.push({ url: request.url(), attempts });
+      await route.fulfill({ response });
+    });
 
     const entry = {
       symbol,
@@ -146,6 +164,7 @@ try {
       requestFailures,
       consoleErrors,
       resourceFailures,
+      assetRetries,
       navigationAttempts: [],
       pageErrors,
     };
@@ -192,6 +211,8 @@ try {
           return {
             symbol: view.state.symbol,
             bars: view.bars?.length || 0,
+            missingVolumeBars: view.bars?.filter((bar) => !Number.isFinite(bar.volume)).length || 0,
+            invalidTimeBars: view.bars?.filter((bar) => !Number.isFinite(bar.time)).length || 0,
             canvasCount: view.chartEl?.querySelectorAll('canvas').length || 0,
             error: view.el?.querySelector('.overlay.error')?.innerText?.trim() || null,
             loading: !!(loading && !loading.hidden),
@@ -206,7 +227,8 @@ try {
     const view = entry.view || {};
     const healthy = entry.navStatus === 200 && !entry.navError && !entry.timedOut &&
       view.bars >= 2 && view.canvasCount >= 1 && !view.error && !view.loading &&
-      pageErrors.length === 0 && requestFailures.length === 0;
+      pageErrors.length === 0 && requestFailures.length === 0 &&
+      !resourceFailures.some((failure) => failure.status === 404 && new URL(failure.url).pathname.startsWith('/wickline/'));
     if (!healthy) failures.push('symbol:' + symbol);
     await context.close();
   }
