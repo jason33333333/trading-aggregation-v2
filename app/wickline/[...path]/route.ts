@@ -1,4 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { wicklineHtmlBase64 } from "../../../lib/wickline-html";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,32 +36,17 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
   // .txt alias either). The deployment stages the same HTML as a JavaScript data
   // asset, a type already present in the manifest; decode it here and serve HTML.
   if (!response.ok && path.length === 1 && (path[0] === "index.html" || path[0] === "entry.html")) {
-    const fallbackUrl = new URL("/wickline/js/entry-html-data.js", request.url);
-    const fallback = await assets.fetch(new Request(fallbackUrl, {
-      method: "GET",
-      headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
-    }));
-    if (fallback.ok) {
-      const source = await fallback.text();
-      const encoded = source.match(/export const wicklineHtmlBase64 = "([A-Za-z0-9+/=]+)";/)?.[1];
-      if (!encoded) {
-        response = new Response("Wickline HTML fallback asset is malformed", { status: 500 });
-      } else {
-        const binary = atob(encoded);
-        const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-        const fallbackHeaders = new Headers({
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-          "X-Wickline-Asset-Fallback": "entry-html-js-data",
-        });
-        response = new Response(request.method === "HEAD" ? null : bytes, {
-          status: 200,
-          headers: fallbackHeaders,
-        });
-      }
-    } else {
-      response = fallback;
-    }
+    const binary = atob(wicklineHtmlBase64);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const fallbackHeaders = new Headers({
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+      "X-Wickline-Asset-Fallback": "worker-bundled-html",
+    });
+    response = new Response(request.method === "HEAD" ? null : bytes, {
+      status: 200,
+      headers: fallbackHeaders,
+    });
   }
   const responseHeaders = new Headers(response.headers);
   responseHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
