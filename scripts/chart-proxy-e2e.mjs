@@ -227,7 +227,7 @@ try {
     const view = entry.view || {};
     const healthy = entry.navStatus === 200 && !entry.navError && !entry.timedOut &&
       view.bars >= 2 && view.canvasCount >= 1 && !view.error && !view.loading &&
-      pageErrors.length === 0 && requestFailures.length === 0 &&
+      view.invalidTimeBars === 0 && pageErrors.length === 0 && requestFailures.length === 0 &&
       !resourceFailures.some((failure) => failure.status === 404 && new URL(failure.url).pathname.startsWith('/wickline/'));
     if (!healthy) failures.push('symbol:' + symbol);
     await context.close();
