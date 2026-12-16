@@ -143,14 +143,26 @@ try {
       const attempts = [];
       let response;
       for (let attempt = 1; attempt <= 8; attempt++) {
-        response = await route.fetch({ timeout: Math.max(1000, Math.min(10000, remaining())) });
+        const budget = deadline - Date.now();
+        if (budget <= 1) {
+          await route.abort('timedout');
+          return;
+        }
+        try {
+          response = await route.fetch({ timeout: Math.max(1, Math.min(10000, budget)) });
+        } catch {
+          await route.abort('timedout');
+          return;
+        }
         if (response.status() !== 404) break;
         attempts.push({ attempt, status: 404, ray: response.headers()['cf-ray'] || null });
-        if (attempt < 8 && remaining() > 5000) await new Promise((resolve) => setTimeout(resolve, 5000));
+        const waitMs = Math.min(5000, Math.max(0, deadline - Date.now() - 1));
+        if (attempt < 8 && waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
         else break;
       }
       if (attempts.length) assetRetries.push({ url: request.url(), attempts });
-      await route.fulfill({ response });
+      if (response) await route.fulfill({ response });
+      else await route.abort('timedout');
     });
 
     const entry = {
