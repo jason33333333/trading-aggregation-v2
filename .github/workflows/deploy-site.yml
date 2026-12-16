@@ -511,7 +511,7 @@ jobs:
             exit 1
           fi
           rm -f "$DATA_BODY"
-          STATUS="$(curl -sS --max-time 20 -D "$HEADERS" -o "$BODY" -w '%{http_code}' "$BASE/wickline/entry.html?__ta_entry_probe=$(date +%s)" || true)"
+          STATUS="$(curl -sS --max-time 20 -D "$HEADERS" -o "$BODY" -w '%{http_code}' "$BASE/wickline/entry.html?__ta_smoke=$(date +%s)-entry-probe" || true)"
           if [ "$STATUS" != "200" ] || ! grep -qi '^content-type: text/html' "$HEADERS" || ! grep -qi '<title>Wickline</title>' "$BODY"; then
             echo "::error::Wickline entry alias did not serve the canonical HTML document (HTTP $STATUS)."
             sed -n '1,20p' "$HEADERS" || true
