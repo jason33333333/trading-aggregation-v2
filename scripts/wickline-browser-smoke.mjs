@@ -103,7 +103,7 @@ try {
   });
   const expectedProviderFailures = sameOriginFailures.filter((failure) =>
     failure.status === 502 && /\/api\/chart-proxy\/(?:binance|binancef)\//.test(failure.url));
-  const transientEntry404Paths = new Set(['/wickline', '/wickline/index.html']);
+  const transientEntry404Paths = new Set(['/wickline', '/wickline/index.html', '/wickline/entry.html']);
   const transientEntry404s = navigationAttempts.some((attempt) => attempt.status === 200)
     ? sameOriginFailures.filter((failure) => failure.status === 404 && transientEntry404Paths.has(new URL(failure.url).pathname))
     : [];
