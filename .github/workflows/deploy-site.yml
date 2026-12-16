@@ -477,7 +477,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+      - name: Install Playwright browser for post-deploy E2E checks
+        if: ${{ steps.cloudflare_deploy.outcome == 'success' }}
+        run: |
+          set -eu
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
       - name: Verify chart-proxy fallbacks (independent per-symbol E2E)
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         # The script enforces a strict 45-second wall-clock budget per isolated symbol.
         run: |
           set -eu
@@ -750,8 +758,6 @@ jobs:
         if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
-          npm install --no-save --package-lock=false playwright
-          npx playwright install --with-deps chromium
           node scripts/wickline-browser-smoke.mjs
           WICKLINE_SYMBOL=YAHOO:XAUUSD=X WICKLINE_TIMEFRAME=15m node scripts/wickline-browser-smoke.mjs
 
