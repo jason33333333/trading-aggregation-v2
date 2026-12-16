@@ -648,6 +648,126 @@ async function krakenSpotCandlesFallback(search: URLSearchParams, format: "binan
   }
 }
 
+
+/**
+ * Instrument metadata fallback.
+ *
+ * The browser needs trading-rule metadata (base/quote assets, price tick and
+ * quantity step) before it can initialize an exchange feed. If Binance or
+ * Bybit blocks the Worker region, obtain the same instrument facts from the
+ * independent OKX public instrument catalogue. The response is adapted to the
+ * requested API's documented JSON shape and is explicitly source-labelled;
+ * it is never represented as native Binance/Bybit metadata.
+ */
+async function okxInstrumentMetadataFallback(
+  exchange: Exchange,
+  path: string,
+  search: URLSearchParams,
+): Promise<NextResponse | null> {
+  const isBinanceSpot = exchange === "binance" && path === "api/v3/exchangeInfo";
+  const isBinanceFutures = exchange === "binancef" && path === "fapi/v1/exchangeInfo";
+  const isBybit = exchange === "bybit" && path === "v5/market/instruments-info";
+  if (!isBinanceSpot && !isBinanceFutures && !isBybit) return null;
+
+  const category = isBinanceFutures || (isBybit && search.get("category") === "linear") ? "SWAP" : "SPOT";
+  const requested = (search.get("symbol") || "").toUpperCase();
+  const instId = requested
+    ? requested.replace(/(USDT|USDC)$/, "-$1") + (category === "SWAP" ? "-SWAP" : "")
+    : "";
+  const url = new URL("https://www.okx.com/api/v5/public/instruments");
+  url.searchParams.set("instType", category);
+  if (instId) url.searchParams.set("instId", instId);
+
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+      signal: AbortSignal.timeout(9000),
+      cache: "no-store",
+    });
+    const payload = await response.json().catch(() => null) as any;
+    if (!response.ok || payload?.code !== "0" || !Array.isArray(payload?.data)) {
+      console.warn("[chart-proxy] OKX instrument metadata fallback unavailable", {
+        exchange, category, status: response.status, code: payload?.code ?? "no-json",
+      });
+      return null;
+    }
+
+    const instruments = payload.data.filter((item: any) => {
+      const symbol = String(item?.instId || "").replace(/-/g, "").replace(/SWAP$/, "").toUpperCase();
+      return item?.state === "live" &&
+        (item?.quoteCcy === "USDT" || item?.settleCcy === "USDT") &&
+        (!requested || symbol === requested);
+    });
+    if (!instruments.length) return null;
+
+    if (isBybit) {
+      const list = instruments.map((item: any) => ({
+        symbol: String(item.instId).replace(/-/g, "").replace(/SWAP$/, ""),
+        baseCoin: item.baseCcy,
+        quoteCoin: item.quoteCcy || item.settleCcy,
+        status: "Trading",
+        priceFilter: { tickSize: String(item.tickSz) },
+        lotSizeFilter: { qtyStep: String(item.lotSz), minOrderQty: String(item.minSz) },
+      }));
+      return NextResponse.json({
+        retCode: 0, retMsg: "OK",
+        result: { category: search.get("category") || (category === "SWAP" ? "linear" : "spot"), list, nextPageCursor: "" },
+        retExtInfo: {}, time: Date.now(),
+      }, {
+        headers: {
+          "Cache-Control": "public, max-age=60, s-maxage=60",
+          "X-Content-Type-Options": "nosniff",
+          "X-Market-Data-Fallback": "OKX",
+          "X-Market-Data-Source-Kind": "instrument-metadata",
+        },
+      });
+    }
+
+    const symbols = instruments.map((item: any) => {
+      const symbol = String(item.instId).replace(/-/g, "").replace(/SWAP$/, "");
+      const priceTick = String(item.tickSz);
+      const quantityStep = String(item.lotSz);
+      return {
+        symbol,
+        status: "TRADING",
+        baseAsset: item.baseCcy,
+        quoteAsset: item.quoteCcy || item.settleCcy,
+        baseAssetPrecision: Math.max(0, (String(item.lotSz).split(".")[1] || "").length),
+        quotePrecision: Math.max(0, (String(item.tickSz).split(".")[1] || "").length),
+        quoteAssetPrecision: Math.max(0, (String(item.tickSz).split(".")[1] || "").length),
+        ...(category === "SWAP" ? {
+          contractType: "PERPETUAL",
+          contractStatus: "TRADING",
+          marginAsset: item.settleCcy,
+        } : {}),
+        filters: [
+          { filterType: "PRICE_FILTER", minPrice: "0", maxPrice: "0", tickSize: priceTick },
+          { filterType: "LOT_SIZE", minQty: String(item.minSz), maxQty: "0", stepSize: quantityStep },
+        ],
+      };
+    });
+    return NextResponse.json({
+      timezone: "UTC",
+      serverTime: Date.now(),
+      rateLimits: [],
+      exchangeFilters: [],
+      symbols,
+    }, {
+      headers: {
+        "Cache-Control": "public, max-age=60, s-maxage=60",
+        "X-Content-Type-Options": "nosniff",
+        "X-Market-Data-Fallback": "OKX",
+        "X-Market-Data-Source-Kind": "instrument-metadata",
+      },
+    });
+  } catch (error) {
+    console.warn("[chart-proxy] OKX instrument metadata fallback failed", {
+      exchange, error: error instanceof Error ? error.message.slice(0, 160) : "fetch-error",
+    });
+    return null;
+  }
+}
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ exchange: string; path: string[] }> },
@@ -762,6 +882,10 @@ export async function GET(
     }
   }
   const shouldFallback = lastStatus === 403 || lastStatus === 429 || lastStatus === 451 || lastStatus >= 500;
+  if (shouldFallback) {
+    const metadata = await okxInstrumentMetadataFallback(exchange, path, request.nextUrl.searchParams);
+    if (metadata) return metadata;
+  }
   if (shouldFallback && (exchange === "binance" || exchange === "binancef")) {
     const fallback = await okxTickerFallback(exchange, path, request.nextUrl.searchParams);
     if (fallback) return fallback;
