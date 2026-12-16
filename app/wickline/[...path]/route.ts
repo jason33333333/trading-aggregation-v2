@@ -23,7 +23,9 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
 
   // Use the request's own origin and a normalized path. Do not forward the browser's
   // HTML Accept negotiation to the static binding; the extension sets Content-Type.
-  const assetUrl = new URL("https://assets.local/wickline/" + path.join("/"));
+  // Use the current Worker origin for the ASSETS binding request. This keeps
+  // the binding lookup on the same deployment/asset namespace as the incoming URL.
+  const assetUrl = new URL("/wickline/" + path.join("/"), request.url);
   const assetRequest = new Request(assetUrl, {
     method: request.method,
     headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
@@ -33,7 +35,7 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
   // .txt alias either). The deployment stages the same HTML as a JavaScript data
   // asset, a type already present in the manifest; decode it here and serve HTML.
   if (!response.ok && path.length === 1 && (path[0] === "index.html" || path[0] === "entry.html")) {
-    const fallbackUrl = new URL("https://assets.local/wickline/js/entry-html-data.js");
+    const fallbackUrl = new URL("/wickline/js/entry-html-data.js", request.url);
     const fallback = await assets.fetch(new Request(fallbackUrl, {
       method: "GET",
       headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
