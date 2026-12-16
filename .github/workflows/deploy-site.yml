@@ -471,12 +471,20 @@ jobs:
           echo "Wickline static app and MIT license are present."
 
       - name: Deploy main site to Cloudflare Workers
+        id: cloudflare_deploy
         run: npx opennextjs-cloudflare deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+      - name: Verify chart-proxy fallbacks (independent per-symbol E2E)
+        # The script enforces a strict 45-second wall-clock budget per isolated symbol.
+        run: |
+          set -eu
+          node scripts/chart-proxy-e2e.mjs
+
       - name: Verify clean Wickline root URL with browser HTML negotiation
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           BASE="https://trading-aggregation-v2.bruno19353883732.workers.dev"
@@ -498,6 +506,7 @@ jobs:
           exit 1
 
       - name: Verify Wickline entry HTML alias on the deployed Worker
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           BASE="https://trading-aggregation-v2.bruno19353883732.workers.dev"
@@ -523,6 +532,7 @@ jobs:
           rm -f "$BODY" "$HEADERS"
 
       - name: Verify legacy Wickline API compatibility routes
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
@@ -555,6 +565,7 @@ jobs:
           ' "$chart"
 
       - name: Verify Wickline assets on the deployed Worker
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
@@ -601,6 +612,7 @@ jobs:
 
 
       - name: Verify every HTML-referenced Wickline stylesheet and script
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           python3 - <<'PY'
@@ -672,6 +684,7 @@ jobs:
           PY
 
       - name: Verify recursive Wickline JavaScript module dependencies
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           python3 - <<'PY'
@@ -734,6 +747,7 @@ jobs:
           PY
 
       - name: Verify Wickline chart renders in headless Chromium
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           npm install --no-save --package-lock=false playwright
@@ -741,13 +755,8 @@ jobs:
           node scripts/wickline-browser-smoke.mjs
           WICKLINE_SYMBOL=YAHOO:XAUUSD=X WICKLINE_TIMEFRAME=15m node scripts/wickline-browser-smoke.mjs
 
-      - name: Verify chart-proxy fallbacks (independent per-symbol E2E)
-        # The script enforces a strict 45-second wall-clock budget per isolated symbol.
-        run: |
-          set -eu
-          node scripts/chart-proxy-e2e.mjs
-
       - name: Verify site and Wickline favicon assets on the deployed Worker
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
@@ -765,6 +774,7 @@ jobs:
           done
 
       - name: Verify Turnstile on the deployed login page
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         env:
           TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
         run: |
@@ -818,6 +828,7 @@ jobs:
           echo "Verified the deployed /login HTML and its live browser assets contain the Turnstile-enabled component and configured public key."
 
       - name: Verify real Yahoo GC=F futures candles for supported timeframes
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
@@ -846,6 +857,7 @@ jobs:
           rm -f "$body"
 
       - name: Verify OKX regional fallback market data
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
@@ -904,6 +916,7 @@ jobs:
           rm -f "$spot_body" "$futures_body"
 
       - name: Verify same-origin Binance market data proxy
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
