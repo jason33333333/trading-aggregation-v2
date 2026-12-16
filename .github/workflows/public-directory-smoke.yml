@@ -1,0 +1,78 @@
+name: Public platform directory smoke
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/public-directory-smoke.yml"
+      - "app/platforms/**"
+      - "components/PlatformDirectory.tsx"
+      - "supabase/migrations/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-directory:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify published government-licensed platforms and detail pages
+        run: |
+          python3 - <<'PY'
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          base = "https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          platforms = {
+              "interactive-brokers": "Interactive Brokers",
+              "oanda": "OANDA",
+              "plus500": "Plus500",
+              "saxo-bank": "Saxo Bank",
+              "xtb": "XTB",
+          }
+
+          def get(path):
+              request = Request(
+                  base + path,
+                  headers={
+                      "Accept": "text/html",
+                      "Cache-Control": "no-cache",
+                      "Pragma": "no-cache",
+                      "User-Agent": "TradingAggregation-DirectorySmoke/1.0",
+                  },
+              )
+              try:
+                  with urlopen(request, timeout=30) as response:
+                      body = response.read().decode("utf-8", errors="replace")
+                      if response.status != 200:
+                          raise SystemExit(f"{path}: expected HTTP 200, received {response.status}")
+                      return body
+              except (HTTPError, URLError, TimeoutError) as error:
+                  raise SystemExit(f"{path}: live request failed: {error}")
+
+          directory = get("/platforms")
+          for name in platforms.values():
+              if name not in directory:
+                  raise SystemExit(f"/platforms: published platform missing from server-rendered HTML: {name}")
+          if "目前没有同时满足" in directory:
+              raise SystemExit("/platforms: empty-state message is still rendered despite eligible licensed platforms")
+          if "政府监管机构官方登记" not in directory:
+              raise SystemExit("/platforms: government-register eligibility notice is missing")
+          print("Verified public directory lists all five eligible government-licensed platform brands.")
+
+          for slug, name in platforms.items():
+              page = get("/platforms/" + slug)
+              if name not in page:
+                  raise SystemExit(f"/platforms/{slug}: platform name missing from server-rendered HTML")
+              if "政府监管机构官方登记记录" not in page:
+                  raise SystemExit(f"/platforms/{slug}: official regulator register section is missing")
+              if "监管机构原始登记" not in page:
+                  raise SystemExit(f"/platforms/{slug}: original regulator-register link is missing")
+              if not any(label in page for label in ("官方来源交叉印证", "本站已最终核验")):
+                  raise SystemExit(f"/platforms/{slug}: explicit site review-status label is missing")
+              print(f"Verified live platform detail: {name} ({slug}).")
+
+          print("Public platform directory and all five official-register detail pages passed.")
+          PY
