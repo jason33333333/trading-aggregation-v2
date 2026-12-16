@@ -19,15 +19,28 @@ const services = [
 export default async function Home() {
   let featured: any[] = [];
   let platformReadError = false;
+  const categoryCounts: Record<string, number | null> = {
+    forex: null, gold: null, stocks: null, futures: null, crypto: null,
+  };
   try {
     const db = await createClient();
-    const { data, error } = await db.from("platforms")
-      .select("id,name,category,region,description_zh,verification_status")
-      .eq("published", true).order("updated_at", { ascending: false }).limit(3);
+    const [{ data, error }, ...counts] = await Promise.all([
+      db.from("platforms").select("id,name,category,region,description_zh,verification_status,updated_at")
+        .eq("published", true).order("updated_at", { ascending: false }).limit(3),
+      ...Object.keys(categoryCounts).map(category =>
+        db.from("platforms").select("id", { count: "exact", head: true })
+          .eq("published", true).eq("category", category)
+      ),
+    ]);
     if (error) throw error;
     featured = data ?? [];
+    Object.keys(categoryCounts).forEach((category, index) => {
+      const result = counts[index] as { count: number | null; error: unknown };
+      categoryCounts[category] = result.error ? null : result.count;
+    });
   } catch {
     platformReadError = true;
+    Object.keys(categoryCounts).forEach(category => { categoryCounts[category] = null; });
   }
 
   const labels: Record<string, string> = {
@@ -54,25 +67,22 @@ export default async function Home() {
               <span><b>✓</b> 未知信息明确说明</span>
             </div>
           </div>
-          <div className="hero-visual" aria-label="交易信息数据图形装饰">
-            <div className="visual-topline"><span>MARKET RESEARCH</span><span className="live-indicator">● RESEARCH DESK</span></div>
-            <div className="visual-title">交易决策的第一步</div>
-            <div className="visual-subtitle">先核验信息，再理解风险</div>
-            <div className="visual-chart">
-              <div className="chart-gridline gridline-one"></div><div className="chart-gridline gridline-two"></div><div className="chart-gridline gridline-three"></div>
-              <svg viewBox="0 0 460 170" role="img" aria-label="非实时数据的抽象趋势线" preserveAspectRatio="none">
-                <defs><linearGradient id="areaFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#59d6bd" stopOpacity=".24"/><stop offset="100%" stopColor="#59d6bd" stopOpacity="0"/></linearGradient></defs>
-                <path d="M0 132 C22 125 27 95 51 108 S88 124 106 89 S139 103 159 75 S194 91 211 65 S241 86 265 53 S295 70 315 45 S346 66 365 33 S400 57 420 24 L460 18 L460 170 L0 170Z" fill="url(#areaFill)"/>
-                <path d="M0 132 C22 125 27 95 51 108 S88 124 106 89 S139 103 159 75 S194 91 211 65 S241 86 265 53 S295 70 315 45 S346 66 365 33 S400 57 420 24 L460 18" fill="none" stroke="#63d8c1" strokeWidth="3" strokeLinecap="round"/>
-                <circle cx="420" cy="24" r="5" fill="#d6fff5" stroke="#5bd5bd" strokeWidth="3"/>
-              </svg>
-              <div className="chart-caption"><span>资料核验</span><span>风险识别</span><span>独立判断</span></div>
+          <div className="hero-visual hero-directory-preview" aria-label="真实已发布平台档案预览">
+            <div className="visual-topline"><span>DIRECTORY SNAPSHOT</span><span className="live-indicator">● 已发布档案</span></div>
+            <div className="visual-title">先看事实，再作判断</div>
+            <div className="visual-subtitle">以下内容来自平台目录，不代表推荐或排名。</div>
+            <div className="hero-preview-list">
+              {featured.length ? featured.map(platform => <Link href="/platforms" className="hero-preview-item" key={platform.id}>
+                <span className="hero-preview-mark">{labels[platform.category] ?? "平台"}</span>
+                <span className="hero-preview-copy"><b>{platform.name}</b><small>{platform.region || "服务地区待核实"}</small></span>
+                <span className="hero-preview-status">{platform.verification_status === "verified" ? "已核验" : platform.verification_status === "partially_verified" ? "部分核验" : "待核验"}</span>
+              </Link>) : <div className="hero-preview-empty">{platformReadError ? "档案数据暂时无法读取" : "暂无已发布档案可供预览"}</div>}
             </div>
             <div className="visual-bottom">
-              <div><span className="visual-icon">⌕</span><span><b>核对来源</b><small>监管与官方披露</small></span></div>
-              <div><span className="visual-icon">◇</span><span><b>理解风险</b><small>费用、执行与规则</small></span></div>
+              <div><span className="visual-icon">⌕</span><span><b>核对监管来源</b><small>查看牌照与法律实体</small></span></div>
+              <div><span className="visual-icon">◇</span><span><b>比较交易条件</b><small>费用、执行与风险披露</small></span></div>
             </div>
-            <div className="visual-footnote">示意图形 · 非实时行情或投资信号</div>
+            <div className="visual-footnote">档案状态以来源核验记录为准 · 不构成投资建议</div>
           </div>
         </div>
         <div className="hero-bottom-line"><span>GLOBAL MARKETS</span><span>INDEPENDENT RESEARCH</span><span>EDUCATION & COMMUNITY</span></div>
@@ -82,9 +92,13 @@ export default async function Home() {
         <div className="section-shell market-shell">
           <div className="strip-heading"><span className="section-kicker">MARKET COVERAGE</span><h2>覆盖主要交易市场</h2><p>按市场类别查找平台信息与研究资料</p></div>
           <div className="market-grid">
-            {marketTypes.map((market) => <Link href={market.href} className="market-item" key={market.title}>
-              <span className="market-symbol">{market.icon}</span><span className="market-copy"><b>{market.title}</b><small>{market.detail}</small></span><span className="market-arrow">↗</span>
-            </Link>)}
+            {marketTypes.map((market) => {
+              const category = market.href.split("category=")[1];
+              const count = categoryCounts[category];
+              return <Link href={market.href} className="market-item" key={market.title}>
+                <span className="market-symbol">{market.icon}</span><span className="market-copy"><b>{market.title}</b><small>{market.detail}</small><small className="market-count">已发布档案：{count === null ? "—" : count.toLocaleString("zh-CN")} 家</small></span><span className="market-arrow">↗</span>
+              </Link>;
+            })}
           </div>
         </div>
       </section>
