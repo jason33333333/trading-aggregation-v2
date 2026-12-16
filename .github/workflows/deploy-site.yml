@@ -165,6 +165,18 @@ jobs:
               raise SystemExit("Lightweight Charts histogram missing-item resolver anchor not found")
           if histogram_color_patch not in vendor_js:
               raise SystemExit("Lightweight Charts histogram missing-item resolver patch verification failed")
+
+          # Candlestick has the same transient missing-time assumption as Histogram.
+          # When no candle exists at a chart time, return default series colors only;
+          # do not synthesize OHLC data or alter the candle validation pipeline.
+          candlestick_color_anchor = "Candlestick:(t,i,n,s)=>{const e=i.upColor,r=i.downColor,h=i.borderUpColor,o=i.borderDownColor,_=i.wickUpColor,u=i.wickDownColor,c=a(t(n,s)),d=l(c.Wt[0])<=l(c.Wt[3]);return{eh:c.R??(d?e:r),rh:c.Ht??(d?h:o),hh:c.ah??(d?_:u)}}"
+          candlestick_color_patch = "Candlestick:(t,i,n,s)=>{const e=i.upColor,r=i.downColor,h=i.borderUpColor,o=i.borderDownColor,_=i.wickUpColor,u=i.wickDownColor,p=t(n,s);if(!p)return{eh:e,rh:h,hh:_};const c=a(p),d=l(c.Wt[0])<=l(c.Wt[3]);return{eh:c.R??(d?e:r),rh:c.Ht??(d?h:o),hh:c.ah??(d?_:u)}}"
+          if candlestick_color_anchor in vendor_js:
+              vendor_js = vendor_js.replace(candlestick_color_anchor, candlestick_color_patch, 1)
+          elif candlestick_color_patch not in vendor_js:
+              raise SystemExit("Lightweight Charts candlestick missing-item resolver anchor not found")
+          if candlestick_color_patch not in vendor_js:
+              raise SystemExit("Lightweight Charts candlestick missing-item resolver patch verification failed")
           vendor.write_text(vendor_js)
 
           # This deployment serves Wickline as a static app under /wickline/, not as
