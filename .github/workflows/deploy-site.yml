@@ -227,22 +227,29 @@ jobs:
           const quote = ['USDT', 'USDC'].find((q) => this.ticker.endsWith(q) && this.ticker.length > q.length);
           if (!quote) throw primaryError;
           const base = this.ticker.slice(0, -quote.length);
-          const backupSource = this.src.endsWith('F') ? 'OKXF' : 'OKX';
-          const backup = new ExchangeFeed(backupSource, base + '-' + quote, this.tf);
+          const backupSources = this.src.endsWith('F') ? ['OKXF', 'BINANCEF'] : ['OKX', 'BINANCE'];
+          const backupErrors = [];
+          for (const backupSource of backupSources) {
+          const backupTicker = backupSource.startsWith('OKX') ? base + '-' + quote : this.ticker;
+          const backup = backupSource.startsWith('OKX')
+          ? new ExchangeFeed(backupSource, backupTicker, this.tf)
+          : new BinanceFeed(backupSource, backupTicker, this.tf);
           try {
           const result = await backup.loadInitial();
-          if (!Array.isArray(result.bars) || result.bars.length < 2) throw new Error('OKX returned fewer than two candles');
+          if (!Array.isArray(result.bars) || result.bars.length < 2) throw new Error(backupSource + ' returned fewer than two candles');
           this.fallback = backup;
           result.meta = {
           ...result.meta,
           symbol: this.ticker,
-          exchange: backupSource === 'OKXF' ? 'OKX Futures (regional fallback from ' + this.src + ')' : 'OKX (regional fallback from ' + this.src + ')',
+          exchange: result.meta?.exchange + ' (regional fallback from ' + this.src + ')',
           };
           return result;
           } catch (backupError) {
           backup.close();
-          throw new Error(this.src + ' is unavailable from this server region (' + message + '); OKX fallback failed (' + (backupError?.message || backupError) + ')');
+          backupErrors.push(backupSource + ': ' + (backupError?.message || backupError));
           }
+          }
+          throw new Error(this.src + ' is unavailable from this server region (' + message + '); fallback sources failed (' + backupErrors.join(' | ') + ')');
           }
           }
           loadOlder(firstTime, options) { return this.active.loadOlder(firstTime, options); }
