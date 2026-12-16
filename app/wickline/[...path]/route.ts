@@ -28,7 +28,17 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
     method: request.method,
     headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
   });
-  const response = await assets.fetch(assetRequest);
+  let response = await assets.fetch(assetRequest);
+  // Cloudflare's deployed asset manifest has repeatedly returned 404 for the
+  // index.html key although the build contains it. Retry the same document under
+  // a distinct manifest key that the deploy workflow materializes as entry.html.
+  if (!response.ok && path.length === 1 && path[0] === "index.html") {
+    const fallbackUrl = new URL("https://assets.local/wickline/entry.html");
+    response = await assets.fetch(new Request(fallbackUrl, {
+      method: request.method,
+      headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
+    }));
+  }
   const responseHeaders = new Headers(response.headers);
   responseHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding-catchall-v2");
