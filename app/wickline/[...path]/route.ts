@@ -29,25 +29,27 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
     headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
   });
   let response = await assets.fetch(assetRequest);
-  // Cloudflare's deployed asset manifest has repeatedly returned 404 for the
-  // index.html key although the build contains it. Retry the same document under
-  // a distinct manifest key that the deploy workflow materializes as entry.html.
-  if (!response.ok && path.length === 1 && path[0] === "index.html") {
-    const fallbackUrl = new URL("https://assets.local/wickline/entry.html");
-    response = await assets.fetch(new Request(fallbackUrl, {
+  // Cloudflare's asset manifest is returning 404 for both .html aliases even
+  // though the build contains them. Stage the same HTML under a .txt asset key
+  // before the build, then serve that known static key as HTML for either alias.
+  if (!response.ok && path.length === 1 && (path[0] === "index.html" || path[0] === "entry.html")) {
+    const fallbackUrl = new URL("https://assets.local/wickline/entry.html.txt");
+    const fallback = await assets.fetch(new Request(fallbackUrl, {
       method: request.method,
       headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
     }));
-  }
-
-  // The legacy /wickline root redirects to entry.html. If Cloudflare's asset
-  // manifest omits that alias key at an edge, serve the canonical index document.
-  if (!response.ok && path.length === 1 && path[0] === "entry.html") {
-    const fallbackUrl = new URL("https://assets.local/wickline/index.html");
-    response = await assets.fetch(new Request(fallbackUrl, {
-      method: request.method,
-      headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
-    }));
+    if (fallback.ok) {
+      const fallbackHeaders = new Headers(fallback.headers);
+      fallbackHeaders.set("Content-Type", "text/html; charset=utf-8");
+      fallbackHeaders.set("X-Wickline-Asset-Fallback", "entry-html-text");
+      response = new Response(fallback.body, {
+        status: fallback.status,
+        statusText: fallback.statusText,
+        headers: fallbackHeaders,
+      });
+    } else {
+      response = fallback;
+    }
   }
   const responseHeaders = new Headers(response.headers);
   responseHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
