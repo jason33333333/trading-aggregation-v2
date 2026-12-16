@@ -10,7 +10,7 @@ button,a{-webkit-tap-highlight-color:transparent}
  .site-header{position:sticky;top:0;z-index:100;background:#fff;border-bottom:1px solid #e8edf0}
  .header-inner{min-height:62px;width:min(1280px,92%);margin:auto;display:flex;align-items:center;justify-content:space-between;gap:28px}
 .brand-lockup{display:flex;align-items:center;gap:11px;flex-shrink:0}
- .brand-mark{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(145deg,#18394d,#1c7f76);color:#fff;font-size:21px;font-weight:800;box-shadow:0 5px 14px #173c4b22}
+ .brand-mark{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(145deg,#18394d,#1c7f76);color:#fff;font-size:17px;font-weight:800;box-shadow:0 5px 14px #173c4b22}
 .brand-copy{display:flex;flex-direction:column;line-height:1.25}
  .brand-copy strong{font-size:16px;letter-spacing:.03em}
 .brand-copy small{font-size:8px;letter-spacing:.16em;color:#8a98a3;font-weight:700;margin-top:4px}
@@ -30,7 +30,7 @@ button,a{-webkit-tap-highlight-color:transparent}
 .account-console{font-size:10px;font-weight:700;color:#187c70;background:#edf7f4;border-radius:5px;padding:7px 8px;white-space:nowrap}
 .account-signout{border:0;background:transparent;color:#7b8993;font-size:10px;cursor:pointer;padding:6px}
 .account-loading{font-size:11px;color:#8996a0}
- .header-subline{display:none;height:0;background:#f6f8f8;display:flex;justify-content:center;align-items:center;gap:13px;color:#85939d;font-size:9px;letter-spacing:.12em}
+ .header-subline{display:none;height:0;background:#f6f8f8;justify-content:center;align-items:center;gap:13px;color:#85939d;font-size:9px;letter-spacing:.12em}
 .header-subline i{height:3px;width:3px;border-radius:50%;background:#a8b6b7}
 .mobile-menu-toggle{display:none}
 .container{width:min(1160px,90%);margin:42px auto}
