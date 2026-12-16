@@ -8,14 +8,16 @@ type RouteContext = { params: Promise<{ path: string[] }> };
 
 async function serveWicklineAsset(request: Request, context: RouteContext) {
   const { path } = await context.params;
-  if (!Array.isArray(path) || path.length === 0 || path.some((part) => !/^[A-Za-z0-9._-]+$/.test(part) || part === "." || part === "..")) {
+  // The optional catch-all can receive an empty path for /wickline/; serve the canonical entry page.
+  const requestedPath = Array.isArray(path) && path.length === 0 ? ["index.html"] : path;
+  if (!Array.isArray(requestedPath) || requestedPath.some((part) => !/^[A-Za-z0-9._-]+$/.test(part) || part === "." || part === "..")) {
     return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   }
 
   const { env } = await getCloudflareContext({ async: true });
   const assets = (env as unknown as { ASSETS?: { fetch(input: Request): Promise<Response> } }).ASSETS;
   if (!assets) {
-    console.error("[wickline-assets] Cloudflare ASSETS binding is unavailable", { path });
+    console.error("[wickline-assets] Cloudflare ASSETS binding is unavailable", { path: requestedPath });
     return new Response("Chart assets are temporarily unavailable", {
       status: 503,
       headers: { "Cache-Control": "no-store" },
@@ -26,7 +28,7 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
   // HTML Accept negotiation to the static binding; the extension sets Content-Type.
   // Use the current Worker origin for the ASSETS binding request. This keeps
   // the binding lookup on the same deployment/asset namespace as the incoming URL.
-  const assetUrl = new URL("/wickline/" + path.join("/"), request.url);
+  const assetUrl = new URL("/wickline/" + requestedPath.join("/"), request.url);
   const assetRequest = new Request(assetUrl, {
     method: request.method,
     headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
@@ -35,7 +37,7 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
   // Cloudflare's asset manifest omits the .html aliases (and did not expose a
   // .txt alias either). The deployment stages the same HTML as a JavaScript data
   // asset, a type already present in the manifest; decode it here and serve HTML.
-  if (!response.ok && path.length === 1 && (path[0] === "index.html" || path[0] === "entry.html")) {
+  if (!response.ok && requestedPath.length === 1 && (requestedPath[0] === "index.html" || requestedPath[0] === "entry.html")) {
     const binary = atob(wicklineHtmlBase64);
     const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     const fallbackHeaders = new Headers({
@@ -51,7 +53,7 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
   const responseHeaders = new Headers(response.headers);
   responseHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding-catchall-v2");
-  if (path[path.length - 1] === "index.html") responseHeaders.set("Cache-Control", "no-cache");
+  if (requestedPath[requestedPath.length - 1] === "index.html") responseHeaders.set("Cache-Control", "no-cache");
 
   if (!response.ok) {
     console.error("[wickline-assets] asset lookup failed", {
