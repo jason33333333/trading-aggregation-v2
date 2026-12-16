@@ -38,7 +38,7 @@ function validateBinanceKlines(rows) {
 }
 async function probe(context, name, url) {
   const record = {
-    name, url, status: null, provider: null, sourceKind: null,
+    name, url, status: null, provider: null, sourceKind: null, cache: null,
     rows: null, lastPrice: null, error: null, bodySample: null, validationErrors: [],
   };
   try {
@@ -47,6 +47,7 @@ async function probe(context, name, url) {
     const headers = response.headers() || {};
     record.provider = headers['x-market-data-fallback'] || null;
     record.sourceKind = headers['x-market-data-source-kind'] || null;
+    record.cache = headers['x-market-data-cache'] || null;
     const body = await response.text();
     record.bodySample = sample(body);
     let parsed;
@@ -61,7 +62,7 @@ async function probe(context, name, url) {
       if (record.provider === 'Bitget' && record.sourceKind !== 'USDT-FUTURES-ticker') {
         record.validationErrors.push('Bitget futures ticker is missing USDT-FUTURES-ticker source marker');
       }
-    } else if (name === 'binancef-klines') {
+    } else if (name === 'binancef-klines' || name === 'binancef-klines-warmup') {
       record.rows = Array.isArray(parsed) ? parsed.length : 0;
       record.validationErrors.push(...validateBinanceKlines(parsed));
       if (record.provider && record.sourceKind !== 'USDT-FUTURES-candles') {
@@ -213,6 +214,7 @@ try {
   const probeContext = await browser.newContext();
   const probes = [
     ['binancef-ticker', BASE + '/api/chart-proxy/binancef/fapi/v1/ticker/24hr?symbol=BTCUSDT'],
+    ['binancef-klines-warmup', BASE + '/api/chart-proxy/binancef/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=1000'],
     ['binancef-klines', BASE + '/api/chart-proxy/binancef/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=3'],
     ['spot-tickers', BASE + '/api/chart-proxy/binance/api/v3/ticker/24hr?type=MINI&symbols=%5B%22BTCUSDT%22%5D'],
     ['okx-candles', BASE + '/api/chart-proxy/okx/api/v5/market/candles?instId=BTC-USDT&bar=15m&limit=3'],
