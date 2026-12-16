@@ -473,7 +473,7 @@ jobs:
         run: |
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          for path in /wickline/js/app.js /wickline/js/first-paint.js /wickline/js/chart-view.js /wickline/css/style.css /wickline/css/community.css /wickline/css/wickline-options.css; do
+          for path in /wickline/entry.html /wickline/js/app.js /wickline/js/first-paint.js /wickline/js/chart-view.js /wickline/css/style.css /wickline/css/community.css /wickline/css/wickline-options.css; do
             echo "Checking $path"
             body="$(mktemp)"
             content_type="$(mktemp)"
