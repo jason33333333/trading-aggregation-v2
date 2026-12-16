@@ -348,6 +348,19 @@ jobs:
               raise SystemExit("Wickline same-origin market proxy rewrite verification failed")
           PY
           grep -q '<base href="/wickline/">' public/wickline/index.html
+          # Bundle the canonical HTML into the Worker module itself. Cloudflare's
+          # ASSETS manifest has repeatedly omitted standalone HTML/JS fallback keys.
+          python - <<'PY'
+          import base64
+          from pathlib import Path
+          html = Path("public/wickline/index.html").read_bytes()
+          encoded = base64.b64encode(html).decode("ascii")
+          Path("lib/wickline-html.ts").write_text(
+              'export const wicklineHtmlBase64 = "' + encoded + '";\\n',
+              encoding="utf-8",
+          )
+          PY
+          test -s lib/wickline-html.ts
           grep -q "base-uri 'self'" public/wickline/index.html
           # Cloudflare's asset manifest omits .html and .txt aliases. Stage the
           # canonical document as a JavaScript data asset before the Next/OpenNext build.
