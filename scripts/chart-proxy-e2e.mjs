@@ -36,6 +36,20 @@ function validateBinanceKlines(rows) {
   }
   return errors;
 }
+async function probeWithTransientRetry(context, name, url, maxAttempts = 3) {
+  const attempts = [];
+  let record;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    record = await probe(context, name, url);
+    attempts.push({ attempt, status: record.status, error: record.error });
+    const transient = [429, 502, 503, 504].includes(record.status) ||
+      /HTTP_(?:429|502|503|504)|temporarily unavailable|fallbacks unavailable/i.test(record.error || "");
+    if (!transient || attempt === maxAttempts) return { ...record, retryAttempts: attempts };
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+  return { ...record, retryAttempts: attempts };
+}
+
 async function probe(context, name, url) {
   const record = {
     name, url, status: null, provider: null, sourceKind: null, cache: null,
@@ -254,7 +268,11 @@ try {
     ['okx-candles', BASE + '/api/chart-proxy/okx/api/v5/market/candles?instId=BTC-USDT&bar=15m&limit=3'],
   ];
   for (const [name, url] of probes) {
-    const record = await probe(probeContext, name, url);
+    // Futures providers can briefly rate-limit a larger warmup request. Retry only
+    // transient 429/502/503/504 responses; final HTTP/data validation remains strict.
+    const record = name === 'binancef-klines-warmup'
+      ? await probeWithTransientRetry(probeContext, name, url)
+      : await probe(probeContext, name, url);
     report.endpointProbes.push(record);
     if (record.status !== 200 || record.validationErrors.length || record.error) failures.push('probe:' + name);
   }
