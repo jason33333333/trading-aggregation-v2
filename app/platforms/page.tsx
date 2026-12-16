@@ -1,6 +1,26 @@
 import { createClient } from "@/lib/supabase/server";
 import { PlatformDirectory } from "@/components/PlatformDirectory";
 
+const GOVERNMENT_REGISTER_DOMAINS = [
+  "fca.org.uk", "cysec.gov.cy", "mas.gov.sg", "finanstilsynet.dk",
+  "securities-administrators.ca", "bafin.de", "esma.europa.eu", "regafi.fr",
+  "knf.gov.pl", "centralbank.ie", "fi.se", "finma.ch", "sec.gov", "afm.nl",
+  "cnmv.es", "sfc.hk", "mfsa.mt", "asic.gov.au", "dfsa.ae",
+  "finanssivalvonta.fi", "data.gov.au"
+];
+function isOfficialGovernmentRegisterUrl(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === "https:" && !url.username && !url.password && !url.port &&
+      GOVERNMENT_REGISTER_DOMAINS.some(domain => host === domain || host.endsWith("." + domain));
+  } catch {
+    return false;
+  }
+}
+
+
 async function fetchAllRows<T>(buildQuery:()=>any):Promise<T[]> {
   const all:T[]=[];
   const pageSize=500;
@@ -32,13 +52,24 @@ export default async function Platforms() {
     if(candidateCountResult.error) console.error("Regulatory discovery candidate count query failed",candidateCountResult.error);
     else pendingCandidateCount=candidateCountResult.count??0;
     const {data:eligibleLicenses,error:licenseError}=await db.from("platform_regulatory_records")
-      .select("platform_id").eq("record_status","active").eq("verification_status","verified");
+      .select("platform_id,entity_name,jurisdiction,regulator_name,registration_number,authorization_scope,record_status,verification_status,register_url,checked_at")
+      .eq("record_status","active").in("verification_status",["verified","corroborated"]);
     if(licenseError) throw licenseError;
-    const eligiblePlatformIds=[...new Set((eligibleLicenses??[]).map((record:any)=>record.platform_id).filter(Boolean))];
+    // Only regulator-owned government register domains qualify for this public directory.
+    // FINRA and other non-government industry bodies remain useful evidence but do not
+    // satisfy the government-issued-licence publication rule.
+    const publicEligibleLicenses=(eligibleLicenses??[]).filter((record:any)=>isOfficialGovernmentRegisterUrl(record.register_url));
+    const eligiblePlatformIds=[...new Set(publicEligibleLicenses.map((record:any)=>record.platform_id).filter(Boolean))];
+    const licenseMap=new Map<string,any[]>();
+    for(const record of publicEligibleLicenses) {
+      const list=licenseMap.get(record.platform_id)??[];
+      list.push(record);
+      licenseMap.set(record.platform_id,list);
+    }
     rows=eligiblePlatformIds.length
       ? await fetchAllRows<any>(()=>db.from("platforms")
           .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
-          .eq("published",true).eq("verification_status","verified").in("id",eligiblePlatformIds).order("name"))
+          .eq("published",true).in("id",eligiblePlatformIds).order("name"))
       : [];
     if(rows.length) {
       const idGroups=chunks(rows.map((platform:any)=>platform.id),200);
@@ -82,6 +113,7 @@ export default async function Platforms() {
       }
       reviewCounts=[...reviewMap.values()];
       rows=rows.map((platform:any)=>({...platform,
+        regulatory_records:licenseMap.get(platform.id)??[],
         downloads:downloadMap.get(platform.id)??[],
         evidence:evidenceMap.get(platform.id)??[]
       }));
@@ -95,9 +127,9 @@ export default async function Platforms() {
     <p className="muted">按市场展示交易量、用户数量和综合排名。平台档案不设数量上限；首页不再铺开平台目录列表，用户可通过排名或搜索查询进入平台详情。数据仅采用可追溯来源，不接受付费排名或平台广告。</p>
     <p><a className="btn secondary" href="/platform-sources">全球金融监管官方查询入口 →</a></p>
     {!ready&&<div className="notice">平台数据库暂时无法读取。请稍后重试；不会用虚构数据填充排名。</div>}
-    {ready&&rows.length===0&&<div className="notice">目前没有同时满足“公开状态 + 有效且已核验官方牌照”的平台档案。监管来源扫描发现的候选会先进入人工核验流程。</div>}
+    {ready&&rows.length===0&&<div className="notice">目前没有同时满足“已发布 + 政府监管机构官方登记显示有效”的平台档案。监管来源扫描发现的候选会先进入人工核验流程。</div>}
     {ready&&rows.length>0&&<>
-      <div className="notice">排名和搜索只显示已收录平台；未完成独立核验的档案会明确标记。监管登记信息只适用于对应法律实体、牌照和司法辖区。</div>
+      <div className="notice">本目录仅展示已发布、且能匹配政府监管机构官方登记页面并显示有效状态的法律实体。标注“交叉印证”的记录已匹配官方来源，但本站工作人员最终审核尚未完成；牌照仅适用于列明实体、司法辖区及授权范围，不代表品牌在全球所有地区或产品均获许可。</div>
       <PlatformDirectory platforms={rows} rankingMetrics={rankingMetrics} reviewCounts={reviewCounts} pendingCandidateCount={pendingCandidateCount}/>
     </>}
   </main>;

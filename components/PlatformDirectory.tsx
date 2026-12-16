@@ -12,6 +12,7 @@ type Platform = {
   last_verified_at:string|null; website_url:string|null; instruments:unknown;
   legal_entities?:unknown; regulators?:unknown; fees?:unknown; execution_notes?:unknown;
   risk_records?:unknown; downloads?:unknown[]; evidence?:unknown[]; logo_url?:string|null;
+  regulatory_records?:{entity_name:string;jurisdiction:string;regulator_name:string;registration_number:string|null;authorization_scope:string|null;record_status:string;verification_status:string;register_url:string;checked_at:string|null}[];
 };
 const markets = [
   {key:"forex",label:"外汇市场",aliases:["外汇","forex","spot currencies","currencies"]},
@@ -174,6 +175,13 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
     {key:"founded",label:"成立时间",value:platform.founded_info,emptyText:"成立时间待补充"},
     {key:"headquarters",label:"总部及法律实体",value:platform.legal_entities,emptyText:"总部及法律实体资料待补充"},
     {key:"regulation",label:"监管机构与牌照",value:platform.regulators,emptyText:"监管登记资料待补充"},
+    {key:"official_licenses",label:"政府监管机构官方登记",value:(platform.regulatory_records??[]).map(record=>({
+      legal_entity:record.entity_name,jurisdiction:record.jurisdiction,regulator:record.regulator_name,
+      registration_number:record.registration_number,authorization_scope:record.authorization_scope,
+      register_status:record.record_status,
+      site_review_status:record.verification_status==="verified"?"本站已最终核验":"官方来源已匹配，本站最终审核待完成",
+      checked_at:record.checked_at,official_register_url:record.register_url
+    })),emptyText:"暂无符合公开条件的政府监管机构官方有效登记记录"},
     {key:"markets",label:"交易市场与品种",value:platform.instruments,emptyText:"交易市场及品种待补充"},
     {key:"fees",label:"点差、佣金与费用",value:platform.fees,emptyText:"费用资料待补充；空白不代表免费"},
     {key:"volume",label:"交易量及成交统计",value:metricDetails("trading_volume"),emptyText:"暂无可核验的公开交易额、成交量或成交笔数数据"},
@@ -422,7 +430,7 @@ export function PlatformDirectory({platforms,rankingMetrics=[],reviewCounts=[],p
       const searchable=[
         platform.name,platform.name_en,platform.slug,platform.description_zh,platform.region,platform.founded_info,
         detailText(platform.legal_entities),detailText(platform.regulators),detailText(platform.instruments),
-        detailText(platform.fees),detailText(platform.risk_records),detailText(platform.evidence)
+        detailText(platform.fees),detailText(platform.risk_records),detailText(platform.evidence),detailText(platform.regulatory_records)
       ].filter(Boolean).join(" ").toLocaleLowerCase();
       return searchable.includes(normalizedQuery);
     });
