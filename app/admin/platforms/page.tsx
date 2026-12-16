@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { isOfficialRegulatorSource } from "@/lib/platform-regulatory-source.mjs";
 
 async function requireStaff() {
   const db = await createClient();
@@ -127,7 +128,7 @@ async function reviewRegulatoryRecord(formData: FormData) {
   const decision = String(formData.get("decision") || "");
   if (!recordId || !platformId || !["verified","corroborated","unverified"].includes(decision)) redirect("/admin/platforms?result=invalid");
   const { data: record, error: readError } = await db.from("platform_regulatory_records")
-    .select("id,entity_name,regulator_name,registration_number,register_url,record_status")
+    .select("id,entity_name,regulator_name,registration_number,register_url,authorization_scope,record_status")
     .eq("id",recordId).eq("platform_id",platformId).maybeSingle();
   if (readError || !record) redirect("/admin/platforms?result=license_record_error");
   if (decision === "verified") {
@@ -136,7 +137,8 @@ async function reviewRegulatoryRecord(formData: FormData) {
       const url = new URL(record.register_url || "");
       validOfficialRecord = url.protocol === "https:" && !!record.entity_name?.trim() &&
         !!record.regulator_name?.trim() && !!record.registration_number?.trim() &&
-        record.record_status === "active";
+        !!record.authorization_scope?.trim() && record.record_status === "active" &&
+        isOfficialRegulatorSource(record.regulator_name, record.register_url);
     } catch {}
     if (!validOfficialRecord) redirect("/admin/platforms?result=license_record_incomplete");
   }
@@ -214,7 +216,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
     license_required:"不能按“官方牌照已核验”发布：请先核对并审核通过一条有效、官方来源的持牌法律实体记录。没有用户数或交易量不影响发布。",
     license_record_reviewed:"监管牌照记录审核状态已更新。",
     license_record_created:"政府监管牌照记录已登记，当前为待核验状态。",
-    license_record_incomplete:"不能标记为已核验：必须有有效状态、法律实体、监管机构、牌照编号和 HTTPS 官方登记来源。",
+    license_record_incomplete:"不能标记为已核验：必须有有效状态、法律实体、监管机构、牌照编号、授权范围，并且来源域名必须与该监管机构匹配。",
     license_record_error:"监管牌照记录审核失败，请检查数据库权限和日志。"
   };
   const typeLabels:Record<string,string>={regulation:"监管注册",fees:"费用",spread:"点差",slippage:"滑点",withdrawal:"出入金",complaint:"投诉",news:"新闻",company:"公司实体",other:"其他"};
@@ -253,7 +255,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
           <label>政府/法定监管机构<input name="regulator_name" required minLength={2} maxLength={200}/></label>
           <label>牌照/登记编号<input name="registration_number" required maxLength={160}/></label>
           <label>监管机构官方登记页 HTTPS<input name="register_url" type="url" required placeholder="https://监管机构官方域名/..."/></label>
-          <label>授权业务范围<textarea name="authorization_scope" rows={2} maxLength={2000}/></label>
+          <label>授权业务范围<textarea name="authorization_scope" rows={2} maxLength={2000} required placeholder="按监管登记原文填写具体获准业务及产品范围"/></label>
           <label>登记状态<select name="record_status" defaultValue="unknown"><option value="active">有效</option><option value="restricted">受限制</option><option value="suspended">暂停</option><option value="withdrawn">撤销</option><option value="not_found">未查到</option><option value="unknown">未知</option></select></label>
           <button className="btn" type="submit">登记为待核验牌照</button>
         </form></details>
