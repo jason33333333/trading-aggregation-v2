@@ -1,3 +1,4 @@
+import { SectionSearch } from "@/components/SectionSearch";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 
@@ -87,6 +88,8 @@ export default async function Home() {
         </div>
         <div className="hero-bottom-line"><span>GLOBAL MARKETS</span><span>INDEPENDENT RESEARCH</span><span>EDUCATION & COMMUNITY</span></div>
       </section>
+
+      <SectionSearch placeholder="搜索市场类别、平台服务、资讯、学院或社区…" />
 
       <section className="market-strip">
         <div className="section-shell market-shell">
