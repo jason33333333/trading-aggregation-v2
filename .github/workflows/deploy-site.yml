@@ -135,6 +135,18 @@ jobs:
               raise SystemExit("Wickline browser test-hook anchor not found")
           if e2e_patch not in chart_js:
               raise SystemExit("Wickline browser test-hook patch verification failed")
+
+          # Lightweight Charts v5 Histogram color resolution requires a data item at each
+          # chart time. A transparent zero keeps missing-volume bars blank without throwing
+          # or inventing a visible volume bar; other indicator series retain whitespace points.
+          histogram_anchor = "    if (!Number.isFinite(v)) return { time };"
+          histogram_patch = "    if (!Number.isFinite(v)) return plot.type === 'histogram' ? { time, value: 0, color: 'rgba(0, 0, 0, 0)' } : { time };"
+          if histogram_anchor in chart_js:
+              chart_js = chart_js.replace(histogram_anchor, histogram_patch, 1)
+          elif histogram_patch not in chart_js:
+              raise SystemExit("Wickline histogram missing-value patch anchor not found")
+          if histogram_patch not in chart_js:
+              raise SystemExit("Wickline histogram missing-value patch verification failed")
           chart_view.write_text(chart_js)
 
           # This deployment serves Wickline as a static app under /wickline/, not as
