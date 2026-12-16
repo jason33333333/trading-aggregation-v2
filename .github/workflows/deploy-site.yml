@@ -188,20 +188,6 @@ jobs:
               raise SystemExit("Twelve Data 429 cooldown patch verification failed")
           td_js.write_text(td_source)
 
-          # The Yahoo live stream already supplies fresh prices while the market is active.
-          # Query only stale symbols when the static-site fallback poll runs.
-          quote_anchor = "            const rows = await tdQuotes(tickers);"
-          quote_patch = """            const staleTickers = tickers.filter((ticker) => {
-              const base = this.yahooBase.get(ticker);
-              return !base?.lastTickAt || Date.now() - base.lastTickAt > 60000;
-            });
-            const rows = staleTickers.length ? await tdQuotes(staleTickers) : [];"""
-          if quote_anchor in feed:
-              feed = feed.replace(quote_anchor, quote_patch, 1)
-          elif "const staleTickers = tickers.filter" not in feed:
-              raise SystemExit("Twelve Data stale-symbol polling patch anchor not found")
-          if "const staleTickers = tickers.filter" not in feed:
-              raise SystemExit("Twelve Data stale-symbol polling patch verification failed")
 
           # Route browser REST requests through our same-origin, allowlisted Worker API.
           # Keep WebSocket URLs untouched: only HTTP REST endpoints need CORS mediation.
@@ -311,6 +297,20 @@ jobs:
               feed = feed.replace(old_factory, new_factory, 1)
           if new_factory not in feed or "regional fallback from" not in feed:
               raise SystemExit("Binance regional fallback factory verification failed")
+          # The Yahoo live stream already supplies fresh prices while the market is active.
+          # Query only stale symbols when the static-site fallback poll runs.
+          quote_anchor = "            const rows = await tdQuotes(tickers);"
+          quote_patch = """            const staleTickers = tickers.filter((ticker) => {
+              const base = this.yahooBase.get(ticker);
+              return !base?.lastTickAt || Date.now() - base.lastTickAt > 60000;
+            });
+            const rows = staleTickers.length ? await tdQuotes(staleTickers) : [];"""
+          if quote_anchor in feed:
+              feed = feed.replace(quote_anchor, quote_patch, 1)
+          elif "const staleTickers = tickers.filter" not in feed:
+              raise SystemExit("Twelve Data stale-symbol polling patch anchor not found")
+          if "const staleTickers = tickers.filter" not in feed:
+              raise SystemExit("Twelve Data stale-symbol polling patch verification failed")
           Path("public/wickline/js/datafeed.js").write_text(feed)
           if "yahooProxySymbol ? await getJson('/api/yahoo/chart?" not in feed:
               raise SystemExit("GC=F Yahoo proxy path must be rooted at the host origin")
