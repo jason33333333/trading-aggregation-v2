@@ -37,6 +37,11 @@ jobs:
               "kraken": ("Kraken", "342/17"),
               "pepperstone": ("Pepperstone", "388/20"),
               "cmc-markets": ("CMC Markets", "173730"),
+              "amp-futures": ("AMP Futures", "FCM listing (Oct 2026; ID not shown)"),
+              "charles-schwab": ("Charles Schwab", "FCM listing (Oct 2026; ID not shown)"),
+              "futu": ("Futu", "FCM listing (Oct 2026; ID not shown)"),
+              "ninjatrader": ("NinjaTrader", "FCM listing (Oct 2026; ID not shown)"),
+              "robinhood": ("Robinhood", "FCM listing (Oct 2026; ID not shown)"),
           }
 
           def get(path):
