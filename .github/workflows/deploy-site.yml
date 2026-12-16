@@ -78,6 +78,10 @@ jobs:
           test -s .upstream/wickline/public/js/markets.js
           cp -L .upstream/wickline/public/js/markets.js public/wickline/js/markets.js
           test -s public/wickline/js/markets.js
+          # Explicitly materialize util.js: live recursive module validation found this required import returning 404.
+          test -s .upstream/wickline/public/js/util.js
+          cp -L .upstream/wickline/public/js/util.js public/wickline/js/util.js
+          test -s public/wickline/js/util.js
           cp .upstream/wickline/LICENSE public/wickline/LICENSE
           test -s public/wickline/index.html
           test -s public/wickline/LICENSE
