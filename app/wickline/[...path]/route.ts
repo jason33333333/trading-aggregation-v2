@@ -39,6 +39,16 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
       headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
     }));
   }
+
+  // The legacy /wickline root redirects to entry.html. If Cloudflare's asset
+  // manifest omits that alias key at an edge, serve the canonical index document.
+  if (!response.ok && path.length === 1 && path[0] === "entry.html") {
+    const fallbackUrl = new URL("https://assets.local/wickline/index.html");
+    response = await assets.fetch(new Request(fallbackUrl, {
+      method: request.method,
+      headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
+    }));
+  }
   const responseHeaders = new Headers(response.headers);
   responseHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding-catchall-v2");
