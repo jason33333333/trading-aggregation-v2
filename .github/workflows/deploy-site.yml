@@ -151,6 +151,58 @@ jobs:
               raise SystemExit("Wickline static-mode patch verification failed")
           env_js.write_text(env_source)
 
+          # Avoid spending Twelve Data credits on symbols that already have a fresh
+          # Yahoo live-stream tick. When the provider returns 429, honor Retry-After
+          # and otherwise pause requests for one hour instead of retrying every poll.
+          td_js = Path("public/wickline/js/twelvedata.js")
+          td_source = td_js.read_text()
+          if "let rateLimitedUntil = 0;" not in td_source:
+              td_source = td_source.replace("const spent = [];",
+                  "const spent = [];\nlet rateLimitedUntil = 0;", 1)
+          old_td_get = """  if (key) await acquire(cost);
+  const q = new URLSearchParams(params);
+  if (key) q.set('apikey', apikey);
+  const r = await fetch(`${BASE}${path}?${q}`);
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || j.status === 'error' || (j.code && j.code >= 400)) {"""
+          new_td_get = """  if (key) {
+    if (Date.now() < rateLimitedUntil) {
+      throw Object.assign(new Error('Twelve Data rate limit cooldown is active'), { code: 429 });
+    }
+    await acquire(cost);
+  }
+  const q = new URLSearchParams(params);
+  if (key) q.set('apikey', apikey);
+  const r = await fetch(`${BASE}${path}?${q}`);
+  const j = await r.json().catch(() => null);
+  if (r.status === 429 || Number(j?.code) === 429) {
+    const retryAfter = Number(r.headers?.get?.('Retry-After'));
+    rateLimitedUntil = Date.now() + (retryAfter > 0 ? retryAfter * 1000 : 60 * 60 * 1000);
+  }
+  if (!r.ok || !j || j.status === 'error' || (j.code && j.code >= 400)) {"""
+          if old_td_get in td_source:
+              td_source = td_source.replace(old_td_get, new_td_get, 1)
+          elif "Twelve Data rate limit cooldown is active" not in td_source:
+              raise SystemExit("Twelve Data request wrapper patch anchor not found")
+          if "let rateLimitedUntil = 0;" not in td_source or "Twelve Data rate limit cooldown is active" not in td_source:
+              raise SystemExit("Twelve Data 429 cooldown patch verification failed")
+          td_js.write_text(td_source)
+
+          # The Yahoo live stream already supplies fresh prices while the market is active.
+          # Query only stale symbols when the static-site fallback poll runs.
+          quote_anchor = "            const rows = await tdQuotes(tickers);"
+          quote_patch = """            const staleTickers = tickers.filter((ticker) => {
+              const base = this.yahooBase.get(ticker);
+              return !base?.lastTickAt || Date.now() - base.lastTickAt > 60000;
+            });
+            const rows = staleTickers.length ? await tdQuotes(staleTickers) : [];"""
+          if quote_anchor in feed:
+              feed = feed.replace(quote_anchor, quote_patch, 1)
+          elif "const staleTickers = tickers.filter" not in feed:
+              raise SystemExit("Twelve Data stale-symbol polling patch anchor not found")
+          if "const staleTickers = tickers.filter" not in feed:
+              raise SystemExit("Twelve Data stale-symbol polling patch verification failed")
+
           # Route browser REST requests through our same-origin, allowlisted Worker API.
           # Keep WebSocket URLs untouched: only HTTP REST endpoints need CORS mediation.
           proxy_rewrites = {
