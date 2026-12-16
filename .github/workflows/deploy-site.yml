@@ -82,6 +82,10 @@ jobs:
           test -s .upstream/wickline/public/js/util.js
           cp -L .upstream/wickline/public/js/util.js public/wickline/js/util.js
           test -s public/wickline/js/util.js
+          # Explicitly materialize env.js: the live recursive module graph found this required import returning 404.
+          test -s .upstream/wickline/public/js/env.js
+          cp -L .upstream/wickline/public/js/env.js public/wickline/js/env.js
+          test -s public/wickline/js/env.js
           cp .upstream/wickline/LICENSE public/wickline/LICENSE
           test -s public/wickline/index.html
           test -s public/wickline/LICENSE
@@ -351,6 +355,10 @@ jobs:
           test -s public/wickline/js/first-paint.js
           cp -L public/wickline/js/first-paint.js .open-next/assets/wickline/js/first-paint.js
           test -s .open-next/assets/wickline/js/first-paint.js
+          # Explicitly materialize env.js in the final Wrangler bundle; it is imported by the live app module graph.
+          test -s public/wickline/js/env.js
+          cp -L public/wickline/js/env.js .open-next/assets/wickline/js/env.js
+          test -s .open-next/assets/wickline/js/env.js
           test -s .open-next/assets/wickline/js/lang/fr.js
           test -s public/wickline/js/confirm-dialog.js
           test -s .open-next/assets/wickline/js/confirm-dialog.js
