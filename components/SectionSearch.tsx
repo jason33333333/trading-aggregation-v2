@@ -6,7 +6,7 @@ export function SectionSearch({ placeholder = "搜索本版块内容、名称或
   const [query, setQuery] = useState("");
   useEffect(() => {
     const normalized = query.trim().toLocaleLowerCase();
-    const items = Array.from(document.querySelectorAll<HTMLElement>("main .card, main .grid > article, main [data-searchable]"));
+    const items = Array.from(document.querySelectorAll<HTMLElement>("main .card, main .grid > article, main [data-searchable], main .market-item, main .service-card"));
     for (const item of items) {
       const text = (item.innerText || item.textContent || "").toLocaleLowerCase();
       item.hidden = !!normalized && !text.includes(normalized);
