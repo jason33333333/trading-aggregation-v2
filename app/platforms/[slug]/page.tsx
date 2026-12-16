@@ -7,7 +7,7 @@ const GOVERNMENT_REGISTER_DOMAINS = [
   "securities-administrators.ca", "bafin.de", "esma.europa.eu", "regafi.fr",
   "knf.gov.pl", "centralbank.ie", "fi.se", "finma.ch", "sec.gov", "afm.nl",
   "cnmv.es", "sfc.hk", "mfsa.mt", "asic.gov.au", "dfsa.ae",
-  "finanssivalvonta.fi", "data.gov.au"
+  "finanssivalvonta.fi", "data.gov.au", "cftc.gov"
 ];
 function isOfficialGovernmentRegisterUrl(value: unknown): boolean {
   if (typeof value !== "string") return false;
