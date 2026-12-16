@@ -429,7 +429,7 @@ export function PlatformDirectory({platforms,rankingMetrics=[],reviewCounts=[],p
   },[platforms,normalizedQuery]);
   return <>
     <PlatformRanking platforms={platforms} metrics={rankingMetrics} reviewCounts={reviewCounts} pendingCandidateCount={pendingCandidateCount}/>
-    <section className="card" aria-label="全球平台搜索" style={{marginTop:"1rem"}}>
+    <section className="card platform-search-sticky" aria-label="全球平台搜索" style={{marginTop:"1rem"}}>
       <h2 style={{marginTop:0}}>查找平台</h2>
       <label htmlFor="platform-search">输入平台品牌、法律实体、国家、监管机构或牌照编号</label>
       <div style={{display:"flex",gap:".5rem",alignItems:"center",flexWrap:"wrap",marginTop:".35rem"}}>
