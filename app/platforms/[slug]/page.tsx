@@ -75,6 +75,10 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  const supabase=await createClient();
  const {data:platform,error}=await supabase.from("platforms").select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,description_en,website_url,legal_entities,regulators,instruments,fees,execution_notes,execution_notes_en,risk_records,verification_status,last_verified_at,source_urls").eq("slug",slug).eq("published",true).maybeSingle();
  if(error||!platform) notFound();
+ const {data:eligibleLicense,error:licenseError}=await supabase.from("platform_regulatory_records")
+  .select("id").eq("platform_id",platform.id).eq("record_status","active")
+  .eq("verification_status","verified").limit(1).maybeSingle();
+ if(licenseError||!eligibleLicense) notFound();
  // Only independently reviewed evidence is public. Unverified submissions stay in the staff workspace.
  const {data:evidence}=await supabase.from("platform_evidence").select("id,evidence_type,title,title_en,source_name,source_url,observed_at,summary_zh,summary_en,verification_status").eq("platform_id",platform.id).in("verification_status",["corroborated","verified"]).order("observed_at",{ascending:false});
  const {data:regulatoryRecords}=await supabase.from("platform_regulatory_records").select("id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,checked_at").eq("platform_id",platform.id).eq("record_status","active").eq("verification_status","verified").order("checked_at",{ascending:false});
