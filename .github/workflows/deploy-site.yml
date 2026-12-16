@@ -149,6 +149,24 @@ jobs:
               raise SystemExit("Wickline histogram missing-value patch verification failed")
           chart_view.write_text(chart_js)
 
+          # Lightweight Charts v5's Histogram color resolver currently asserts that a
+          # series item exists at every chart time. During a live update, another series
+          # can introduce a new time before the histogram series has caught up, producing
+          # "Value is null" even when the feed and final OHLCV data are valid. A missing
+          # histogram item has no bar to paint, so fall back to the series' configured
+          # color rather than throwing. The browser E2E still fails on any page error.
+          vendor = Path("public/wickline/vendor/lightweight-charts.mjs")
+          vendor_js = vendor.read_text()
+          histogram_color_anchor = "Histogram:(t,i,n,s)=>({eh:a(t(n,s)).R??i.color})"
+          histogram_color_patch = "Histogram:(t,i,n,s)=>({eh:t(n,s)?.R??i.color})"
+          if histogram_color_anchor in vendor_js:
+              vendor_js = vendor_js.replace(histogram_color_anchor, histogram_color_patch, 1)
+          elif histogram_color_patch not in vendor_js:
+              raise SystemExit("Lightweight Charts histogram missing-item resolver anchor not found")
+          if histogram_color_patch not in vendor_js:
+              raise SystemExit("Lightweight Charts histogram missing-item resolver patch verification failed")
+          vendor.write_text(vendor_js)
+
           # This deployment serves Wickline as a static app under /wickline/, not as
           # a standalone Wickline Node server. Do not probe /wickline/api/health:
           # there is no such backend route, and the 404 pollutes the browser console.
