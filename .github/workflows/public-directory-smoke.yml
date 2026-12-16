@@ -6,9 +6,11 @@ on:
       - main
     paths:
       - ".github/workflows/public-directory-smoke.yml"
-      - "app/platforms/**"
-      - "components/PlatformDirectory.tsx"
-      - "supabase/migrations/**"
+  workflow_run:
+    workflows:
+      - Deploy main site to Cloudflare Workers
+    types:
+      - completed
   workflow_dispatch:
 
 permissions:
@@ -16,6 +18,7 @@ permissions:
 
 jobs:
   live-directory:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Verify published government-licensed platforms and detail pages
@@ -42,6 +45,7 @@ jobs:
               "futu": ("Futu", "FCM listing (Oct 2026; ID not shown)"),
               "ninjatrader": ("NinjaTrader", "FCM listing (Oct 2026; ID not shown)"),
               "robinhood": ("Robinhood", "FCM listing (Oct 2026; ID not shown)"),
+              "ig": ("IG", "195355"),
           }
 
           def get(path):
