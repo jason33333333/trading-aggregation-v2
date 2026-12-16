@@ -2,6 +2,23 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import VerificationStatusBadge from "@/components/VerificationStatusBadge";
 
+const GOVERNMENT_REGISTER_DOMAINS = [
+  "fca.org.uk", "cysec.gov.cy", "mas.gov.sg", "finanstilsynet.dk",
+  "asic.gov.au", "dfsa.ae", "cftc.gov", "sec.gov"
+];
+function isOfficialGovernmentRegisterUrl(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === "https:" && !url.username && !url.password && !url.port &&
+      GOVERNMENT_REGISTER_DOMAINS.some(domain => host === domain || host.endsWith("." + domain));
+  } catch {
+    return false;
+  }
+}
+
+
 const fieldLabels: Record<string,string> = {
   nfa_id:"NFA 编号", regulator:"监管机构", legal_name:"法律实体名称", jurisdiction:"司法辖区",
   company_number:"公司注册号", firm_reference_number:"监管注册号", afsl_number:"AFSL 编号",
@@ -75,13 +92,15 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  const supabase=await createClient();
  const {data:platform,error}=await supabase.from("platforms").select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,description_en,website_url,legal_entities,regulators,instruments,fees,execution_notes,execution_notes_en,risk_records,verification_status,last_verified_at,source_urls").eq("slug",slug).eq("published",true).maybeSingle();
  if(error||!platform) notFound();
- const {data:eligibleLicense,error:licenseError}=await supabase.from("platform_regulatory_records")
-  .select("id").eq("platform_id",platform.id).eq("record_status","active")
-  .eq("verification_status","verified").limit(1).maybeSingle();
- if(licenseError||!eligibleLicense) notFound();
+ const {data:regulatoryRecordsRaw,error:regulatoryError}=await supabase.from("platform_regulatory_records")
+  .select("id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,verification_status,checked_at,notes")
+  .eq("platform_id",platform.id).eq("record_status","active")
+  .in("verification_status",["verified","corroborated"]).order("checked_at",{ascending:false});
+ const regulatoryRecords=(regulatoryRecordsRaw??[]).filter((record:any)=>isOfficialGovernmentRegisterUrl(record.register_url));
+ if(regulatoryError||regulatoryRecords.length===0) notFound();
  // Only independently reviewed evidence is public. Unverified submissions stay in the staff workspace.
  const {data:evidence}=await supabase.from("platform_evidence").select("id,evidence_type,title,title_en,source_name,source_url,observed_at,summary_zh,summary_en,verification_status").eq("platform_id",platform.id).in("verification_status",["corroborated","verified"]).order("observed_at",{ascending:false});
- const {data:regulatoryRecords}=await supabase.from("platform_regulatory_records").select("id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,checked_at").eq("platform_id",platform.id).eq("record_status","active").eq("verification_status","verified").order("checked_at",{ascending:false});
+
  let downloads:any[]=[];
  try { const {data}=await supabase.from("platform_downloads").select("id,device_type,distribution,label_zh,label_en,download_url,official_source_url,version_label,minimum_os,region_notes,verified_at,expires_at").eq("platform_id",platform.id).eq("verification_status","verified").or("expires_at.is.null,expires_at.gt."+new Date().toISOString()).order("device_type"); downloads=data??[]; } catch {}
  const {data:publishedMetrics}=await supabase.from("platform_ranking_metrics")
@@ -98,7 +117,7 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  return <main className="container"><p><a href="/platforms">← 返回平台目录</a></p><h1>{platform.name}</h1>{platform.name_en&&<p className="muted">{platform.name_en}</p>}
  <div className="notice">核验状态： <VerificationStatusBadge status={platform.verification_status} />。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
  <section className="card"><h2>牌照与经营数据状态</h2>
-  <p>官方牌照：{(regulatoryRecords??[]).length>0?<strong>官方登记记录已核验（仅限下方列出的法律实体、司法辖区及授权范围）</strong>:<strong>尚无已核验的有效官方牌照记录；不代表该品牌一定没有牌照。</strong>}</p>
+  <p>政府监管机构官方登记：{regulatoryRecords.some((record:any)=>record.verification_status==="verified")?<strong>至少一条记录已由本站最终核验</strong>:<strong>已匹配官方登记来源；本站最终人工审核待完成</strong>}。以下状态仅反映对应登记记录最近核对结果，不代表该品牌全球所有实体或产品均获许可。</p>
   <ul>{metricRows.map(({type,item}:any)=><li key={type}>{type==="user_count"?"用户数量":"交易量"}：{item? <>{Number(item.metric_value).toLocaleString("en-US")} {item.metric_unit}（{item.period_label||"统计周期未注明"}；{item.source_name||"来源未注明"}；{item.verification_status==="verified"?"已核验":"交叉印证"}）{item.source_url&&<> · <a href={item.source_url} target="_blank" rel="noreferrer">查看来源 ↗</a></>}</>:"未公开 / 暂无可核验数据"}</li>)}</ul>
   <p className="muted">经营数据缺失不影响符合官方有效牌照条件的平台收录；未公开不等于数值为零。</p>
  </section>
@@ -115,7 +134,7 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  <section className="grid">
   <article className="card"><h2>法律实体</h2><StructuredData value={platform.legal_entities} emptyText="法律实体资料待补充。"/></article>
   <article className="card"><h2>监管信息</h2><StructuredData value={platform.regulators} emptyText="监管登记资料待补充。"/></article>
-  <article className="card"><h2>已核验监管登记</h2>{(regulatoryRecords??[]).length===0?<p className="muted">暂无已完成工作人员最终审核的具体法律实体监管登记。品牌名称不等同于持牌法律实体；请按开户地区核对监管机构登记册。</p>:<ul>{(regulatoryRecords??[]).map(record=><li key={record.id}><strong>{record.entity_name}</strong><p>{record.jurisdiction} · {record.regulator_name} · {record.registration_number||"未提供登记编号"}</p><p>{record.authorization_scope||"授权范围未说明"} · 登记状态：{({active:"有效",restricted:"受限制",suspended:"暂停",withdrawn:"撤销",not_found:"未查到",unknown:"未知"} as Record<string,string>)[record.record_status]||record.record_status}</p><p className="muted">核验日期：{record.checked_at?new Date(record.checked_at).toLocaleDateString("zh-CN"):"未记录"} · <a href={record.register_url} target="_blank" rel="noreferrer">监管机构原始登记 ↗</a></p></li>)}</ul>}</article>
+  <article className="card"><h2>政府监管机构官方登记记录（按法律实体及地区）</h2>{(regulatoryRecords??[]).length===0?<p className="muted">暂无已完成工作人员最终审核的具体法律实体监管登记。品牌名称不等同于持牌法律实体；请按开户地区核对监管机构登记册。</p>:<ul>{(regulatoryRecords??[]).map(record=><li key={record.id}><strong>{record.entity_name}</strong><p>{record.jurisdiction} · {record.regulator_name} · {record.registration_number||"未提供登记编号"}</p><p>{record.authorization_scope||"授权范围未说明"} · 登记状态：{({active:"官方登记显示有效",restricted:"受限制",suspended:"暂停",withdrawn:"撤销",not_found:"未查到",unknown:"未知"} as Record<string,string>)[record.record_status]||record.record_status}</p><p>本站核验标签：{record.verification_status==="verified"?"已最终核验":"官方来源交叉印证，本站最终审核待完成"}</p><p className="muted">最近核对：{record.checked_at?new Date(record.checked_at).toLocaleDateString("zh-CN"):"未记录"} · <a href={record.register_url} target="_blank" rel="noreferrer">监管机构原始登记 ↗</a></p></li>)}</ul>}</article>
   <article className="card"><h2>交易品种</h2><StructuredData value={platform.instruments} emptyText="尚未录入有来源依据的交易品种；不代表平台不提供该市场。"/></article>
   <article className="card"><h2>费用信息</h2><StructuredData value={platform.fees} emptyText="费用资料尚未录入；请勿将空白理解为免费。"/></article>
  </section>
