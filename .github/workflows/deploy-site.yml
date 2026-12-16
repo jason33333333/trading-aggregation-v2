@@ -333,6 +333,10 @@ jobs:
           test -s .open-next/assets/wickline/js/community.js
           cp -L public/wickline/js/chart-view.js .open-next/assets/wickline/js/chart-view.js
           test -s .open-next/assets/wickline/js/chart-view.js
+          # Explicitly materialize the head-loaded first-paint script in the final Wrangler asset bundle.
+          test -s public/wickline/js/first-paint.js
+          cp -L public/wickline/js/first-paint.js .open-next/assets/wickline/js/first-paint.js
+          test -s .open-next/assets/wickline/js/first-paint.js
           test -s .open-next/assets/wickline/js/lang/fr.js
           test -s public/wickline/js/confirm-dialog.js
           test -s .open-next/assets/wickline/js/confirm-dialog.js
