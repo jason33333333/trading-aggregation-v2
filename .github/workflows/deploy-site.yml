@@ -356,7 +356,7 @@ jobs:
           html = Path("public/wickline/index.html").read_bytes()
           encoded = base64.b64encode(html).decode("ascii")
           Path("lib/wickline-html.ts").write_text(
-              'export const wicklineHtmlBase64 = "' + encoded + '";\\n',
+              'export const wicklineHtmlBase64 = "' + encoded + '";\n',
               encoding="utf-8",
           )
           PY
