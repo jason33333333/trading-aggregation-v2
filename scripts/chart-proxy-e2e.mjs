@@ -123,7 +123,7 @@ try {
     page.on('response', (response) => {
       if (response.status() >= 400) resourceFailures.push({ url: response.url(), status: response.status(), contentType: response.headers()['content-type'] || null });
     });
-    page.on('pageerror', (error) => pageErrors.push(String(error?.message || error)));
+    page.on('pageerror', (error) => pageErrors.push({ message: String(error?.message || error), stack: String(error?.stack || '') }));
     page.on('requestfailed', (request) => {
       if (request.url().includes('/api/chart-proxy/')) {
         requestFailures.push({ url: request.url(), error: request.failure()?.errorText || 'request failed' });

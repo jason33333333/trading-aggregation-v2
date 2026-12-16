@@ -217,16 +217,11 @@ jobs:
           const feed = this.active;
           return typeof feed.loadWindow === 'function' ? feed.loadWindow.bind(feed) : undefined;
           }
-          async loadInitial() {
-          try {
-          const result = await this.primary.loadInitial();
-          if (Array.isArray(result.bars) && result.bars.length >= 2) return result;
-          throw Object.assign(new Error(this.src + ' returned no usable candles'), { status: 502 });
-          } catch (primaryError) {
+          async loadFallback(primaryError) {
           const message = primaryError?.message || String(primaryError);
           const status = Number(primaryError?.status);
           const unavailable = [403, 451, 502].includes(status) ||
-          /geo.?restrict|region|HTTP_403|HTTP_451|temporarily unavailable|no usable candles/i.test(message);
+          /geo.?restrict|region|HTTP_403|HTTP_451|temporarily unavailable|no usable candles|instrument metadata unavailable/i.test(message);
           if (!unavailable) throw primaryError;
           const quote = ['USDT', 'USDC'].find((q) => this.ticker.endsWith(q) && this.ticker.length > q.length);
           if (!quote) throw primaryError;
@@ -254,6 +249,29 @@ jobs:
           }
           }
           throw new Error(this.src + ' is unavailable from this server region (' + message + '); fallback sources failed (' + backupErrors.join(' | ') + ')');
+          }
+          async loadInitial() {
+          if (this.src === 'BYBIT' || this.src === 'BYBITF') {
+          let preflightError = null;
+          const category = this.src === 'BYBITF' ? 'linear' : 'spot';
+          const url = '/api/chart-proxy/bybit/v5/market/instruments-info?category=' + category + '&symbol=' + encodeURIComponent(this.ticker);
+          try {
+          const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+          const payload = await response.json().catch(() => null);
+          if (!response.ok || payload?.retCode !== 0 || !Array.isArray(payload?.result?.list) || !payload.result.list.length) {
+          preflightError = Object.assign(new Error('Bybit instrument metadata unavailable'), { status: response.status || 502 });
+          }
+          } catch (error) {
+          preflightError = Object.assign(new Error(error?.message || 'Bybit instrument metadata preflight failed'), { status: Number(error?.status) || 502 });
+          }
+          if (preflightError) return this.loadFallback(preflightError);
+          }
+          try {
+          const result = await this.primary.loadInitial();
+          if (Array.isArray(result.bars) && result.bars.length >= 2) return result;
+          throw Object.assign(new Error(this.src + ' returned no usable candles'), { status: 502 });
+          } catch (primaryError) {
+          return this.loadFallback(primaryError);
           }
           }
           loadOlder(firstTime, options) { return this.active.loadOlder(firstTime, options); }
