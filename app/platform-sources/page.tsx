@@ -1,3 +1,4 @@
+import { SectionSearch } from "@/components/SectionSearch";
 import { createClient } from "@/lib/supabase/server";
 
 export const revalidate = 3600;
@@ -17,6 +18,7 @@ export default async function PlatformSourcesPage() {
     ready = true;
   } catch {}
   return <main className="container content-page">
+    <SectionSearch placeholder="搜索监管机构、国家/地区、牌照登记入口…"/>
     <p><a href="/platforms">← 返回全球交易平台档案</a></p>
     <span className="section-kicker">PRIMARY SOURCES · OFFICIAL REGISTERS</span>
     <h1>全球金融监管官方查询入口</h1>
