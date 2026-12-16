@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 // Independent, diagnostic-first E2E for chart-proxy fallbacks.
 // Each symbol gets its own browser context and one strict 45-second wall-clock budget.
 import { chromium } from 'playwright';
@@ -280,6 +281,7 @@ try {
 } finally {
   await browser.close();
 }
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\n### Chart-proxy E2E report\n```json\n' + JSON.stringify({ ...report, failures }, null, 2) + '\n```\n');
 console.log(JSON.stringify(report, null, 2));
 if (failures.length) {
   console.error('E2E FAILURES: ' + failures.join(', '));

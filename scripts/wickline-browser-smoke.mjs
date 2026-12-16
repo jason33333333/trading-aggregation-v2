@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const base = process.env.WICKLINE_BASE_URL || 'https://trading-aggregation-v2.bruno19353883732.workers.dev';
@@ -125,6 +126,10 @@ try {
     ok: true, result, navigationAttempts, pageErrors, consoleErrors, requestFailures,
     expectedProviderFailures, unexpectedFailures,
   }, null, 2));
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\n### Wickline Chromium smoke — PASS\n```json\n' + JSON.stringify({ ok: true, symbol: chartSymbol, timeframe: chartTimeframe, result, navigationAttempts, pageErrors, consoleErrors, requestFailures, sameOriginFailures, expectedProviderFailures, unexpectedFailures }, null, 2) + '\n```\n');
+} catch (error) {
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\n### Wickline Chromium smoke — FAIL\n```json\n' + JSON.stringify({ ok: false, symbol: chartSymbol, timeframe: chartTimeframe, error: String(error?.stack || error), navigationAttempts, pageErrors, consoleErrors, requestFailures, sameOriginFailures }, null, 2) + '\n```\n');
+  throw error;
 } finally {
   await browser.close();
 }
