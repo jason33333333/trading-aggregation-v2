@@ -337,7 +337,11 @@ jobs:
           PY
           grep -q '<base href="/wickline/">' public/wickline/index.html
           grep -q "base-uri 'self'" public/wickline/index.html
-          echo "Wickline static app staged with an explicit /wickline/ asset base."
+          # Cloudflare's asset manifest has omitted .html keys; stage a byte-identical
+          # .txt asset before the Next/OpenNext build so it is present in the manifest.
+          cp -L public/wickline/index.html public/wickline/entry.html.txt
+          test -s public/wickline/entry.html.txt
+          echo "Wickline static app staged with an explicit /wickline/ asset base and HTML text alias."
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -389,6 +393,9 @@ jobs:
           # Publish a second, uniquely named entry document so the Worker can recover if the index.html manifest key is absent.
           cp -L .open-next/assets/wickline/index.html .open-next/assets/wickline/entry.html
           test -s .open-next/assets/wickline/entry.html
+          cp -L public/wickline/entry.html.txt .open-next/assets/wickline/entry.html.txt
+          test -s .open-next/assets/wickline/entry.html.txt
+          grep -q '<title>Wickline</title>' .open-next/assets/wickline/entry.html.txt
           test -s .open-next/assets/wickline/js/app.js
           test -s public/wickline/js/community.js
           cp -L public/wickline/js/community.js .open-next/assets/wickline/js/community.js
@@ -466,6 +473,23 @@ jobs:
           head -c 1000 "$BODY"
           rm -f "$BODY"
           exit 1
+
+      - name: Verify Wickline entry HTML alias on the deployed Worker
+        run: |
+          set -eu
+          BASE="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          BODY="$(mktemp)"
+          HEADERS="$(mktemp)"
+          STATUS="$(curl -sS --max-time 20 -D "$HEADERS" -o "$BODY" -w '%{http_code}' "$BASE/wickline/entry.html?__ta_entry_probe=$(date +%s)" || true)"
+          if [ "$STATUS" != "200" ] || ! grep -qi '^content-type: text/html' "$HEADERS" || ! grep -qi '<title>Wickline</title>' "$BODY"; then
+            echo "::error::Wickline entry alias did not serve the canonical HTML document (HTTP $STATUS)."
+            sed -n '1,20p' "$HEADERS" || true
+            head -c 500 "$BODY" || true
+            rm -f "$BODY" "$HEADERS"
+            exit 1
+          fi
+          echo "Wickline /entry.html returned HTTP 200 with text/html and the expected document title."
+          rm -f "$BODY" "$HEADERS"
 
       - name: Verify legacy Wickline API compatibility routes
         run: |
