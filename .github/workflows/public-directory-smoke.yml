@@ -36,6 +36,7 @@ jobs:
               "exness": ("Exness", "178/12"),
               "kraken": ("Kraken", "342/17"),
               "pepperstone": ("Pepperstone", "388/20"),
+              "cmc-markets": ("CMC Markets", "173730"),
           }
 
           def get(path):
