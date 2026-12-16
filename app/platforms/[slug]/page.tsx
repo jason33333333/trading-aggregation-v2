@@ -107,13 +107,13 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  let downloads:any[]=[];
  try { const {data}=await supabase.from("platform_downloads").select("id,device_type,distribution,label_zh,label_en,download_url,official_source_url,version_label,minimum_os,region_notes,verified_at,expires_at").eq("platform_id",platform.id).eq("verification_status","verified").or("expires_at.is.null,expires_at.gt."+new Date().toISOString()).order("device_type"); downloads=data??[]; } catch {}
  const {data:publishedMetrics}=await supabase.from("platform_ranking_metrics")
-  .select("metric_type,metric_value,metric_unit,period_label,source_name,source_url,verification_status,observed_at")
+  .select("metric_type,metric_value,metric_unit,period_label,source_name,source_url,source_category,methodology,sample_size,verification_status,observed_at")
   .eq("platform_id",platform.id).in("verification_status",["verified","corroborated"])
   .in("metric_type",["user_count","trading_volume"]).order("observed_at",{ascending:false});
- const metricRows=["user_count","trading_volume"].map(type=>{
-   const item=(publishedMetrics??[]).find((row:any)=>row.metric_type===type);
-   return {type,item};
- });
+ const metricRows=["user_count","trading_volume"].map(type=>({
+   type,
+   items:(publishedMetrics??[]).filter((row:any)=>row.metric_type===type)
+ }));
  const regulatoryEvidence=(evidence??[]).filter((item:any)=>item.evidence_type==="regulation");
  const otherEvidence=(evidence??[]).filter((item:any)=>item.evidence_type!=="regulation");
  const {data:reviews}=await supabase.from("platform_reviews").select("id,rating,title,body,created_at").eq("platform_id",platform.id).eq("status","approved").order("created_at",{ascending:false}).limit(30);
@@ -121,8 +121,15 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  <div className="notice">核验状态： <VerificationStatusBadge status={platform.verification_status} />。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
  <section className="card"><h2>牌照与经营数据状态</h2>
   <p>政府监管机构官方登记：{regulatoryRecords.some((record:any)=>record.verification_status==="verified")?<strong>至少一条记录已由本站最终核验</strong>:<strong>已匹配官方登记来源；本站最终人工审核待完成</strong>}。以下状态仅反映对应登记记录最近核对结果，不代表该品牌全球所有实体或产品均获许可。</p>
-  <ul>{metricRows.map(({type,item}:any)=><li key={type}>{type==="user_count"?"用户数量":"交易量"}：{item? <>{Number(item.metric_value).toLocaleString("en-US")} {item.metric_unit}（{item.period_label||"统计周期未注明"}；{item.source_name||"来源未注明"}；{item.verification_status==="verified"?"已核验":"交叉印证"}）{item.source_url&&<> · <a href={item.source_url} target="_blank" rel="noreferrer">查看来源 ↗</a></>}</>:"未公开 / 暂无可核验数据"}</li>)}</ul>
-  <p className="muted">经营数据缺失不影响符合官方有效牌照条件的平台收录；未公开不等于数值为零。</p>
+  <ul>{metricRows.map(({type,items}:any)=><li key={type}>{type==="user_count"?"用户数量":"交易量"}：
+   {items.length===0?"未公开 / 暂无可核验数据":<ul>{items.map((item:any)=><li key={type+"-"+item.metric_unit+"-"+item.period_label+"-"+item.observed_at}>
+    <strong>{Number(item.metric_value).toLocaleString("en-US")} {item.metric_unit}</strong>
+    （{item.period_label||"统计周期未注明"}；{item.source_name||"来源未注明"}；{item.verification_status==="verified"?"本站已核验":"来源交叉印证"}）
+    {item.methodology&&<span> · 口径：{item.methodology}</span>}
+    {item.sample_size!==null&&item.sample_size!==undefined&&<span> · 样本量：{Number(item.sample_size).toLocaleString("en-US")}</span>}
+    {item.source_url&&<> · <a href={item.source_url} target="_blank" rel="noreferrer">查看原始来源 ↗</a></>}
+   </li>)}</ul>}</li>)}</ul>
+  <p className="muted">账户总数、活跃客户、交易笔数、CFD 手数和名义成交额是不同指标，统计周期也可能不同，不能直接混合排名；只有单位和周期一致的数据才参与横向排名。经营数据缺失不影响符合官方有效牌照条件的平台收录；未公开不等于数值为零。</p>
  </section>
  <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>\n <BrokerInfoTable rows={[
   {label:"法律实体",value:platform.legal_entities,emptyText:"法律实体资料待补充。"},
