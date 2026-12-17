@@ -1,0 +1,31 @@
+name: Archive operational audit events
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-log-archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Export sanitized audit events to private GitHub archive
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          AUDIT_GITHUB_TOKEN: ${{ secrets.AUDIT_GITHUB_TOKEN }}
+          AUDIT_GITHUB_REPOSITORY: ${{ secrets.AUDIT_GITHUB_REPOSITORY }}
+          AUDIT_ACTOR_SALT: ${{ secrets.AUDIT_ACTOR_SALT }}
+        run: node scripts/archive-audit-events.mjs
