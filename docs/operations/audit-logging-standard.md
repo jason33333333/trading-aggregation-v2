@@ -51,3 +51,6 @@ The content mutation trigger classifies authenticated user writes, service-role 
 - Existing `admin_audit_logs` rows are backfilled into `audit_events` using action/target references only; the original JSON details are never copied. New admin audit rows are mirrored automatically.
 - Historical AI research attempts whose source record was not retrieved are marked `partial`, not `success`.
 - `academy_progress` is intentionally excluded because it is per-user learning progress; no private learning history is exported to the operational audit archive.
+
+
+Archive outcome handling: a skipped export due to missing private-repository credentials is written as `partial`, a completed export as `success`, and a failed export as `failure`. The generic workflow-run recorder intentionally excludes the archive workflow to avoid mistaking a skipped export for a successful archive.
