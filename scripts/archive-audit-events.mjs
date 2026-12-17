@@ -62,7 +62,8 @@ const groups = new Map();
 for (const row of rows) {
   const day = String(row.occurred_at).slice(0, 10);
   const source = String(row.actor_type || "system").replace(/[^a-z0-9_-]/gi, "").toLowerCase() || "system";
-  const key = `${day}/${source}`;
+  const hour = String(row.occurred_at).slice(11, 13) || "00";
+  const key = `${day}/${hour}/${source}`;
   const actor = row.actor_id ? createHmac("sha256", actorSalt).update(String(row.actor_id)).digest("hex").slice(0, 24) : null;
   const clean = {
     event_id: row.event_id, occurred_at: row.occurred_at, event_type: row.event_type,
@@ -76,15 +77,16 @@ for (const row of rows) {
 }
 
 for (const [key, entries] of groups) {
-  const [day, source] = key.split("/");
+  const [day, hour, source] = key.split("/");
   const [year, month, date] = day.split("-");
-  const path = `audit-logs/${year}/${month}/${date}/${source}.jsonl`;
+  const path = `audit-logs/${year}/${month}/${date}/${source}-${hour}.jsonl`;
   const url = `https://api.github.com/repos/${archiveRepo}/contents/${path}`;
   let sha;
   let existing = "";
   const get = await fetch(url, { headers: ghHeaders });
   if (get.ok) {
     const file = await get.json();
+    if (file.encoding !== "base64" || typeof file.content !== "string") throw new Error(`Archive file ${path} is not available inline; refusing unsafe overwrite.`);
     sha = file.sha;
     existing = Buffer.from(file.content.replace(/\n/g, ""), "base64").toString("utf8");
   } else if (get.status !== 404) throw new Error(`Cannot read archive ${path}: HTTP ${get.status}`);
