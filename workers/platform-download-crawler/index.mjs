@@ -1,3 +1,5 @@
+import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
+
 const MAX_PLATFORMS_PER_RUN = 40;
 const MAX_HTML_BYTES = 1_000_000;
 const MAX_LINKS_PER_PLATFORM = 30;
@@ -375,14 +377,14 @@ async function run(env, triggerSource = "manual") {
   }
 }
 export default {
-  async scheduled(_event, env, ctx) { ctx.waitUntil(run(env, "scheduled").then((result) => console.log(JSON.stringify(result))).catch((error) => console.error("download discovery failed", error))); },
+  async scheduled(_event, env, ctx) { ctx.waitUntil(runWithWorkerAudit(env, { module: "platform_download_crawler", workerName: "trading-aggregation-platform-download-crawler", action: "scheduled" }, () => run(env, "scheduled")).then((result) => console.log(JSON.stringify(result))).catch((error) => console.error("download discovery failed", error))); },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return Response.json({ ok: true, worker: "platform-download-link-crawler" });
     if (url.pathname === "/run" && request.method === "POST") {
       const secret = env.CRAWLER_TRIGGER_SECRET;
       if (!secret || request.headers.get("authorization") !== "Bearer " + secret) return new Response("Unauthorized", { status: 401 });
-      try { return Response.json(await run(env)); } catch (error) { return Response.json({ error: String(error.message || error) }, { status: 500 }); }
+      try { return Response.json(await runWithWorkerAudit(env, { module: "platform_download_crawler", workerName: "trading-aggregation-platform-download-crawler", action: "manual" }, () => run(env))); } catch (error) { return Response.json({ error: String(error.message || error) }, { status: 500 }); }
     }
     return new Response("Not found", { status: 404 });
   },
