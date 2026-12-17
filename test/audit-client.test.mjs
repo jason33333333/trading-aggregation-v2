@@ -66,7 +66,7 @@ test("AI batch workspace and copilot plan/approval emit lifecycle events", () =>
 });
 
 test("scheduled collectors record start and terminal outcomes through the shared worker audit helper", () => {
-  assert.match(workerAudit, /task\\.\\$\\{module\\}\\.\\$\\{status\\}/);
+  assert.match(workerAudit, /task\.\$\{module\}\.\$\{status\}/);
   assert.match(workerAudit, /WORKER_EXECUTION_FAILED/);
   assert.match(newsWorker, /runWithWorkerAudit/);
   assert.match(downloadWorker, /runWithWorkerAudit/);
