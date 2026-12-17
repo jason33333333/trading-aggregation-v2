@@ -8,6 +8,9 @@ const exporter = await readFile(new URL("../scripts/archive-audit-events.mjs", i
 const migration = await readFile(new URL("../supabase/migrations/20261217090000_central_audit_events.sql", import.meta.url), "utf8");
 const deploymentAudit = await readFile(new URL("../scripts/audit-deployment-run.mjs", import.meta.url), "utf8");
 const serverAudit = await readFile(new URL("../lib/audit/server.ts", import.meta.url), "utf8");
+const batchWorkspace = await readFile(new URL("../app/api/admin/batch-workspace/route.ts", import.meta.url), "utf8");
+const planRoute = await readFile(new URL("../app/api/admin/copilot/tasks/plan/route.ts", import.meta.url), "utf8");
+const approvalRoute = await readFile(new URL("../app/api/admin/copilot/tasks/approval/route.ts", import.meta.url), "utf8");
 
 test("auth audit client sends a verified bearer token and minimal event", () => {
   assert.match(client, /Authorization:/);
@@ -43,7 +46,22 @@ test("deployment audit writes outcome, duration and run correlation without secr
   assert.doesNotMatch(deploymentAudit, /process\.env\.(?:PASSWORD|TOKEN|COOKIE)/);
 });
 
-test("server audit helper redacts sensitive metadata keys and records status/duration", () => {\n  assert.match(serverAudit, /BLOCKED_METADATA_KEY/);\n  assert.match(serverAudit, /duration_ms: /);\n  assert.match(serverAudit, /status: event.status/);\n});\n\ntest("audit queue denies anonymous access and restricts inserts to own actor", () => {
+test("server audit helper filters sensitive metadata keys", () => {
+  assert.match(serverAudit, /BLOCKED_METADATA_KEY/);
+  assert.match(serverAudit, /duration_ms:/);
+  assert.match(serverAudit, /status: event\.status/);
+});
+
+test("AI batch workspace and copilot plan/approval emit lifecycle events", () => {
+  assert.match(batchWorkspace, /ai\.batch\.analysis\.started/);
+  assert.match(batchWorkspace, /ai\.batch\.analysis\.success/);
+  assert.match(batchWorkspace, /ai\.batch\.analysis\.failure/);
+  assert.match(planRoute, /ai\.plan\.generation\.started/);
+  assert.match(planRoute, /ai\.plan\.generation\.success/);
+  assert.match(approvalRoute, /admin\.plan\.approval\.success/);
+});
+
+test("audit queue denies anonymous access and restricts inserts to own actor", () => {
   assert.match(migration, /enable row level security/i);
   assert.match(migration, /revoke all on public\.audit_events from anon, authenticated/i);
   assert.match(migration, /actor_id = \(select auth\.uid\(\)\)/i);
