@@ -1,3 +1,5 @@
+import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
+
 const PLATFORM_SCAN_CONCURRENCY = 2;
 const PLATFORM_RUNS_PER_DAY = 96;
 const MAX_PLATFORM_SCAN_BATCH = 20;
@@ -1536,14 +1538,14 @@ async function run(env){
   }
 }
 export default {
-  async scheduled(_event,env,ctx){ctx.waitUntil(run(env).then(r=>console.log(JSON.stringify(r))).catch(e=>console.error("platform profile research failed",e)));},
+  async scheduled(_event,env,ctx){ctx.waitUntil(runWithWorkerAudit(env,{module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research-crawler",action:"scheduled"},()=>run(env)).then(r=>console.log(JSON.stringify(r))).catch(e=>console.error("platform profile research failed",e)));},
   async fetch(request,env){
     const url=new URL(request.url);
     if(url.pathname==="/health")return Response.json({ok:true,worker:"platform-profile-research-crawler",triggerConfigured:Boolean(env.CRAWLER_TRIGGER_SECRET),aiEnabled:Boolean(env.AI&&typeof env.AI.run==="function"),databaseConfigured:Boolean(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)});
     if(url.pathname==="/run"&&request.method==="POST"){
       const suppliedTrigger=request.headers.get("x-crawler-trigger-secret")||(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
       if(!env.CRAWLER_TRIGGER_SECRET||suppliedTrigger!==env.CRAWLER_TRIGGER_SECRET)return Response.json({error:"Unauthorized",triggerConfigured:Boolean(env.CRAWLER_TRIGGER_SECRET),triggerHeaderPresent:Boolean(request.headers.get("x-crawler-trigger-secret")||request.headers.get("authorization")),triggerMatches:Boolean(env.CRAWLER_TRIGGER_SECRET&&suppliedTrigger===env.CRAWLER_TRIGGER_SECRET)},{status:401});
-      try{return Response.json(await run(env));}catch(e){return Response.json({error:String(e.message||e)},{status:500});}
+      try{return Response.json(await runWithWorkerAudit(env,{module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research-crawler",action:"manual"},()=>run(env)));}catch(e){return Response.json({error:String(e.message||e)},{status:500});}
     }
     return new Response("Not found",{status:404});
   }
