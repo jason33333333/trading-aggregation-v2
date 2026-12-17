@@ -1538,7 +1538,7 @@ async function run(env){
   }
 }
 export default {
-  async scheduled(_event,env,ctx){ctx.waitUntil(runWithWorkerAudit(env,{module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research-crawler",action:"scheduled"},()=>run(env)).then(r=>console.log(JSON.stringify(r))).catch(e=>console.error("platform profile research failed",e)));},
+  async scheduled(_event,env,ctx){ctx.waitUntil(runWithWorkerAudit(env,{module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research",action:"scheduled"},()=>run(env)).then(r=>console.log(JSON.stringify(r))).catch(e=>console.error("platform profile research failed",e)));},
   async fetch(request,env){
     const url=new URL(request.url);
     if(url.pathname==="/health")return Response.json({ok:true,worker:"platform-profile-research-crawler",triggerConfigured:Boolean(env.CRAWLER_TRIGGER_SECRET),aiEnabled:Boolean(env.AI&&typeof env.AI.run==="function"),databaseConfigured:Boolean(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)});
