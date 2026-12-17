@@ -11,6 +11,10 @@ const serverAudit = await readFile(new URL("../lib/audit/server.ts", import.meta
 const batchWorkspace = await readFile(new URL("../app/api/admin/batch-workspace/route.ts", import.meta.url), "utf8");
 const planRoute = await readFile(new URL("../app/api/admin/copilot/tasks/plan/route.ts", import.meta.url), "utf8");
 const approvalRoute = await readFile(new URL("../app/api/admin/copilot/tasks/approval/route.ts", import.meta.url), "utf8");
+const workerAudit = await readFile(new URL("../lib/audit/worker.mjs", import.meta.url), "utf8");
+const newsWorker = await readFile(new URL("../workers/news-collector/index.mjs", import.meta.url), "utf8");
+const downloadWorker = await readFile(new URL("../workers/platform-download-crawler/index.mjs", import.meta.url), "utf8");
+const profileWorker = await readFile(new URL("../workers/platform-profile-research-crawler/index.mjs", import.meta.url), "utf8");
 
 test("auth audit client sends a verified bearer token and minimal event", () => {
   assert.match(client, /Authorization:/);
@@ -59,6 +63,14 @@ test("AI batch workspace and copilot plan/approval emit lifecycle events", () =>
   assert.match(planRoute, /ai\.plan\.generation\.started/);
   assert.match(planRoute, /ai\.plan\.generation\.success/);
   assert.match(approvalRoute, /admin\.plan\.approval\.success/);
+});
+
+test("scheduled collectors record start and terminal outcomes through the shared worker audit helper", () => {
+  assert.match(workerAudit, /task\\.\\$\\{module\\}\\.\\$\\{status\\}/);
+  assert.match(workerAudit, /WORKER_EXECUTION_FAILED/);
+  assert.match(newsWorker, /runWithWorkerAudit/);
+  assert.match(downloadWorker, /runWithWorkerAudit/);
+  assert.match(profileWorker, /runWithWorkerAudit/);
 });
 
 test("audit queue denies anonymous access and restricts inserts to own actor", () => {
