@@ -25,3 +25,18 @@ Audit delivery must not expose credentials or turn a successful user operation i
 
 ## Release security reminder
 When the Trading Aggregation website is feature-complete and ready for public launch, remind the owner to change the main source repository `jason33333333/trading-aggregation-v2` from public to private. Do not change repository visibility before that release checkpoint without explicit authorization. The operational audit archive must be a separate private repository from the beginning; never put real user logs in the public source repository.
+
+
+## Implemented coverage in the current rollout
+- Authentication: successful login and logout client events; failed login attempts remain pending a trusted Supabase Auth event hook.
+- AI administration: batch workspace analysis/chat, engineering plan generation, and plan approval emit start and terminal events.
+- Database content/configuration mutations: an invoker-security trigger writes a minimal `content.change` event for INSERT/UPDATE/DELETE on `platforms`, `platform_evidence`, `platform_observations`, `platform_reviews`, `platform_regulatory_records`, `platform_ranking_metrics`, `platform_downloads`, `platform_regulatory_sources`, `information_sources`, `forum_posts`, `forum_comments`, `content_reports`, `moderation_actions`, `academy_articles`, `academy_lessons`, `news_items`, `news_comments`, and `news_reactions`. It records only actor identity, table, row reference, action, status, and transaction correlation; never copies row content.
+- Scheduled collectors: the news collector, platform download crawler, and platform profile research crawler use a shared start/terminal audit wrapper. Their separate deployments must be run after merge before these events appear in production.
+- Deployment: a workflow_run hook records Cloudflare Worker deployment outcome, duration, commit and run correlation to Supabase after the deployment workflow completes on main.
+- Database trigger smoke test: verified an authenticated-user INSERT generated exactly one audit row inside a transaction; both the test content row and audit row were rolled back. No test data was left behind.
+
+## Not yet complete
+- Failed login attempts need a trusted auth-provider hook; they must not be client-forged.
+- Other AI agents/auto-repair jobs and any scheduled tasks outside the three collectors above still need wrappers.
+- Administrative settings, account/profile/role changes, and any business tables added later must be explicitly reviewed and added to the trigger allowlist.
+- Production login/logout, collector deployments, deployment workflow_run logging, and private GitHub export still require end-to-end live verification.
