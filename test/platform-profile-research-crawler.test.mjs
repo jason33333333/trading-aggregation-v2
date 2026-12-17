@@ -4,6 +4,29 @@ import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate } from "../workers/platform-profile-research-crawler/index.mjs";
 
+test("large HTML responses are read only up to the safety cap and marked partial",async()=>{
+ const {readBoundedHtmlBody}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ let cancelled=false;
+ const stream=new ReadableStream({
+  start(controller){
+   controller.enqueue(new TextEncoder().encode("abcdef"));
+   controller.enqueue(new TextEncoder().encode("ghijkl"));
+  },
+  cancel(){cancelled=true;}
+ });
+ const result=await readBoundedHtmlBody(new Response(stream),8);
+ assert.equal(result.html,"abcdefgh");
+ assert.equal(result.bytesRead,8);
+ assert.equal(result.truncated,true);
+ assert.equal(cancelled,true);
+});
+test("HTML responses within the safety cap remain complete",async()=>{
+ const {readBoundedHtmlBody}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const result=await readBoundedHtmlBody(new Response("complete"),32);
+ assert.equal(result.html,"complete");
+ assert.equal(result.bytesRead,8);
+ assert.equal(result.truncated,false);
+});
 test("research crawler operations fail with a bounded timeout and clear their timer", async () => {
  const {withTimeout}=await import("../workers/platform-profile-research-crawler/index.mjs");
  await assert.rejects(withTimeout(new Promise(()=>{}),5,"fixture source"),/fixture source timed out after 5ms/);
