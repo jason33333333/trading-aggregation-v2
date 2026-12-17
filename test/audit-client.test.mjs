@@ -47,9 +47,13 @@ test("archive writes sanitized events to explicitly identified public or private
   assert.ok(exporter.includes('process.env.AUDIT_GITHUB_TOKEN || process.env.GITHUB_TOKEN'));
   assert.ok(exporter.includes('createHmac("sha256", actorSalt)'));
   assert.ok(exporter.includes('Buffer.byteLength(actorSalt, "utf8") < 32'));
+  assert.ok(exporter.includes('rest/v1/audit_events?archived_at=is.null'));
   assert.ok(exporter.includes('sanitizeMetadata(row.metadata)'));
   assert.ok(exporter.includes('actor_ref: actor'));
   assert.ok(exporter.includes('target_ref: row.target_id ? createHmac'));
+  assert.ok(exporter.includes('audit-logs/${year}/${month}/${date}/${source}-${hour}.jsonl'));
+  assert.ok(exporter.includes('workflow_run_url'));
+  assert.ok(exporter.includes('deploy_step_succeeded'));
   assert.doesNotMatch(exporter, /error_summary:/);
 });
 
