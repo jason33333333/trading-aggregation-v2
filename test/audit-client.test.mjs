@@ -59,7 +59,7 @@ test("deployment audit writes outcome, duration and run correlation without secr
 });
 
 test("server audit helper filters sensitive metadata keys", () => {
-  assert.match(serverAudit, /BLOCKED_METADATA_KEY/);
+  assert.match(serverAudit, /import "server-only"/);\n  assert.match(serverAudit, /BLOCKED_METADATA_KEY/);
   assert.match(serverAudit, /duration_ms:/);
   assert.match(serverAudit, /status: event\.status/);
 });
