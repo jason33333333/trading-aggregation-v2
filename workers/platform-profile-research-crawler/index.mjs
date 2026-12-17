@@ -186,6 +186,9 @@ export function extractCandidatePages(html,pageUrl,officialHost) {
     if(!KEYWORDS.test(candidateText))continue;
     let u;try{u=new URL(m[3],pageUrl);}catch{continue;}
     if(!isPublicHttpsUrl(u.href)||!isOfficialHost(u.hostname,officialHost))continue;
+    // Binary/document links are not profile pages. Skip them before consuming
+    // the small per-platform page budget (e.g. official PDF glossaries).
+    if(/\.(?:pdf|zip|rar|7z|png|jpe?g|gif|webp|svg|mp4|mp3|docx?|xlsx?|pptx?|csv|tsv)$/i.test(u.pathname))continue;
     u.hash="";
     if(seen.has(u.href))continue;
     seen.add(u.href);
@@ -217,6 +220,9 @@ async function fetchOfficialHtmlResponse(url) {
   }
   throw new Error("Official register retry loop exhausted");
 }
+export function isHtmlContentType(value) {
+  return /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(String(value||"").trim());
+}
 async function readHtml(url,officialHost) {
   let current=url;
   for(let hop=0;hop<=5;hop++){
@@ -235,7 +241,11 @@ async function readHtml(url,officialHost) {
       const body = decodeText(await res.text().catch(() => "")).slice(0, 220);
       throw new Error("HTTP " + res.status + (body ? ": " + body : ""));
     }
-    if(!/text\/html|application\/xhtml\+xml/i.test(res.headers.get("content-type")||""))throw new Error("Not HTML");
+    if(!isHtmlContentType(res.headers.get("content-type")||"")){
+      const error=new Error("Non-HTML resource skipped");
+      error.code="NON_HTML_RESOURCE";
+      throw error;
+    }
     const reader=res.body?.getReader();if(!reader)throw new Error("Empty response");
     const chunks=[];let total=0;
     while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;
@@ -398,8 +408,8 @@ async function scanOne(env,platform,sources){
   const home=await readHtml(base.href,base.hostname);
   const queue=extractCandidatePages(home.html,home.url,base.hostname);
   const queued=new Set(queue.map(x=>x.url)),seen=new Set([home.url]);
-  let captured=0,duplicates=0,failed=0,index=0,attemptedPages=0;
-  const failedPageDetails=[];
+  let captured=0,duplicates=0,failed=0,nonHtmlSkipped=0,index=0,attemptedPages=0;
+  const failedPageDetails=[],nonHtmlSkipDetails=[];
   const aiPages=[{url:home.url,title:"Official homepage",text:extractResearchText(home.html).slice(0,8000)}];
   while(index<queue.length&&shouldAttemptCandidatePage(attemptedPages,MAX_PAGES)){
     const candidate=queue[index++];
@@ -431,6 +441,11 @@ async function scanOne(env,platform,sources){
         if(fresh.length)queue.splice(index,0,...fresh);
       }
     }catch(e){
+      if(e?.code==="NON_HTML_RESOURCE"){
+        nonHtmlSkipped++;
+        if(nonHtmlSkipDetails.length<8)nonHtmlSkipDetails.push({url:candidate.url,label:String(candidate.label||"").slice(0,100)});
+        continue;
+      }
       failed++;
       const failure={url:candidate.url,label:String(candidate.label||"").slice(0,100),error:String(e.message||e).slice(0,220)};
       if(failedPageDetails.length<8)failedPageDetails.push(failure);
@@ -443,7 +458,7 @@ async function scanOne(env,platform,sources){
   let aiResult={added:0,status:"not_run",candidates_received:0};
   try { aiResult=await researchRegulatoryCandidates(env,platform,aiPages,sources); }
   catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0,error:String(e.message||e).slice(0,240)}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
-  return {platform:platform.name,pages_seen:seen.size,pages_attempted:attemptedPages,evidence_added:captured,duplicates,failed,failed_page_details:failedPageDetails,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
+  return {platform:platform.name,pages_seen:seen.size,pages_attempted:attemptedPages,evidence_added:captured,duplicates,failed,non_html_skipped:nonHtmlSkipped,non_html_skip_details:nonHtmlSkipDetails,failed_page_details:failedPageDetails,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
 // Generic MiFID investment-firm status alone does not establish a stockbroker category.
 export function shouldPublishDiscoveredPlatform(activities){
