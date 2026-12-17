@@ -828,6 +828,16 @@ jobs:
           node scripts/wickline-browser-smoke.mjs
           WICKLINE_SYMBOL=YAHOO:XAUUSD=X WICKLINE_TIMEFRAME=15m node scripts/wickline-browser-smoke.mjs
 
+      - name: Diagnose Wickline static asset binding paths
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          curl --silent --show-error --max-time 20 "$BASE_URL/wickline/api/health?assets=1&__ta_diag=$(date +%s)" | tee /tmp/wickline-asset-diagnostics.json
+          echo
+          echo "Wickline asset binding probe complete; strict HTTP asset assertions run separately."
+
       - name: Verify site and Wickline favicon assets on the deployed Worker
         if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |

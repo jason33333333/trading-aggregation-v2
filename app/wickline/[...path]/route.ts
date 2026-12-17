@@ -14,6 +14,39 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
     return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   }
 
+  const routePath = requestedPath.join("/");
+  if (routePath === "entry.html" || routePath === "index.html") {
+    if (!wicklineHtmlBase64) {
+      return new Response("Wickline HTML bundle is unavailable", { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+    const binary = atob(wicklineHtmlBase64);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    return new Response(request.method === "HEAD" ? null : bytes, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        "X-Content-Type-Options": "nosniff",
+        "X-Wickline-Asset-Route": "worker-bundled-html",
+      },
+    });
+  }
+  if (routePath === "js/entry-html-data.js") {
+    if (!wicklineHtmlBase64) {
+      return new Response("Wickline HTML data is unavailable", { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+    const source = "export const wicklineHtmlBase64 = " + JSON.stringify(wicklineHtmlBase64) + ";";
+    return new Response(request.method === "HEAD" ? null : source, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/javascript; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Wickline-Asset-Route": "worker-bundled-html-data",
+      },
+    });
+  }
+
   const { env } = await getCloudflareContext({ async: true });
   const assets = (env as unknown as { ASSETS?: { fetch(input: Request): Promise<Response> } }).ASSETS;
   if (!assets) {
