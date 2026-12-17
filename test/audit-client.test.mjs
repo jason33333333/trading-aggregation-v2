@@ -7,21 +7,25 @@ const header = await readFile(new URL("../components/Header.tsx", import.meta.ur
 const exporter = await readFile(new URL("../scripts/archive-audit-events.mjs", import.meta.url), "utf8");
 const migration = await readFile(new URL("../supabase/migrations/20261217090000_central_audit_events.sql", import.meta.url), "utf8");
 const deploymentAudit = await readFile(new URL("../scripts/audit-deployment-run.mjs", import.meta.url), "utf8");
+
 test("auth audit client sends a verified bearer token and minimal event", () => {
   assert.match(client, /Authorization:/);
   assert.match(client, /accessToken/);
   assert.match(client, /credentials: "same-origin"/);
   assert.doesNotMatch(client, /email|password|cookie/i);
 });
+
 test("audit API verifies the bearer token and binds actor identity to Supabase", () => {
   assert.match(route, /db\.auth\.getUser\(token\)/);
   assert.match(route, /actor_id: user\.id/);
   assert.doesNotMatch(route, /body\.actor|body\.metadata/i);
 });
+
 test("logout success is recorded only after signOut succeeds", () => {
   assert.ok(header.indexOf("await supabase.auth.signOut()") < header.indexOf('eventType: "auth.logout"'));
   assert.match(header, /if \(!error\)\s*\{\s*await recordAuditEvent/);
 });
+
 test("archive reads pending events and only archives to private GitHub", () => {
   assert.match(exporter, /repoInfo\.private !== true/);
   assert.match(exporter, /rest\/v1\/audit_events\?archived_at=is\.null/);
@@ -29,7 +33,16 @@ test("archive reads pending events and only archives to private GitHub", () => {
   assert.match(exporter, /audit-logs\/\$\{year\}\/\$\{month\}\/\$\{date\}/);
   assert.doesNotMatch(exporter, /error_summary:/);
 });
-test("deployment audit writes outcome, duration and run correlation without secrets", () => {\n  assert.match(deploymentAudit, /deployment\\.success/);\n  assert.match(deploymentAudit, /deployment\\.failure/);\n  assert.match(deploymentAudit, /workflow_run_id: run\\.id/);\n  assert.match(deploymentAudit, /duration_ms: duration/);\n  assert.doesNotMatch(deploymentAudit, /process\\.env\\.(?:PASSWORD|TOKEN|COOKIE)/);\n});\ntest("audit queue denies anonymous access and restricts inserts to own actor", () => {
+
+test("deployment audit writes outcome, duration and run correlation without secrets", () => {
+  assert.match(deploymentAudit, /deployment\.success/);
+  assert.match(deploymentAudit, /deployment\.failure/);
+  assert.match(deploymentAudit, /workflow_run_id: run\.id/);
+  assert.match(deploymentAudit, /duration_ms: duration/);
+  assert.doesNotMatch(deploymentAudit, /process\.env\.(?:PASSWORD|TOKEN|COOKIE)/);
+});
+
+test("audit queue denies anonymous access and restricts inserts to own actor", () => {
   assert.match(migration, /enable row level security/i);
   assert.match(migration, /revoke all on public\.audit_events from anon, authenticated/i);
   assert.match(migration, /actor_id = \(select auth\.uid\(\)\)/i);
