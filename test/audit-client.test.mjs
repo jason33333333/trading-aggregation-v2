@@ -8,6 +8,7 @@ const exporter = await readFile(new URL("../scripts/archive-audit-events.mjs", i
 const migration = await readFile(new URL("../supabase/migrations/20261217090000_central_audit_events.sql", import.meta.url), "utf8");
 const contentMutationMigration = await readFile(new URL("../supabase/migrations/20261217091500_audit_content_mutations.sql", import.meta.url), "utf8");
 const profileMigration = await readFile(new URL("../supabase/migrations/20261217092000_audit_profile_privilege_changes.sql", import.meta.url), "utf8");
+const candidateMigration = await readFile(new URL("../supabase/migrations/20261217093000_audit_regulatory_candidate_decisions.sql", import.meta.url), "utf8");
 const deploymentAudit = await readFile(new URL("../scripts/audit-deployment-run.mjs", import.meta.url), "utf8");
 const serverAudit = await readFile(new URL("../lib/audit/server.ts", import.meta.url), "utf8");
 const batchWorkspace = await readFile(new URL("../app/api/admin/batch-workspace/route.ts", import.meta.url), "utf8");
@@ -97,7 +98,7 @@ test("profile privilege trigger audits only role/account-status changes", () => 
   assert.match(profileMigration, /old\.account_status is distinct from new\.account_status/i);
 });
 
-test("audit queue denies anonymous access and restricts inserts to own actor", () => {
+test("regulatory discovery candidate decisions are audited without last-seen refresh noise", () => {\n  assert.match(candidateMigration, /after update of candidate_status/i);\n  assert.match(candidateMigration, /old\.candidate_status is distinct from new\.candidate_status/i);\n});\n\ntest("audit queue denies anonymous access and restricts inserts to own actor", () => {
   assert.match(migration, /enable row level security/i);
   assert.match(migration, /revoke all on public\.audit_events from anon, authenticated/i);
   assert.match(migration, /actor_id = \(select auth\.uid\(\)\)/i);
