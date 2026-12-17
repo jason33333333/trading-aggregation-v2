@@ -33,7 +33,6 @@ async function request(url, init, attempts = 3) {
 
 const dbHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" };
 const ghHeaders = { Accept: "application/vnd.github+json", Authorization: `Bearer ${githubToken}`, "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" };
-const rowsResponse = await request(`${supabase}/rest/v1/audit_events?archived_at=is.null&select=event_id,occurred_at,event_type,actor_id,actor_type,module,action,target_type,target_id,status,duration_ms,correlation_id,environment,metadata,error_code,error_summary&order=occurred_at.asc&limit=500`, { headers: dbHeaders });
 const rows = await rowsResponse.json();
 if (!Array.isArray(rows) || rows.length === 0) {
   console.log("No pending audit events.");
@@ -52,7 +51,6 @@ for (const row of rows) {
     target_type: row.target_type, target_ref: row.target_id ? createHmac("sha256", actorSalt).update(String(row.target_id)).digest("hex").slice(0, 24) : null,
     status: row.status, duration_ms: row.duration_ms, correlation_id: row.correlation_id,
     environment: row.environment, metadata: {}, error_code: row.error_code,
-    error_summary: row.error_summary ? String(row.error_summary).replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, "[redacted-email]").slice(0, 240) : null
   };
   if (!groups.has(key)) groups.set(key, []);
   groups.get(key).push({ id: row.event_id, clean });
