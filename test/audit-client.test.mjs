@@ -68,6 +68,7 @@ test("archive outcome distinguishes missing configuration from successful export
   assert.match(archiveOutcome, /task\.audit_archive\.\$\{status\}/);
   assert.match(archiveOutcome, /ARCHIVE_SECRETS_MISSING/);
   assert.match(archiveOutcome, /ARCHIVE_EXPORT_FAILED/);
+  assert.doesNotMatch(deploymentAudit, /Archive operational audit events/);
 });
 
 test("server audit helper filters sensitive metadata keys", () => {
