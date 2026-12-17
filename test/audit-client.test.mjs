@@ -51,6 +51,9 @@ test("deployment audit writes outcome, duration and run correlation without secr
   assert.doesNotMatch(deploymentAudit, /process\.env\.(?:PASSWORD|TOKEN|COOKIE)/);
 });
 
+  assert.match(deploymentAudit, /AI autonomous quality audit and safe repair/);
+  assert.match(deploymentAudit, /Collector runtime health audit/);
+  assert.match(deploymentAudit, /Public platform directory smoke/);
 test("server audit helper filters sensitive metadata keys", () => {
   assert.match(serverAudit, /BLOCKED_METADATA_KEY/);
   assert.match(serverAudit, /duration_ms:/);
