@@ -54,3 +54,6 @@ The content mutation trigger classifies authenticated user writes, service-role 
 
 
 Archive outcome handling: a skipped export due to missing private-repository credentials is written as `partial`, a completed export as `success`, and a failed export as `failure`. The generic workflow-run recorder intentionally excludes the archive workflow to avoid mistaking a skipped export for a successful archive.
+
+
+Workflow result classification: a deliberately skipped GitHub Actions workflow is recorded as `partial` with `WORKFLOW_SKIPPED`, not as a failed task. A deployment whose deploy step succeeded but whose post-deploy validation failed is also `partial`.
