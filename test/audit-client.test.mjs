@@ -10,6 +10,8 @@ const contentMutationMigration = await readFile(new URL("../supabase/migrations/
 const profileMigration = await readFile(new URL("../supabase/migrations/20261217092000_audit_profile_privilege_changes.sql", import.meta.url), "utf8");
 const candidateMigration = await readFile(new URL("../supabase/migrations/20261217093000_audit_regulatory_candidate_decisions.sql", import.meta.url), "utf8");
 const actorRoleMigration = await readFile(new URL("../supabase/migrations/20261217094000_audit_actor_role_claim.sql", import.meta.url), "utf8");
+const operationalHistoryMigration = await readFile(new URL("../supabase/migrations/20261217100000_audit_operational_history.sql", import.meta.url), "utf8");
+const refineAdminStatusMigration = await readFile(new URL("../supabase/migrations/20261217101000_refine_admin_audit_status.sql", import.meta.url), "utf8");
 const deploymentAudit = await readFile(new URL("../scripts/audit-deployment-run.mjs", import.meta.url), "utf8");
 const serverAudit = await readFile(new URL("../lib/audit/server.ts", import.meta.url), "utf8");
 const batchWorkspace = await readFile(new URL("../app/api/admin/batch-workspace/route.ts", import.meta.url), "utf8");
@@ -109,6 +111,15 @@ test("content trigger distinguishes service-role requests from system SQL", () =
   assert.match(actorRoleMigration, /request\.jwt\.claims/i);
   assert.match(actorRoleMigration, /v_request_role = 'service_role'/);
   assert.match(actorRoleMigration, /security invoker/i);
+});
+
+test("operational history and existing admin logs feed the central audit queue without details", () => {
+  assert.match(operationalHistoryMigration, /'ingestion_runs'/);
+  assert.match(operationalHistoryMigration, /'news_screening_events'/);
+  assert.match(operationalHistoryMigration, /'platform_profile_research_runs'/);
+  assert.match(operationalHistoryMigration, /create trigger audit_admin_log_insert/i);
+  assert.doesNotMatch(operationalHistoryMigration, /NEW\.details\s*,/i);
+  assert.match(refineAdminStatusMigration, /then 'partial'/i);
 });
 
 test("audit queue denies anonymous access and restricts inserts to own actor", () => {
