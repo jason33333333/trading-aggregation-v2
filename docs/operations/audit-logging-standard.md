@@ -21,3 +21,7 @@ Audit delivery must not expose credentials or turn a successful user operation i
 - Tests cover schema validation, allowlisted fields, redaction, idempotency, retry and failure isolation.
 - Every named event family has concrete instrumentation and a GitHub archive path.
 - CI, workflow logs, archive commits, and production smoke checks are reported separately. Green CI is not proof of live coverage.
+
+
+## Release security reminder
+When the Trading Aggregation website is feature-complete and ready for public launch, remind the owner to change the main source repository `jason33333333/trading-aggregation-v2` from public to private. Do not change repository visibility before that release checkpoint without explicit authorization. The operational audit archive must be a separate private repository from the beginning; never put real user logs in the public source repository.
