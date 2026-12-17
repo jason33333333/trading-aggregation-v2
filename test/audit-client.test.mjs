@@ -3,16 +3,27 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const client = await readFile(new URL("../lib/audit/client.ts", import.meta.url), "utf8");
 const route = await readFile(new URL("../app/api/audit-events/route.ts", import.meta.url), "utf8");
+const header = await readFile(new URL("../components/Header.tsx", import.meta.url), "utf8");
+const exporter = await readFile(new URL("../scripts/archive-audit-events.mjs", import.meta.url), "utf8");
 const migration = await readFile(new URL("../supabase/migrations/20261217090000_central_audit_events.sql", import.meta.url), "utf8");
-test("auth audit client sends only the minimal event contract", () => {
-  assert.match(client, /eventType: "auth\.login" \| "auth\.logout"/);
+test("auth audit client sends a verified bearer token and minimal event", () => {
+  assert.match(client, /Authorization: `Bearer \\${accessToken}`/);
   assert.match(client, /credentials: "same-origin"/);
-  assert.doesNotMatch(client, /email|password|token|cookie/i);
+  assert.doesNotMatch(client, /email|password|cookie/i);
 });
-test("audit API binds actor identity to authenticated Supabase user", () => {
-  assert.match(route, /db\.auth\.getUser\(\)/);
+test("audit API verifies the bearer token and binds actor identity to Supabase", () => {
+  assert.match(route, /db\.auth\.getUser\(token\)/);
   assert.match(route, /actor_id: user\.id/);
-  assert.doesNotMatch(route, /body\.actor|body\.metadata|request\.headers/i);
+  assert.doesNotMatch(route, /body\.actor|body\.metadata/i);
+});
+test("logout success is recorded only after signOut succeeds", () => {
+  assert.ok(header.indexOf("await supabase.auth.signOut()") < header.indexOf('eventType: "auth.logout"'));
+  assert.match(header, /if \(!error\)\s*\{\s*await recordAuditEvent/);
+});
+test("archive refuses public repositories and excludes free-form error text", () => {
+  assert.match(exporter, /repoInfo\.private !== true/);
+  assert.doesNotMatch(exporter, /error_summary:/);
+  assert.match(exporter, /audit-logs\/\$\{key\.slice\(0, 4\)\}/);
 });
 test("audit queue denies anonymous access and restricts inserts to own actor", () => {
   assert.match(migration, /enable row level security/i);
