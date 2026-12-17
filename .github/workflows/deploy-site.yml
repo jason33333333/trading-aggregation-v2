@@ -181,6 +181,18 @@ jobs:
               raise SystemExit("Lightweight Charts candlestick missing-item resolver anchor not found")
           if candlestick_color_patch not in vendor_js:
               raise SystemExit("Lightweight Charts candlestick missing-item resolver patch verification failed")
+
+          # BYBITF production trace showed a missing-time Line item causing
+          # Lightweight Charts to throw "Value is null". Use the configured line
+          # color only when no item exists; never synthesize OHLCV values.
+          line_color_anchor = "Line:(t,i,n,s)=>{const e=a(t(n,s));return{eh:e.R??i.color,vt:e.R??i.color}}"
+          line_color_patch = "Line:(t,i,n,s)=>{const e=t(n,s);return{eh:e?.R??i.color,vt:e?.R??i.color}}"
+          if line_color_anchor in vendor_js:
+              vendor_js = vendor_js.replace(line_color_anchor, line_color_patch, 1)
+          elif line_color_patch not in vendor_js:
+              raise SystemExit("Lightweight Charts line missing-item resolver anchor not found")
+          if line_color_patch not in vendor_js:
+              raise SystemExit("Lightweight Charts line missing-item resolver patch verification failed")
           vendor.write_text(vendor_js)
 
           # This deployment serves Wickline as a static app under /wickline/, not as
@@ -297,21 +309,10 @@ jobs:
           throw new Error(this.src + ' is unavailable from this server region (' + message + '); fallback sources failed (' + backupErrors.join(' | ') + ')');
           }
           async loadInitial() {
-          if (this.src === 'BYBIT' || this.src === 'BYBITF') {
-          let preflightError = null;
-          const category = this.src === 'BYBITF' ? 'linear' : 'spot';
-          const url = '/api/chart-proxy/bybit/v5/market/instruments-info?category=' + category + '&symbol=' + encodeURIComponent(this.ticker);
-          try {
-          const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-          const payload = await response.json().catch(() => null);
-          if (!response.ok || payload?.retCode !== 0 || !Array.isArray(payload?.result?.list) || !payload.result.list.length) {
-          preflightError = Object.assign(new Error('Bybit instrument metadata unavailable'), { status: response.status || 502 });
-          }
-          } catch (error) {
-          preflightError = Object.assign(new Error(error?.message || 'Bybit instrument metadata preflight failed'), { status: Number(error?.status) || 502 });
-          }
-          if (preflightError) return this.loadFallback(preflightError);
-          }
+          // Skip the separate Bybit instruments-info preflight. The actual kline
+          // request is routed through the proxy's region-aware fallback, which
+          // returns Bybit-compatible candles; this avoids a metadata-only 403
+          // surfacing as a browser resource failure when the candles are available.
           try {
           const result = await this.primary.loadInitial();
           if (Array.isArray(result.bars) && result.bars.length >= 2) return result;
