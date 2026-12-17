@@ -7,6 +7,7 @@ const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const githubToken = process.env.AUDIT_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
 const archiveRepo = process.env.AUDIT_GITHUB_REPOSITORY || process.env.GITHUB_REPOSITORY;
 const actorSalt = process.env.AUDIT_ACTOR_SALT;
+if (Buffer.byteLength(actorSalt, "utf8") < 32) throw new Error("AUDIT_ACTOR_SALT must contain at least 32 bytes of random secret material.");
 if (!githubToken) throw new Error("Missing GitHub token: provide AUDIT_GITHUB_TOKEN or the workflow GITHUB_TOKEN.");
 if (!archiveRepo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(archiveRepo)) throw new Error("Set AUDIT_GITHUB_REPOSITORY or GITHUB_REPOSITORY to owner/repository.");
 
