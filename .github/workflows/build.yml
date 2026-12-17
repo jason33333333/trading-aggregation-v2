@@ -19,6 +19,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check shared worker audit helper syntax
+        run: node --check lib/audit/worker.mjs
       - name: Check audit archive exporter syntax
         run: node --check scripts/archive-audit-events.mjs
       - name: Check deployment audit exporter syntax
