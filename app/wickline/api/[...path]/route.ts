@@ -26,6 +26,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
         const assets = (env as { ASSETS?: { fetch: (request: Request) => Promise<Response> } }).ASSETS;
         if (assets?.fetch) {
           const paths = [
+            "/wickline",
+            "/wickline/",
             "/wickline/index.html",
             "/wickline/entry.html",
             "/wickline/js/app.js",
