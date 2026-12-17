@@ -25,12 +25,9 @@ begin
   v_target_id := coalesce(v_row ->> 'id', v_row ->> 'slug', v_row ->> 'platform_id');
 
   if v_actor_id is not null then
-    select p.role into v_actor_type
-    from public.profiles p
-    where p.id = v_actor_id;
-    if v_actor_type not in ('admin', 'moderator') then
-      v_actor_type := 'user';
-    end if;
+    -- Do not query profiles here: trigger execution must not depend on a caller's
+    -- ability to read profile rows. Actor UUID is the authoritative identity.
+    v_actor_type := 'user';
   elsif current_setting('request.jwt.claim.role', true) = 'service_role' then
     v_actor_type := 'service';
   else
