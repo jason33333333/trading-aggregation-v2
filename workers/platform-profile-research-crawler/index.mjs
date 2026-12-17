@@ -1493,7 +1493,6 @@ async function run(env, progress = async () => false){
     catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
     if (allRegulatorSources.length) await progress("load_regulator_sources","success");
     else await progress("load_regulator_sources","partial");
-    await progress("scan_regulator_sources","started");
     const runNow=Date.now();
     const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources,runNow,DAILY_SCAN_AGE_MS);
     // One official register per 15-minute run is sufficient for the daily
