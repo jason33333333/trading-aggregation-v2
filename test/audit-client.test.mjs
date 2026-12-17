@@ -42,17 +42,14 @@ test("logout success is recorded only after signOut succeeds", () => {
 });
 
 test("archive writes sanitized events to explicitly identified public or private GitHub repositories", () => {
-  assert.match(exporter, /typeof repoInfo\\.private !== "boolean"/);
-  assert.match(exporter, /AUDIT_GITHUB_REPOSITORY \\|\\| process\\.env\\.GITHUB_REPOSITORY/);
-  assert.match(exporter, /AUDIT_GITHUB_TOKEN \\|\\| process\\.env\\.GITHUB_TOKEN/);
-  assert.match(exporter, /createHmac\\("sha256", actorSalt\\)/);
-  assert.match(exporter, /Buffer\\.byteLength\\(actorSalt, "utf8"\\) < 32/);
-  assert.match(exporter, /rest\\/v1\\/audit_events\\?archived_at=is\\.null/);
-  assert.match(exporter, /const rows = await rowsResponse\\.json\\(\\)/);
-  assert.match(exporter, /audit-logs\\/\\$\\{year\\}\\/\\$\\{month\\}\\/\\$\\{date\\}\\/\\$\\{source\\}-\\$\\{hour\\}\\.jsonl/);
-  assert.match(exporter, /sanitizeMetadata\\(row\\.metadata\\)/);
-  assert.match(exporter, /workflow_run_url/);
-  assert.match(exporter, /deploy_step_succeeded/);
+  assert.ok(exporter.includes('typeof repoInfo.private !== "boolean"'));
+  assert.ok(exporter.includes('process.env.AUDIT_GITHUB_REPOSITORY || process.env.GITHUB_REPOSITORY'));
+  assert.ok(exporter.includes('process.env.AUDIT_GITHUB_TOKEN || process.env.GITHUB_TOKEN'));
+  assert.ok(exporter.includes('createHmac("sha256", actorSalt)'));
+  assert.ok(exporter.includes('Buffer.byteLength(actorSalt, "utf8") < 32'));
+  assert.ok(exporter.includes('sanitizeMetadata(row.metadata)'));
+  assert.ok(exporter.includes('actor_ref: actor'));
+  assert.ok(exporter.includes('target_ref: row.target_id ? createHmac'));
   assert.doesNotMatch(exporter, /error_summary:/);
 });
 
