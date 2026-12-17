@@ -20,7 +20,27 @@ const workflowMap = {
 };
 const mapping = workflowMap[run.name];
 if (!mapping) throw new Error("Workflow is not in the audit allowlist.");
-const outcome = run.conclusion === "success" ? "success" : "failure";
+let deployStepSucceeded = false;
+if (mapping.prefix === "deployment" && process.env.GITHUB_TOKEN) {
+  const jobsResponse = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${run.id}/jobs?per_page=100`, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+  if (jobsResponse.ok) {
+    const jobsPayload = await jobsResponse.json();
+    deployStepSucceeded = (jobsPayload.jobs || []).some(job =>
+      (job.steps || []).some(step => /deploy/i.test(step.name) && step.conclusion === "success")
+    );
+  }
+}
+const outcome = run.conclusion === "success"
+  ? "success"
+  : mapping.prefix === "deployment" && deployStepSucceeded
+    ? "partial"
+    : "failure";
 const eventType = `${mapping.prefix}.${outcome}`;
 const started = Date.parse(run.run_started_at || run.created_at);
 const finished = Date.parse(run.updated_at || new Date().toISOString());
@@ -52,8 +72,9 @@ const response = await fetch(`${base}/rest/v1/audit_events`, {
       head_branch: run.head_branch,
       workflow_name: run.name,
       conclusion: run.conclusion,
+      deploy_step_succeeded: deployStepSucceeded,
     },
-    error_code: outcome === "success" ? null : String(run.conclusion).toUpperCase(),
+    error_code: outcome === "success" ? null : outcome === "partial" ? "POST_DEPLOY_VALIDATION_FAILED" : String(run.conclusion).toUpperCase(),
   }),
 });
 if (!response.ok) {
