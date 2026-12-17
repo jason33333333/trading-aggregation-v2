@@ -640,3 +640,14 @@ test("failed resumable regulator sources respect the one-hour retry cooldown",as
  ],now);
  assert.deepEqual(rows.map(x=>x.source_key),["cysec-retry-due","cysec-success-cursor"]);
 });
+
+
+test("platform page attempts are bounded even when candidate pages fail before being marked seen",async()=>{
+ const {shouldAttemptCandidatePage}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(shouldAttemptCandidatePage(0,4),true);
+ assert.equal(shouldAttemptCandidatePage(1,4),true);
+ assert.equal(shouldAttemptCandidatePage(2,4),true);
+ assert.equal(shouldAttemptCandidatePage(3,4),false);
+ assert.equal(shouldAttemptCandidatePage(0,1),false);
+ assert.equal(shouldAttemptCandidatePage(-1,4),true);
+});

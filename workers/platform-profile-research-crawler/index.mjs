@@ -74,6 +74,11 @@ export function isOfficialHost(host, officialHost) {
 export function getHtmlByteLimit(host) {
   return isOfficialHost(host, "cysec.gov.cy") ? 5_000_000 : MAX_HTML_BYTES;
 }
+export function shouldAttemptCandidatePage(attemptedPages, maxPages = MAX_PAGES) {
+  const attempted = Math.max(0, Math.floor(Number(attemptedPages) || 0));
+  const limit = Math.max(1, Math.floor(Number(maxPages) || 1));
+  return attempted < limit - 1;
+}
 export function getAiExtractionStatus({aiAvailable=true,aiError=false,platformResults=[],regulatorResults=[]}={}) {
   if(!aiAvailable)return "ai_binding_unavailable";
   if(aiError)return "partial";
@@ -393,10 +398,12 @@ async function scanOne(env,platform,sources){
   const home=await readHtml(base.href,base.hostname);
   const queue=extractCandidatePages(home.html,home.url,base.hostname);
   const queued=new Set(queue.map(x=>x.url)),seen=new Set([home.url]);
-  let captured=0,duplicates=0,failed=0,index=0;
+  let captured=0,duplicates=0,failed=0,index=0,attemptedPages=0;
+  const failedPageDetails=[];
   const aiPages=[{url:home.url,title:"Official homepage",text:extractResearchText(home.html).slice(0,8000)}];
-  while(index<queue.length&&seen.size<MAX_PAGES){
+  while(index<queue.length&&shouldAttemptCandidatePage(attemptedPages,MAX_PAGES)){
     const candidate=queue[index++];
+    attemptedPages++;
     try{
       const page=await readHtml(candidate.url,base.hostname);
       if(seen.has(page.url))continue;
@@ -423,7 +430,12 @@ async function scanOne(env,platform,sources){
         fresh.forEach(x=>queued.add(x.url));
         if(fresh.length)queue.splice(index,0,...fresh);
       }
-    }catch(e){failed++;console.log(JSON.stringify({platform:platform.name,page:candidate.url,error:String(e.message||e).slice(0,180)}));}
+    }catch(e){
+      failed++;
+      const failure={url:candidate.url,label:String(candidate.label||"").slice(0,100),error:String(e.message||e).slice(0,220)};
+      if(failedPageDetails.length<8)failedPageDetails.push(failure);
+      console.log(JSON.stringify({platform:platform.name,page:failure.url,error:failure.error}));
+    }
   }
   let structuredResult={added:0,duplicates:0,leads:0};
   try { structuredResult=await persistStructuredRegulatoryLeads(env,platform,sources); }
@@ -431,7 +443,7 @@ async function scanOne(env,platform,sources){
   let aiResult={added:0,status:"not_run",candidates_received:0};
   try { aiResult=await researchRegulatoryCandidates(env,platform,aiPages,sources); }
   catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0,error:String(e.message||e).slice(0,240)}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
-  return {platform:platform.name,pages_seen:seen.size,evidence_added:captured,duplicates,failed,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
+  return {platform:platform.name,pages_seen:seen.size,pages_attempted:attemptedPages,evidence_added:captured,duplicates,failed,failed_page_details:failedPageDetails,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
 // Generic MiFID investment-firm status alone does not establish a stockbroker category.
 export function shouldPublishDiscoveredPlatform(activities){
