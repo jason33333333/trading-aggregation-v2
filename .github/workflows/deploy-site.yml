@@ -477,6 +477,31 @@ jobs:
           test -s .open-next/assets/wickline/LICENSE
           echo "Verified Wickline index, JavaScript, CSS and MIT license in .open-next/assets."
 
+      - name: Inspect generated Cloudflare static asset manifest
+        run: |
+          set -eu
+          echo "=== Root Wrangler assets configuration ==="
+          grep -n -A14 -B2 '"assets"' wrangler.jsonc || true
+          for file in .open-next/assets/_routes.json .open-next/assets/.assetsignore .open-next/assets/_headers .open-next/assets/_redirects .open-next/wrangler.json .open-next/wrangler.jsonc; do
+            if [ -f "$file" ]; then
+              echo "=== $file ==="
+              sed -n '1,240p' "$file"
+            fi
+          done
+          echo "=== Asset counts ==="
+          printf 'all assets: '
+          find .open-next/assets -type f | wc -l
+          printf 'wickline assets: '
+          find .open-next/assets/wickline -type f | wc -l
+          echo "=== Wickline asset paths ==="
+          find .open-next/assets/wickline -type f | sort | head -120
+          echo "=== BUILD_ID ==="
+          if [ -f .open-next/assets/BUILD_ID ]; then cat .open-next/assets/BUILD_ID; else echo "MISSING"; fi
+          echo "=== Asset path probe files ==="
+          for file in .open-next/assets/favicon.svg .open-next/assets/icon.svg .open-next/assets/wickline/index.html .open-next/assets/wickline/js/app.js; do
+            if [ -s "$file" ]; then ls -l "$file"; else echo "MISSING_OR_EMPTY $file"; fi
+          done
+
       - name: Verify Turnstile runtime wiring before deploy
         run: |
           set -eu
