@@ -40,9 +40,22 @@ export async function GET(request: NextRequest, context: RouteContext) {
                 method: "GET",
                 headers: { Accept: "*/*" },
               }));
-              const result = { path, status: response.status, contentType: response.headers.get("content-type") };
-              try { await response.body?.cancel(); } catch {}
-              return result;
+              const contentType = response.headers.get("content-type");
+              let bodyBytes = 0;
+              let looksLikeHtml: boolean | undefined;
+              try {
+                const reader = response.body?.getReader();
+                if (reader) {
+                  const first = await reader.read();
+                  bodyBytes = first.value?.byteLength ?? 0;
+                  if (path.endsWith(".html")) {
+                    const sample = new TextDecoder().decode(first.value?.subarray(0, 256) ?? new Uint8Array());
+                    looksLikeHtml = /<!doctype html|<html/i.test(sample);
+                  }
+                  try { await reader.cancel(); } catch {}
+                }
+              } catch {}
+              return { path, status: response.status, contentType, bodyBytes, ...(looksLikeHtml === undefined ? {} : { looksLikeHtml }) };
             } catch {
               return { path, status: 0, contentType: null };
             }
