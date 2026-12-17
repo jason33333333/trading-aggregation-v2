@@ -27,6 +27,24 @@ test("regulatory and legal pages are prioritized ahead of commercial pages",()=>
  const found=extractCandidatePages(html,"https://example.com/","example.com");
  assert.deepEqual(found.map(x=>x.url),["https://example.com/legal/entity","https://example.com/regulation","https://example.com/fees"]);
 });
+test("candidate discovery skips known document and media URLs without consuming the HTML page budget",()=>{
+ const html='<a href="/docs/NFA-glossary.pdf?hsLang=en">NFA Glossary of Terms</a>'+
+  '<a href="/downloads/fees.csv">Fees and pricing data</a>'+
+  '<a href="/regulation">Regulatory information</a>'+
+  '<a href="/about">About us</a>';
+ const found=extractCandidatePages(html,"https://example.com/","example.com");
+ assert.deepEqual(found.map(x=>x.url),["https://example.com/regulation","https://example.com/about"]);
+});
+
+test("HTML content-type detection accepts HTML and XHTML but rejects documents",async()=>{
+ const {isHtmlContentType}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(isHtmlContentType("text/html; charset=utf-8"),true);
+ assert.equal(isHtmlContentType("application/xhtml+xml"),true);
+ assert.equal(isHtmlContentType("application/pdf"),false);
+ assert.equal(isHtmlContentType("application/octet-stream"),false);
+ assert.equal(isHtmlContentType(""),false);
+});
+
 test("candidate pages are deduplicated and bounded",()=>{
  const html=Array.from({length:20},(_,i)=>'<a href="/fees-'+i+'">Fees and pricing</a>').join("");
  assert.equal(extractCandidatePages(html,"https://example.com/","example.com").length,3);
