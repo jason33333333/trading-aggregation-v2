@@ -48,7 +48,11 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
             destination="${AUDIT_GITHUB_REPOSITORY:-$GITHUB_REPOSITORY}"
             echo "configured destination: $destination" >> "$GITHUB_STEP_SUMMARY"
-            echo "GitHub token: ${AUDIT_GITHUB_TOKEN:+custom token}${AUDIT_GITHUB_TOKEN:-workflow-scoped GITHUB_TOKEN}" >> "$GITHUB_STEP_SUMMARY"
+            if [[ -n "$AUDIT_GITHUB_TOKEN" ]]; then
+              echo "GitHub token: custom Actions secret (value withheld)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "GitHub token: workflow-scoped GITHUB_TOKEN" >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
       - name: Export sanitized audit events to GitHub archive
         id: export
