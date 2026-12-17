@@ -44,6 +44,8 @@ jobs:
           if (( ${#missing[@]} > 0 )); then
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "Archive not run. Configure required Actions secrets: ${missing[*]}." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Audit archive is not configured::Required Actions secrets are missing: ${missing[*]}. The archive job is failing closed; no events were exported."
+            exit 1
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
             destination="${AUDIT_GITHUB_REPOSITORY:-$GITHUB_REPOSITORY}"
