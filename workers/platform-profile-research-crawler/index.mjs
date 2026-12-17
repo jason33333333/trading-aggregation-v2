@@ -1465,7 +1465,7 @@ async function run(env, progress = async () => false){
     await progress("load_regulator_sources","started");
     let allRegulatorSources=[];
     try { allRegulatorSources=await dbAllPages(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,country_code,jurisdiction,registry_url,lookup_method,last_checked_at,last_scan_status,discovery_offset,adapter_cursor,adapter_total&source_status=eq.active&official_domain_verified=eq.true"); }
-    catch(e) { await progress("load_regulator_sources","partial"); console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
+    catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
     if (allRegulatorSources.length) await progress("load_regulator_sources","success");
     else await progress("load_regulator_sources","partial");
     await progress("scan_regulator_sources","started");
