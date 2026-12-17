@@ -1,5 +1,6 @@
 import { fetchFeed } from "../../lib/ingestion/feed-parser.mjs";
 import { screenNewsItem } from "../../lib/ingestion/screening.mjs";
+import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 
 const MAX_SOURCES_PER_RUN = 10;
 const MAX_ITEMS_PER_SOURCE = 5;
@@ -394,7 +395,7 @@ export default {
       startedAt: new Date(startedAt).toISOString(),
     }));
 
-    const execution = runScheduledCollection(env).then((result) => {
+    const execution = runWithWorkerAudit(env, { module: "news_collector", workerName: "trading-aggregation-news-collector", action: "scheduled" }, () => runScheduledCollection(env)).then((result) => {
       console.log("[news-collector] scheduled run completed", JSON.stringify({
         elapsedMs: Date.now() - startedAt,
         ...result,
