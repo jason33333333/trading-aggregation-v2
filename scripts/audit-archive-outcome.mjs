@@ -25,7 +25,7 @@ const response = await fetch(new URL("/rest/v1/audit_events", url), {
     module: "audit_archive",
     action: "export",
     target_type: "github_repository",
-    target_id: process.env.AUDIT_GITHUB_REPOSITORY || "unconfigured",
+    target_id: process.env.AUDIT_GITHUB_REPOSITORY || repository,
     status,
     correlation_id: String(runId),
     environment: "production",
