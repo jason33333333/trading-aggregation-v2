@@ -13,6 +13,7 @@
     "not_found_handling": "none",
     "run_worker_first": [
       "/wickline",
+      "/wickline/*",
       "/wickline/entry.html",
       "/wickline/index.html"
     ]
