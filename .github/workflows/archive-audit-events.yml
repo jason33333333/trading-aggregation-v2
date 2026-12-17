@@ -1,6 +1,10 @@
 name: Archive operational audit events
 
 on:
+  push:
+    branches:
+      - main
+      - feat/central-audit-logging
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
