@@ -88,6 +88,12 @@ test("content mutation trigger is private-schema security invoker and logs no ro
   assert.match(contentMutationMigration, /'news_items'/);
 });
 
+test("profile privilege trigger audits only role/account-status changes", () => {
+  assert.match(profileMigration, /after update of role, account_status on public\.profiles/i);
+  assert.match(profileMigration, /old\.role is distinct from new\.role/i);
+  assert.match(profileMigration, /old\.account_status is distinct from new\.account_status/i);
+});
+
 test("audit queue denies anonymous access and restricts inserts to own actor", () => {
   assert.match(migration, /enable row level security/i);
   assert.match(migration, /revoke all on public\.audit_events from anon, authenticated/i);
