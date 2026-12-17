@@ -6,6 +6,7 @@ const route = await readFile(new URL("../app/api/audit-events/route.ts", import.
 const header = await readFile(new URL("../components/Header.tsx", import.meta.url), "utf8");
 const exporter = await readFile(new URL("../scripts/archive-audit-events.mjs", import.meta.url), "utf8");
 const migration = await readFile(new URL("../supabase/migrations/20261217090000_central_audit_events.sql", import.meta.url), "utf8");
+const contentMutationMigration = await readFile(new URL("../supabase/migrations/20261217091500_audit_content_mutations.sql", import.meta.url), "utf8");
 const deploymentAudit = await readFile(new URL("../scripts/audit-deployment-run.mjs", import.meta.url), "utf8");
 const serverAudit = await readFile(new URL("../lib/audit/server.ts", import.meta.url), "utf8");
 const batchWorkspace = await readFile(new URL("../app/api/admin/batch-workspace/route.ts", import.meta.url), "utf8");
@@ -71,6 +72,17 @@ test("scheduled collectors record start and terminal outcomes through the shared
   assert.match(newsWorker, /runWithWorkerAudit/);
   assert.match(downloadWorker, /runWithWorkerAudit/);
   assert.match(profileWorker, /runWithWorkerAudit/);
+});
+
+test("content mutation trigger is private-schema security invoker and logs no row content", () => {
+  assert.match(contentMutationMigration, /create schema if not exists audit_private/);
+  assert.match(contentMutationMigration, /security invoker/i);
+  assert.doesNotMatch(contentMutationMigration, /security definer/i);
+  assert.match(contentMutationMigration, /'forum_posts'/);
+  assert.match(contentMutationMigration, /'academy_articles'/);
+  assert.match(contentMutationMigration, /'platforms'/);
+  assert.match(contentMutationMigration, /'news_items'/);
+  assert.doesNotMatch(contentMutationMigration, /to_jsonb\(NEW\).*metadata|metadata.*to_jsonb\(NEW\)/s);
 });
 
 test("audit queue denies anonymous access and restricts inserts to own actor", () => {
