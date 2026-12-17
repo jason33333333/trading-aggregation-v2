@@ -13,7 +13,6 @@ on:
       - Ingestion tests
       - Public platform directory smoke
       - Bootstrap approved engineering branch
-      - Archive operational audit events
     types:
       - completed
     branches:
