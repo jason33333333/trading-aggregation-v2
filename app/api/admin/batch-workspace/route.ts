@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { recordServerAuditEvent } from "@/lib/audit/server";
 
 const MAX_FILES = 12;
 const MAX_FILE_CHARS = 120_000;
@@ -134,15 +135,52 @@ export async function POST(request: NextRequest) {
       ...history,
       { role: "user", content: userPrompt }
     ];
-    const result = await ai.run("@cf/meta/llama-3.1-8b-instruct-fast", {
+    const correlationId = crypto.randomUUID();
+    const auditStartedAt = Date.now();
+    const auditActorType = profile.role === "admin" ? "admin" : "moderator";
+    await recordServerAuditEvent(db, {
+      eventType: action === "chat" ? "ai.batch.chat.started" : "ai.batch.analysis.started",
+      actorId: user.id, actorType: auditActorType, module: "admin_batch_workspace",
+      action, targetType: "ai_request", targetId: correlationId,
+      status: "started", correlationId,
+      metadata: { document_count: documents.length, input_characters: documents.reduce((sum, item) => sum + item.content.length, 0) }
+    });
+    let result;
+    try {
+      result = await ai.run("@cf/meta/llama-3.1-8b-instruct-fast", {
       messages,
       max_tokens: action === "chat" ? 1400 : 2400,
       temperature: 0.15
-    });
+      });
+    } catch {
+      await recordServerAuditEvent(db, {
+        eventType: action === "chat" ? "ai.batch.chat.failure" : "ai.batch.analysis.failure",
+        actorId: user.id, actorType: auditActorType, module: "admin_batch_workspace",
+        action, targetType: "ai_request", targetId: correlationId,
+        status: "failure", durationMs: Date.now() - auditStartedAt, correlationId,
+        errorCode: "AI_EXECUTION_FAILED"
+      });
+      throw new Error("AI 执行失败。");
+    }
     const response = typeof result?.response === "string" ? result.response.trim() : "";
     if (!response) {
+      await recordServerAuditEvent(db, {
+        eventType: action === "chat" ? "ai.batch.chat.failure" : "ai.batch.analysis.failure",
+        actorId: user.id, actorType: auditActorType, module: "admin_batch_workspace",
+        action, targetType: "ai_request", targetId: correlationId,
+        status: "failure", durationMs: Date.now() - auditStartedAt, correlationId,
+        errorCode: "AI_EMPTY_RESPONSE"
+      });
       return NextResponse.json({ error: "AI 未生成有效结果，请稍后重试。" }, { status: 502 });
     }
+
+    await recordServerAuditEvent(db, {
+      eventType: action === "chat" ? "ai.batch.chat.success" : "ai.batch.analysis.success",
+      actorId: user.id, actorType: auditActorType, module: "admin_batch_workspace",
+      action, targetType: "ai_request", targetId: correlationId,
+      status: "success", durationMs: Date.now() - auditStartedAt, correlationId,
+      metadata: { document_count: documents.length, output_characters: response.length }
+    });
 
     return NextResponse.json({
       response: response.slice(0, 18_000),

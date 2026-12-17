@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "workers/platform-download-crawler/**"
+      - "lib/audit/worker.mjs"
       - "wrangler.platform-download-crawler.jsonc"
       - ".github/workflows/deploy-platform-download-crawler.yml"
 permissions:
@@ -23,6 +24,7 @@ jobs:
       - name: Validate worker
         run: |
           node --check workers/platform-download-crawler/index.mjs
+          node --check lib/audit/worker.mjs
           node --test test/platform-download-crawler.test.mjs
           npx wrangler deploy --dry-run --outdir /tmp/platform-download-crawler --config wrangler.platform-download-crawler.jsonc
       - name: Validate deployment secrets

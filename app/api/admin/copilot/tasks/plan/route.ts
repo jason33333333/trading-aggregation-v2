@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { recordServerAuditEvent } from "@/lib/audit/server";
 
 const REPOSITORY = "jason33333333/trading-aggregation-v2";
 const MAX_TASK_TEXT = 10000;
@@ -160,7 +161,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "AI 服务未绑定，暂时无法生成执行计划。" }, { status: 503 });
     }
 
-    const result = await ai.run("@cf/meta/llama-3.1-8b-instruct-fast", {
+    const correlationId = crypto.randomUUID();
+    const auditStartedAt = Date.now();
+    await recordServerAuditEvent(db, {
+      eventType: "ai.plan.generation.started",
+      actorId: user.id, actorType: "admin", module: "admin_copilot",
+      action: "generate_plan", targetType: "github_issue", targetId: String(issueNumber),
+      status: "started", correlationId,
+      metadata: { repository_commit: snapshot.commit }
+    });
+    let result;
+    try {
+      result = await ai.run("@cf/meta/llama-3.1-8b-instruct-fast", {
       messages: [
         {
           role: "system",
@@ -184,12 +196,37 @@ export async function POST(request: NextRequest) {
       ],
       max_tokens: 1800,
       temperature: 0.1
-    });
+      });
+    } catch {
+      await recordServerAuditEvent(db, {
+        eventType: "ai.plan.generation.failure",
+        actorId: user.id, actorType: "admin", module: "admin_copilot",
+        action: "generate_plan", targetType: "github_issue", targetId: String(issueNumber),
+        status: "failure", durationMs: Date.now() - auditStartedAt, correlationId,
+        errorCode: "AI_EXECUTION_FAILED"
+      });
+      throw new Error("AI 工程计划生成失败。");
+    }
 
     const plan = typeof result?.response === "string" ? result.response.trim() : "";
     if (!plan) {
+      await recordServerAuditEvent(db, {
+        eventType: "ai.plan.generation.failure",
+        actorId: user.id, actorType: "admin", module: "admin_copilot",
+        action: "generate_plan", targetType: "github_issue", targetId: String(issueNumber),
+        status: "failure", durationMs: Date.now() - auditStartedAt, correlationId,
+        errorCode: "AI_EMPTY_RESPONSE"
+      });
       return NextResponse.json({ error: "AI 未生成有效执行计划，请稍后重试。" }, { status: 502 });
     }
+
+    await recordServerAuditEvent(db, {
+      eventType: "ai.plan.generation.success",
+      actorId: user.id, actorType: "admin", module: "admin_copilot",
+      action: "generate_plan", targetType: "github_issue", targetId: String(issueNumber),
+      status: "success", durationMs: Date.now() - auditStartedAt, correlationId,
+      metadata: { repository_commit: snapshot.commit, files_reviewed: snapshot.files.length, output_characters: plan.length }
+    });
 
     return NextResponse.json({
       issueNumber,

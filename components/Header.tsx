@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { recordAuditEvent } from "@/lib/audit/client";
 
 type AccountState = {
   loading: boolean;
@@ -73,7 +74,11 @@ export function Header() {
   async function signOut() {
     setSigningOut(true);
     const supabase = createClient();
+    const { data: { session } } = await supabase.auth.getSession();
     const { error } = await supabase.auth.signOut();
+    if (!error) {
+      await recordAuditEvent({ eventType: "auth.logout", module: "auth", action: "logout", status: "success" }, session?.access_token ?? null);
+    }
     setSigningOut(false);
     if (!error) {
       setAccount({ loading: false, email: null, role: null, active: false });

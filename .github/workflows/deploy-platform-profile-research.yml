@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "workers/platform-profile-research-crawler/**"
+      - "lib/audit/worker.mjs"
       - "wrangler.platform-profile-research.jsonc"
       - ".github/workflows/deploy-platform-profile-research.yml"
       - "test/platform-profile-research-crawler.test.mjs"
@@ -24,6 +25,7 @@ jobs:
       - name: Validate worker and tests
         run: |
           node --check workers/platform-profile-research-crawler/index.mjs
+          node --check lib/audit/worker.mjs
           node --test test/platform-profile-research-crawler.test.mjs
           npx wrangler deploy --dry-run --outdir /tmp/platform-profile-research --config wrangler.platform-profile-research.jsonc
       - name: Validate deployment secrets
