@@ -13,6 +13,7 @@ const actorRoleMigration = await readFile(new URL("../supabase/migrations/202612
 const operationalHistoryMigration = await readFile(new URL("../supabase/migrations/20261217100000_audit_operational_history.sql", import.meta.url), "utf8");
 const refineAdminStatusMigration = await readFile(new URL("../supabase/migrations/20261217101000_refine_admin_audit_status.sql", import.meta.url), "utf8");
 const deploymentAudit = await readFile(new URL("../scripts/audit-deployment-run.mjs", import.meta.url), "utf8");
+const archiveOutcome = await readFile(new URL("../scripts/audit-archive-outcome.mjs", import.meta.url), "utf8");
 const serverAudit = await readFile(new URL("../lib/audit/server.ts", import.meta.url), "utf8");
 const batchWorkspace = await readFile(new URL("../app/api/admin/batch-workspace/route.ts", import.meta.url), "utf8");
 const planRoute = await readFile(new URL("../app/api/admin/copilot/tasks/plan/route.ts", import.meta.url), "utf8");
@@ -59,6 +60,14 @@ test("deployment audit writes outcome, duration and run correlation without secr
   assert.match(deploymentAudit, /AI autonomous quality audit and safe repair/);
   assert.match(deploymentAudit, /Collector runtime health audit/);
   assert.match(deploymentAudit, /Public platform directory smoke/);
+});
+
+test("archive outcome distinguishes missing configuration from successful export", () => {
+  assert.match(archiveOutcome, /ARCHIVE_CONFIGURED/);
+  assert.match(archiveOutcome, /ARCHIVE_EXPORT_OUTCOME/);
+  assert.match(archiveOutcome, /task\.audit_archive\.\$\{status\}/);
+  assert.match(archiveOutcome, /ARCHIVE_SECRETS_MISSING/);
+  assert.match(archiveOutcome, /ARCHIVE_EXPORT_FAILED/);
 });
 
 test("server audit helper filters sensitive metadata keys", () => {
