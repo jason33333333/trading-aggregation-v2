@@ -77,12 +77,12 @@ test("scheduled collectors record start and terminal outcomes through the shared
 test("content mutation trigger is private-schema security invoker and logs no row content", () => {
   assert.match(contentMutationMigration, /create schema if not exists audit_private/);
   assert.match(contentMutationMigration, /security invoker/i);
+  assert.doesNotMatch(contentMutationMigration, /security definer/i);
   assert.match(contentMutationMigration, /production.*\x27\{\}\x27::jsonb/);
   assert.match(contentMutationMigration, /'forum_posts'/);
   assert.match(contentMutationMigration, /'academy_articles'/);
   assert.match(contentMutationMigration, /'platforms'/);
   assert.match(contentMutationMigration, /'news_items'/);
-  assert.match(contentMutationMigration, /production.*\x27\{\}\x27::jsonb/);
 });
 
 test("audit queue denies anonymous access and restricts inserts to own actor", () => {
