@@ -42,7 +42,7 @@ test("archive reads pending events and only archives to private GitHub", () => {
   assert.match(exporter, /repoInfo\.private !== true/);
   assert.match(exporter, /rest\/v1\/audit_events\?archived_at=is\.null/);
   assert.match(exporter, /const rows = await rowsResponse\.json\(\)/);
-  assert.match(exporter, /audit-logs\/\$\{year\}\/\$\{month\}\/\$\{date\}/);
+  assert.match(exporter, /audit-logs\/\$\{year\}\/\$\{month\}\/\$\{date\}\/\$\{source\}-\$\{hour\}\.jsonl/);
   assert.match(exporter, /sanitizeMetadata\(row\.metadata\)/);
   assert.match(exporter, /workflow_run_url/);
   assert.doesNotMatch(exporter, /error_summary:/);
