@@ -48,6 +48,10 @@ jobs:
           # Dereference symlinks throughout the upstream public tree. Wrangler uploads regular assets;
           # preserving source symlinks can leave imported JS modules missing at the deployed edge.
           cp -RL .upstream/wickline/public/. public/wickline/
+          # Materialize the upstream favicon explicitly so the final Workers asset manifest contains it.
+          test -s .upstream/wickline/public/favicon.svg
+          cp -L .upstream/wickline/public/favicon.svg public/wickline/favicon.svg
+          test -s public/wickline/favicon.svg
           test -s public/wickline/js/lang/fr.js
           # Ensure the community module is materialized as a regular asset; preserve no symlink.
           test -s .upstream/wickline/public/js/community.js
@@ -413,6 +417,17 @@ jobs:
             echo "GitHub Issues integration token not configured; handoff endpoint will remain disabled."
           fi
 
+      - name: Configure runtime Turnstile site key
+        env:
+          TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          test -n "$TURNSTILE_SITE_KEY" || { echo "::error::Missing Turnstile public site key; refusing to deploy auth without verification."; exit 1; }
+          printf '%s' "$TURNSTILE_SITE_KEY" | npx wrangler secret put NEXT_PUBLIC_TURNSTILE_SITE_KEY --name trading-aggregation-v2
+          echo "Configured the Turnstile site key in the Worker runtime as well as the build environment."
+
       - name: Build Next.js application
         run: npx opennextjs-cloudflare build
         env:
@@ -432,6 +447,8 @@ jobs:
           test -s .open-next/assets/wickline/entry.html
           cp -L public/wickline/js/entry-html-data.js .open-next/assets/wickline/js/entry-html-data.js
           test -s .open-next/assets/wickline/js/entry-html-data.js
+          cp -L public/wickline/favicon.svg .open-next/assets/wickline/favicon.svg
+          test -s .open-next/assets/wickline/favicon.svg
           grep -q 'export const wicklineHtmlBase64' .open-next/assets/wickline/js/entry-html-data.js
           test -s .open-next/assets/wickline/js/app.js
           test -s public/wickline/js/community.js
