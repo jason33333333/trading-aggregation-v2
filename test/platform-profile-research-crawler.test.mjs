@@ -1,6 +1,7 @@
 import test from "node:test";
 import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
+import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate } from "../workers/platform-profile-research-crawler/index.mjs";
 
 test("only follows HTTPS links on official host and subdomains",()=>{
@@ -560,4 +561,58 @@ test("ASIC AFS parser tolerates a standard comma-delimited export as a fallback"
  const parsed=parseAsicAfsLicenseeTsv(header+"\n"+row,source);
  assert.equal(parsed.length,1);
  assert.equal(parsed[0].registration_number,"000443670");
+});
+
+
+test("worker audit persists phase start and completion events", async () => {
+ const originalFetch=globalThis.fetch;
+ const writes=[];
+ globalThis.fetch=async (_url,init)=>{
+  writes.push(JSON.parse(init.body));
+  return new Response(null,{status:201});
+ };
+ try {
+  const result=await runWithWorkerAudit(
+   {SUPABASE_URL:"https://supabase.example",SUPABASE_SERVICE_ROLE_KEY:"test-only"},
+   {module:"research_worker",workerName:"test-worker"},
+   async ({progress})=>{
+    assert.equal(await progress("load_catalogue","started"),true);
+    assert.equal(await progress("load_catalogue","success"),true);
+    return {ok:true};
+   }
+  );
+  assert.deepEqual(writes.map(item=>item.event_type),[
+   "task.research_worker.started",
+   "task.research_worker.phase_started",
+   "task.research_worker.phase_success",
+   "task.research_worker.success"
+  ]);
+  assert.equal(writes[2].action,"phase_load_catalogue");
+  assert.equal(writes[2].status,"success");
+  assert.ok(Number.isInteger(writes[2].duration_ms));
+  assert.equal(result.ok,true);
+ } finally {
+  globalThis.fetch=originalFetch;
+ }
+});
+
+test("skipped worker execution is recorded as partial rather than success", async () => {
+ const originalFetch=globalThis.fetch;
+ const writes=[];
+ globalThis.fetch=async (_url,init)=>{
+  writes.push(JSON.parse(init.body));
+  return new Response(null,{status:201});
+ };
+ try {
+  const result=await runWithWorkerAudit(
+   {SUPABASE_URL:"https://supabase.example",SUPABASE_SERVICE_ROLE_KEY:"test-only"},
+   {module:"research_worker",workerName:"test-worker"},
+   async ()=>({skipped:true,reason:"overlap"})
+  );
+  assert.equal(result.skipped,true);
+  assert.equal(writes.at(-1).event_type,"task.research_worker.partial");
+  assert.equal(writes.at(-1).status,"partial");
+ } finally {
+  globalThis.fetch=originalFetch;
+ }
 });
