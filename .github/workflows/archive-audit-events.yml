@@ -16,20 +16,20 @@ jobs:
   archive:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      AUDIT_GITHUB_TOKEN: ${{ secrets.AUDIT_GITHUB_TOKEN }}
+      AUDIT_GITHUB_REPOSITORY: ${{ secrets.AUDIT_GITHUB_REPOSITORY }}
+      AUDIT_ACTOR_SALT: ${{ secrets.AUDIT_ACTOR_SALT }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Explain missing private archive configuration
-        if: ${{ secrets.SUPABASE_URL == '' || secrets.SUPABASE_SERVICE_ROLE_KEY == '' || secrets.AUDIT_GITHUB_TOKEN == '' || secrets.AUDIT_GITHUB_REPOSITORY == '' || secrets.AUDIT_ACTOR_SALT == '' }}
+        if: ${{ env.SUPABASE_URL == '' || env.SUPABASE_SERVICE_ROLE_KEY == '' || env.AUDIT_GITHUB_TOKEN == '' || env.AUDIT_GITHUB_REPOSITORY == '' || env.AUDIT_ACTOR_SALT == '' }}
         run: echo "Archive not run: configure the five required repository secrets and a private archive repository." >> "$GITHUB_STEP_SUMMARY"
       - name: Export sanitized audit events to private GitHub archive
-        if: ${{ secrets.SUPABASE_URL != '' && secrets.SUPABASE_SERVICE_ROLE_KEY != '' && secrets.AUDIT_GITHUB_TOKEN != '' && secrets.AUDIT_GITHUB_REPOSITORY != '' && secrets.AUDIT_ACTOR_SALT != '' }}
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          AUDIT_GITHUB_TOKEN: ${{ secrets.AUDIT_GITHUB_TOKEN }}
-          AUDIT_GITHUB_REPOSITORY: ${{ secrets.AUDIT_GITHUB_REPOSITORY }}
-          AUDIT_ACTOR_SALT: ${{ secrets.AUDIT_ACTOR_SALT }}
+        if: ${{ env.SUPABASE_URL != '' && env.SUPABASE_SERVICE_ROLE_KEY != '' && env.AUDIT_GITHUB_TOKEN != '' && env.AUDIT_GITHUB_REPOSITORY != '' && env.AUDIT_ACTOR_SALT != '' }}
         run: node scripts/archive-audit-events.mjs
