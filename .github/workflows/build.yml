@@ -23,6 +23,8 @@ jobs:
         run: node --check lib/audit/worker.mjs
       - name: Check audit archive exporter syntax
         run: node --check scripts/archive-audit-events.mjs
+      - name: Check archive outcome audit script syntax
+        run: node --check scripts/audit-archive-outcome.mjs
       - name: Check deployment audit exporter syntax
         run: node --check scripts/audit-deployment-run.mjs
       - name: Test audit event security contract
