@@ -4,6 +4,12 @@ import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate } from "../workers/platform-profile-research-crawler/index.mjs";
 
+test("research crawler operations fail with a bounded timeout and clear their timer", async () => {
+ const {withTimeout}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ await assert.rejects(withTimeout(new Promise(()=>{}),5,"fixture source"),/fixture source timed out after 5ms/);
+ assert.equal(await withTimeout(Promise.resolve("ok"),50,"fixture source"),"ok");
+});
+
 test("only follows HTTPS links on official host and subdomains",()=>{
  const html='<a href="/regulation">Regulation</a><a href="https://support.example.com/fees">Fees</a><a href="https://other.example.net/license">License</a><a href="http://example.com/about">About</a>';
  const found=extractCandidatePages(html,"https://example.com/","example.com");
