@@ -1427,10 +1427,11 @@ export function getResearchRunRecoveryPlan(runs,nowMs=Date.now(),staleAgeMs=12*6
   }
   return {staleRunIds:stale,hasActiveRun:active.length>0,activeRunIds:active};
 }
-async function run(env){
+async function run(env, progress = async () => false){
   if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY)throw new Error("Missing Supabase configuration");
   const startedAt=Date.now();
   let runId=null;
+  await progress("overlap_guard","started");
   try {
     const running=await db(env,"platform_profile_research_runs?select=id,started_at&status=eq.running&order=started_at.desc&limit=20");
     const recovery=getResearchRunRecoveryPlan(running,startedAt);
@@ -1442,9 +1443,12 @@ async function run(env){
       });
     }
     if(recovery.hasActiveRun){
+      await progress("overlap_guard","partial");
       return {skipped:true,reason:"previous_research_run_still_active",active_run_ids:recovery.activeRunIds};
     }
+    await progress("overlap_guard","success");
   } catch(e) {
+    await progress("overlap_guard","partial");
     console.warn("research run overlap guard unavailable",String(e.message||e).slice(0,180));
   }
   try {
@@ -1452,13 +1456,19 @@ async function run(env){
     runId=inserted?.[0]?.id||null;
   } catch(e) { console.warn("research run history unavailable; apply its database migration",String(e.message||e).slice(0,160)); }
   try {
+    await progress("load_catalogue","started");
     const allPlatformRows=await dbAllPages(env,"platforms?select=id,name,website_url,published,legal_entities,regulators,source_urls&published=eq.true&order=name.asc");
     const allPlatformRecords=selectPublishedPlatformRecords(allPlatformRows);
     const allPlatforms=allPlatformRecords.filter(platform=>typeof platform.website_url==="string"&&platform.website_url.trim());
     const platformsWithoutWebsite=allPlatformRecords.length-allPlatforms.length;
+    await progress("load_catalogue","success");
+    await progress("load_regulator_sources","started");
     let allRegulatorSources=[];
     try { allRegulatorSources=await dbAllPages(env,"platform_regulatory_sources?select=source_key,regulator_name,regulator_name_en,country_code,jurisdiction,registry_url,lookup_method,last_checked_at,last_scan_status,discovery_offset,adapter_cursor,adapter_total&source_status=eq.active&official_domain_verified=eq.true"); }
-    catch(e) { console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
+    catch(e) { await progress("load_regulator_sources","partial"); console.warn("official regulator directory unavailable",String(e.message||e).slice(0,160)); }
+    if (allRegulatorSources.length) await progress("load_regulator_sources","success");
+    else await progress("load_regulator_sources","partial");
+    await progress("scan_regulator_sources","started");
     const runNow=Date.now();
     const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources,runNow,DAILY_SCAN_AGE_MS);
     const hasResumableRegulatorSource=dueRegulatorSources.some(source=>
@@ -1471,13 +1481,18 @@ async function run(env){
       :0;
     const regulatorSources=selectRegulatorSourceBatch(dueRegulatorSources,regulatorSourceBatchSize);
     const regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources):[];
+    await progress("scan_regulator_sources",regulatorSourceResults.some(item=>!item.ok)?"partial":"success");
+    await progress("load_scan_state","started");
     let stateRows=[],stateAvailable=true;
     try {
       stateRows=await dbAllPages(env,"platform_profile_research_state?select=platform_id,last_scanned_at");
     } catch(e) {
       stateAvailable=false;
+      await progress("load_scan_state","partial");
       console.warn("platform scan rotation unavailable; apply the platform research migration",String(e.message||e).slice(0,160));
     }
+    if(stateAvailable) await progress("load_scan_state","success");
+    await progress("scan_platforms","started");
     const platformsDue=selectPlatformsForBatch(allPlatforms,stateRows,Number.POSITIVE_INFINITY,runNow,DAILY_SCAN_AGE_MS).length;
     // Keep platform-profile rotation progressing even while long-running official
     // register adapters (ESMA/BaFin) are paginating. Adapter work must not starve
@@ -1507,6 +1522,8 @@ async function run(env){
       }
     }
     await Promise.all(Array.from({length:Math.min(PLATFORM_SCAN_CONCURRENCY,rows.length)},()=>scanWorker()));
+    await progress("scan_platforms",results.some(item=>!item.ok||item.failed>0)?"partial":"success");
+    await progress("finalize_history","started");
     const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
     const candidatesAdded=results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0)+regulatorSourceResults.reduce((n,x)=>n+(x.candidates_added||0),0);
     const aiError=results.some(x=>x.ai_extraction_status==="ai_error"||x.ai_extraction_status==="ai_binding_unavailable");
@@ -1531,6 +1548,7 @@ async function run(env){
         console.error("could not update AI research run metadata",String(e.message||e).slice(0,160));
       }
     }
+    await progress("finalize_history",historyUpdateError?"partial":"success");
     return {...summary,regulatory_candidates_added:candidatesAdded,platforms_total:allPlatforms.length,platforms_due:platformsDue,platforms_remaining_due:platformsRemainingDue,platforms_without_website:platformsWithoutWebsite,platform_scan_batch_limit:dailyBatchSize,platform_scan_capacity_per_day:MAX_PLATFORM_SCAN_BATCH*PLATFORM_RUNS_PER_DAY,scheduled_interval_minutes:DAILY_SCAN_INTERVAL_MINUTES,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,regulator_sources_total:allRegulatorSources.length,regulator_sources_due:dueRegulatorSources.length,regulator_sources_remaining_due:regulatorSourcesRemainingDue,regulator_source_batch_limit:regulatorSourceBatchSize,regulator_source_capacity_per_day:MAX_REGULATOR_SOURCE_BATCH*PLATFORM_RUNS_PER_DAY,coverage_status:platformsRemainingDue||regulatorSourcesRemainingDue?"in_progress":"complete",discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:dailyBatchSize,runs_per_day:PLATFORM_RUNS_PER_DAY,scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
   } catch(e) {
     if(runId) try { await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:"failed",finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,error_summary:String(e.message||e).slice(0,500)}}); } catch {}
@@ -1538,14 +1556,14 @@ async function run(env){
   }
 }
 export default {
-  async scheduled(_event,env,ctx){ctx.waitUntil(runWithWorkerAudit(env,{module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research",action:"scheduled"},()=>run(env)).then(r=>console.log(JSON.stringify(r))).catch(e=>console.error("platform profile research failed",e)));},
+  async scheduled(_event,env,ctx){ctx.waitUntil(runWithWorkerAudit(env,{module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research",action:"scheduled"},({progress})=>run(env,progress)).then(r=>console.log(JSON.stringify(r))).catch(e=>console.error("platform profile research failed",e)));},
   async fetch(request,env){
     const url=new URL(request.url);
     if(url.pathname==="/health")return Response.json({ok:true,worker:"platform-profile-research-crawler",triggerConfigured:Boolean(env.CRAWLER_TRIGGER_SECRET),aiEnabled:Boolean(env.AI&&typeof env.AI.run==="function"),databaseConfigured:Boolean(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)});
     if(url.pathname==="/run"&&request.method==="POST"){
       const suppliedTrigger=request.headers.get("x-crawler-trigger-secret")||(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
       if(!env.CRAWLER_TRIGGER_SECRET||suppliedTrigger!==env.CRAWLER_TRIGGER_SECRET)return Response.json({error:"Unauthorized",triggerConfigured:Boolean(env.CRAWLER_TRIGGER_SECRET),triggerHeaderPresent:Boolean(request.headers.get("x-crawler-trigger-secret")||request.headers.get("authorization")),triggerMatches:Boolean(env.CRAWLER_TRIGGER_SECRET&&suppliedTrigger===env.CRAWLER_TRIGGER_SECRET)},{status:401});
-      try{return Response.json(await runWithWorkerAudit(env,{module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research-crawler",action:"manual"},()=>run(env)));}catch(e){return Response.json({error:String(e.message||e)},{status:500});}
+      try{return Response.json(await runWithWorkerAudit(env,{module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research-crawler",action:"manual"},({progress})=>run(env,progress)));}catch(e){return Response.json({error:String(e.message||e)},{status:500});}
     }
     return new Response("Not found",{status:404});
   }
