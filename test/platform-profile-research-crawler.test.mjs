@@ -2,7 +2,23 @@ import test from "node:test";
 import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
-import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate } from "../workers/platform-profile-research-crawler/index.mjs";
+import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
+
+test("official register requests accept HTML, PDF and JSON representations", () => {
+  assert.match(OFFICIAL_HTML_ACCEPT_HEADER, /text\/html/);
+  assert.match(OFFICIAL_HTML_ACCEPT_HEADER, /application\/pdf/);
+  assert.match(OFFICIAL_HTML_ACCEPT_HEADER, /application\/json/);
+  const headers = officialRequestHeaders("https://legal.oanda.com/oc/api_license_agreement_oc/en");
+  assert.equal(headers.Accept, OFFICIAL_HTML_ACCEPT_HEADER);
+});
+
+test("official crawler skips non-HTML success responses and HTTP 406 without counting them as fetch failures", () => {
+  assert.equal(isNonHtmlResponse(200, "application/pdf"), true);
+  assert.equal(isNonHtmlResponse(200, "application/json"), true);
+  assert.equal(isNonHtmlResponse(200, "text/html; charset=utf-8"), false);
+  assert.equal(isNonHtmlResponse(406, "text/html"), true);
+  assert.equal(isNonHtmlResponse(503, "text/html"), false);
+});
 
 test("oversized HTML is truncated at the byte safety cap and marked partial",async()=>{
  const {readBoundedHtmlBody}=await import("../workers/platform-profile-research-crawler/index.mjs");
