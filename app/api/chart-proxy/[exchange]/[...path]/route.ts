@@ -1,4 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  COINEX_FUTURES_PERIOD,
+  MEXC_FUTURES_INTERVAL,
+  normalizeCoinExFuturesKlines,
+  normalizeMexcFuturesKlines,
+} from "@/lib/market-data/futures-fallbacks.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -502,7 +508,7 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
     url.searchParams.set("interval", bitgetInterval);
     url.searchParams.set("limit", String(limit));
     try {
-      const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(9000), cache: "no-store" });
+      const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(5000), cache: "no-store" });
       const payload = await response.json().catch(() => null) as any;
       if (!response.ok || payload?.code !== "00000" || !Array.isArray(payload?.data) || !payload.data.length) {
         diagnostics.push("Bitget:" + url.hostname + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json"));
@@ -525,6 +531,79 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
     } catch (e) { diagnostics.push("Bitget:" + (e instanceof Error ? e.message.slice(0, 150) : "fetch-error")); }
   }
 
+  // Independent USDT-perpetual sources are attempted together after Bitget.
+  // This keeps fallback latency bounded while avoiding any spot-market substitution.
+  const coinexPeriod = COINEX_FUTURES_PERIOD[interval];
+  const mexcInterval = MEXC_FUTURES_INTERVAL[interval];
+  const independentResults = await Promise.all([
+    (async () => {
+      if (!coinexPeriod) return null;
+      const url = new URL("https://api.coinex.com/v2/futures/kline");
+      url.searchParams.set("market", symbol);
+      url.searchParams.set("period", coinexPeriod);
+      url.searchParams.set("limit", String(Math.min(limit, 1000)));
+      try {
+        const response = await fetch(url, {
+          headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+          signal: AbortSignal.timeout(5000),
+          cache: "no-store",
+        });
+        const payload = await response.json().catch(() => null) as any;
+        if (!response.ok || Number(payload?.code) !== 0 || !Array.isArray(payload?.data)) {
+          diagnostics.push("CoinEx-Futures:" + url.hostname + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json"));
+          return null;
+        }
+        const rows = normalizeCoinExFuturesKlines(payload);
+        if (!rows.length) {
+          diagnostics.push("CoinEx-Futures:" + url.hostname + ":no valid OHLCV rows");
+          return null;
+        }
+        return { provider: "CoinEx Futures", rows };
+      } catch (e) {
+        diagnostics.push("CoinEx-Futures:" + (e instanceof Error ? e.message.slice(0, 150) : "fetch-error"));
+        return null;
+      }
+    })(),
+    (async () => {
+      if (!mexcInterval) return null;
+      const mexcSymbol = symbol.replace(/USDT$/, "_USDT");
+      const url = new URL("https://contract.mexc.com/api/v1/contract/kline/" + mexcSymbol);
+      url.searchParams.set("interval", mexcInterval);
+      const end = Math.floor(Date.now() / 1000);
+      url.searchParams.set("end", String(end));
+      url.searchParams.set("start", String(end - Math.ceil(Math.min(limit, 1000) * barMs / 1000)));
+      try {
+        const response = await fetch(url, {
+          headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
+          signal: AbortSignal.timeout(5000),
+          cache: "no-store",
+        });
+        const payload = await response.json().catch(() => null) as any;
+        if (!response.ok || payload?.success !== true || Number(payload?.code) !== 0) {
+          diagnostics.push("MEXC-Futures:" + url.hostname + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json"));
+          return null;
+        }
+        const rows = normalizeMexcFuturesKlines(payload);
+        if (!rows.length) {
+          diagnostics.push("MEXC-Futures:" + url.hostname + ":no valid OHLCV rows");
+          return null;
+        }
+        return { provider: "MEXC Futures", rows };
+      } catch (e) {
+        diagnostics.push("MEXC-Futures:" + (e instanceof Error ? e.message.slice(0, 150) : "fetch-error"));
+        return null;
+      }
+    })(),
+  ]);
+  for (const candidate of independentResults) {
+    if (!candidate?.rows.length) continue;
+    rememberFuturesCandles(cacheKey, candidate.rows, candidate.provider);
+    const result = formattedCandleResponse(candidate.rows.slice(-limit), barMs, format, search);
+    result.headers.set("X-Market-Data-Fallback", candidate.provider);
+    result.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
+    return result;
+  }
+
   // OKX USDT-margined perpetual candles are another genuine contract source.
   const okxBar = interval === "1h" ? "1H" : interval === "2h" ? "2H" : interval === "4h" ? "4H"
     : interval === "6h" ? "6H" : interval === "12h" ? "12H" : interval === "1d" ? "1D"
@@ -538,7 +617,7 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
     try {
       const response = await fetch(url, {
         headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" },
-        signal: AbortSignal.timeout(9000), cache: "no-store",
+        signal: AbortSignal.timeout(5000), cache: "no-store",
       });
       const payload = await response.json().catch(() => null) as any;
       if (!response.ok || payload?.code !== "0" || !Array.isArray(payload?.data) || !payload.data.length) {
@@ -575,7 +654,7 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
       url.searchParams.set("interval", gateInterval);
       url.searchParams.set("limit", String(Math.min(limit, 1000)));
       try {
-        const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(9000), cache: "no-store" });
+        const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(5000), cache: "no-store" });
         const payload = await response.json().catch(() => null) as any;
         if (!response.ok || !Array.isArray(payload) || !payload.length) {
           diagnostics.push("Gate.io:" + url.hostname + " HTTP_" + response.status + ":no candles");
@@ -611,7 +690,7 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
     url.searchParams.set("from", String(end - Math.min(limit, 500) * barMs));
     url.searchParams.set("to", String(end));
     try {
-      const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(9000), cache: "no-store" });
+      const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "TradingAggregation-MarketDataProxy/1.0" }, signal: AbortSignal.timeout(5000), cache: "no-store" });
       const payload = await response.json().catch(() => null) as any;
       if (!response.ok || payload?.code !== "200000" || !Array.isArray(payload?.data) || !payload.data.length) {
         diagnostics.push("KuCoin-Futures:" + url.hostname + " HTTP_" + response.status + " code_" + String(payload?.code ?? "no-json"));

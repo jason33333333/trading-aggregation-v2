@@ -250,6 +250,18 @@ try {
       }
     }
 
+    if (symbol === "BYBITF:BTCUSDT") {
+      const futuresCandleCalls = proxyCalls.filter((call) =>
+        /\/api\/chart-proxy\/(?:bybit\/v5\/market\/kline|okx\/api\/v5\/market\/candles|binancef\/fapi\/v1\/klines)/.test(call.url)
+      );
+      entry.futuresCandleCalls = futuresCandleCalls;
+      const successfulFuturesCall = futuresCandleCalls.find((call) => call.status === 200);
+      if (!successfulFuturesCall) failures.push("symbol:BYBITF:missing successful futures-candle proxy response");
+      if (futuresCandleCalls.some((call) => call.status === 200 && call.provider && call.sourceKind !== "USDT-FUTURES-candles")) {
+        failures.push("symbol:BYBITF:futures fallback returned a non-futures source marker");
+      }
+    }
+
     report.symbols.push(entry);
     const view = entry.view || {};
     const healthy = entry.navStatus === 200 && !entry.navError && !entry.timedOut &&
