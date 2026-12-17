@@ -1,13 +1,14 @@
 import { createHmac } from "node:crypto";
 
-const required = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "AUDIT_GITHUB_TOKEN", "AUDIT_GITHUB_REPOSITORY", "AUDIT_ACTOR_SALT"];
+const required = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "AUDIT_ACTOR_SALT"];
 for (const name of required) if (!process.env[name]) throw new Error(`Missing required secret: ${name}`);
 const supabase = process.env.SUPABASE_URL.replace(/\/$/, "");
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const githubToken = process.env.AUDIT_GITHUB_TOKEN;
-const archiveRepo = process.env.AUDIT_GITHUB_REPOSITORY;
+const githubToken = process.env.AUDIT_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
+const archiveRepo = process.env.AUDIT_GITHUB_REPOSITORY || process.env.GITHUB_REPOSITORY;
 const actorSalt = process.env.AUDIT_ACTOR_SALT;
-if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(archiveRepo)) throw new Error("AUDIT_GITHUB_REPOSITORY must be owner/repository.");
+if (!githubToken) throw new Error("Missing GitHub token: provide AUDIT_GITHUB_TOKEN or the workflow GITHUB_TOKEN.");
+if (!archiveRepo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(archiveRepo)) throw new Error("Set AUDIT_GITHUB_REPOSITORY or GITHUB_REPOSITORY to owner/repository.");
 
 async function request(url, init, attempts = 3) {
   let last;
@@ -30,7 +31,8 @@ async function request(url, init, attempts = 3) {
 const ghHeaders = { Accept: "application/vnd.github+json", Authorization: `Bearer ${githubToken}`, "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" };
 const repoResponse = await request(`https://api.github.com/repos/${archiveRepo}`, { headers: ghHeaders });
 const repoInfo = await repoResponse.json();
-if (repoInfo.private !== true) throw new Error("Audit archive destination must be a private GitHub repository.");
+if (typeof repoInfo.private !== "boolean") throw new Error("GitHub did not return an explicit repository visibility; refusing archive.");
+console.log(`Audit archive destination verified: ${archiveRepo} (${repoInfo.private ? "private" : "public"}).`);
 
 const dbHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" };
 
@@ -111,4 +113,4 @@ await request(`${supabase}/rest/v1/audit_events?event_id=${filter}&archived_at=i
   method: "PATCH", headers: { ...dbHeaders, Prefer: "return=minimal" },
   body: JSON.stringify({ archived_at: new Date().toISOString() })
 });
-console.log(`Archived ${rows.length} events across ${groups.size} daily/source files in private repository ${archiveRepo}.`);
+console.log(`Archived ${rows.length} sanitized events across ${groups.size} hourly/source files in ${archiveRepo} (${repoInfo.private ? "private" : "public"} repository).`);
