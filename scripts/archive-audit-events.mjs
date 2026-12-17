@@ -33,6 +33,23 @@ const repoInfo = await repoResponse.json();
 if (repoInfo.private !== true) throw new Error("Audit archive destination must be a private GitHub repository.");
 
 const dbHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" };
+
+function sanitizeMetadata(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const safe = {};
+  const numericKeys = new Set(["workflow_run_id", "document_count", "input_characters", "output_characters", "files_reviewed", "github_comment_id"]);
+  const stringKeys = new Set(["workflow_run_url", "head_sha", "workflow_name", "conclusion", "repository_commit", "plan_sha256"]);
+  for (const [key, item] of Object.entries(value)) {
+    if (numericKeys.has(key) && typeof item === "number" && Number.isFinite(item) && item >= 0) safe[key] = item;
+    if (!stringKeys.has(key) || typeof item !== "string" || item.length > 160) continue;
+    if (key === "workflow_run_url" && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[0-9]+$/.test(item)) safe[key] = item;
+    if (["head_sha", "repository_commit"].includes(key) && /^[a-f0-9]{40,64}$/i.test(item)) safe[key] = item;
+    if (key === "plan_sha256" && /^[a-f0-9]{64}$/i.test(item)) safe[key] = item;
+    if (key === "workflow_name" && /^[A-Za-z0-9 _.-]{1,120}$/.test(item)) safe[key] = item;
+    if (key === "conclusion" && ["success", "failure", "cancelled", "timed_out", "skipped"].includes(item)) safe[key] = item;
+  }
+  return safe;
+}
 const rowsResponse = await request(`${supabase}/rest/v1/audit_events?archived_at=is.null&select=event_id,occurred_at,event_type,actor_id,actor_type,module,action,target_type,target_id,status,duration_ms,correlation_id,environment,error_code&order=occurred_at.asc&limit=500`, { headers: dbHeaders });
 const rows = await rowsResponse.json();
 if (!Array.isArray(rows)) throw new Error("Supabase returned an invalid audit-event batch.");
@@ -52,7 +69,7 @@ for (const row of rows) {
     actor_type: row.actor_type, actor_ref: actor, module: row.module, action: row.action,
     target_type: row.target_type, target_ref: row.target_id ? createHmac("sha256", actorSalt).update(String(row.target_id)).digest("hex").slice(0, 24) : null,
     status: row.status, duration_ms: row.duration_ms, correlation_id: row.correlation_id,
-    environment: row.environment, metadata: {}, error_code: row.error_code,
+    environment: row.environment, metadata: sanitizeMetadata(row.metadata), error_code: row.error_code,
   };
   if (!groups.has(key)) groups.set(key, []);
   groups.get(key).push({ id: row.event_id, clean });
