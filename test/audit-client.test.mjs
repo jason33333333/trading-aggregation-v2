@@ -62,6 +62,12 @@ test("deployment audit writes outcome, duration and run correlation without secr
   assert.match(deploymentAudit, /Public platform directory smoke/);
 });
 
+test("deployment workflow validation failures are partial when deploy step succeeded", () => {
+  assert.match(deploymentAudit, /deployStepSucceeded/);
+  assert.match(deploymentAudit, /POST_DEPLOY_VALIDATION_FAILED/);
+  assert.match(deploymentAudit, /actions\/runs/);
+});
+
 test("archive outcome distinguishes missing configuration from successful export", () => {
   assert.match(archiveOutcome, /ARCHIVE_CONFIGURED/);
   assert.match(archiveOutcome, /ARCHIVE_EXPORT_OUTCOME/);
