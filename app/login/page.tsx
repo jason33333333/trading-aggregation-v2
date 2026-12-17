@@ -35,8 +35,9 @@ export default function Login() {
         if (error) throw error;
         setMessage("注册申请已提交。请检查邮箱并完成验证；邮箱验证完成后即可参与社区发帖。");
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } });
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } });
         if (error) throw error;
+        await recordAuditEvent({ eventType: "auth.login", module: "auth", action: "login", status: "success" }, data.session?.access_token ?? null);
         await recordAuditEvent({ eventType: "auth.login", module: "auth", action: "login", status: "success" });
         setMessage("登录成功，正在进入交易聚合…");
         router.push("/");
