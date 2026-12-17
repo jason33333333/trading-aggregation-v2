@@ -9,6 +9,10 @@ const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const githubToken = process.env.AUDIT_GITHUB_TOKEN;
 const archiveRepo = process.env.AUDIT_GITHUB_REPOSITORY;
 const actorSalt = process.env.AUDIT_ACTOR_SALT;
+if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(archiveRepo)) throw new Error("AUDIT_GITHUB_REPOSITORY must be owner/repository.");
+const repoResponse = await request(`https://api.github.com/repos/${archiveRepo}`, { headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${githubToken}`, "X-GitHub-Api-Version": "2022-11-28" } });
+const repoInfo = await repoResponse.json();
+if (repoInfo.private !== true) throw new Error("Audit archive destination must be a private GitHub repository.");
 
 async function request(url, init, attempts = 3) {
   let last;
@@ -55,7 +59,7 @@ for (const row of rows) {
 }
 
 for (const [key, entries] of groups) {
-  const path = `audit-logs/${key}.jsonl`;
+  const path = `audit-logs/${key.slice(0, 4)}/${key.slice(5, 7)}/${key.slice(8, 10)}/${key.slice(11)}.jsonl`;
   const url = `https://api.github.com/repos/${archiveRepo}/contents/${path}`;
   let sha;
   let existing = "";
