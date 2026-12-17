@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - name: Check audit archive exporter syntax
         run: node --check scripts/archive-audit-events.mjs
+      - name: Check deployment audit exporter syntax
+        run: node --check scripts/audit-deployment-run.mjs
       - name: Test audit event security contract
         run: node --test test/audit-client.test.mjs
       - name: Check scheduled Worker syntax
