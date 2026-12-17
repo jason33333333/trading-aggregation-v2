@@ -17,10 +17,26 @@ const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 900_000;
 const PAGE_TIMEOUT_MS = 8_000;
 const DB_REQUEST_TIMEOUT_MS = 20_000;
+const REGULATOR_SOURCE_TIMEOUT_MS = 90_000;
+const PLATFORM_SCAN_TIMEOUT_MS = 90_000;
 const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const MAX_AI_CONTEXT_CHARS = 20_000;
 const KEYWORDS = /(regulat|license|licen[cs]e|legal|entity|about|company|fee|pricing|spread|commission|swap|instrument|product|market|execution|slippage|deposit|withdraw|risk|complaint|terms|account)/i;
 const REGULATORY_PRIORITY = /(regulat|license|licen[cs]e|legal|entity|authori[sz]ation|terms|disclosure|important[-_ ]information|company[-_ ]details|client[-_ ]agreement|customer[-_ ]agreement|complaint)/i;
+
+export async function withTimeout(promise, timeoutMs, label = "operation") {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label + " timed out after " + timeoutMs + "ms")), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function decodeText(s) {
   return String(s || "").replace(/<!--[\s\S]*?-->/g, " ")
@@ -1400,7 +1416,7 @@ async function scanOfficialRegulatorSources(env,sources,progress=async()=>false)
       const phase="regulator_"+String(source.source_key||"unknown").toLowerCase().replace(/[^a-z0-9_-]/g,"_").slice(0,48);
       await progress(phase,"started");
       try{
-        results[index]=await scanOfficialRegulatorSource(env,source);
+        results[index]=await withTimeout(scanOfficialRegulatorSource(env,source),REGULATOR_SOURCE_TIMEOUT_MS,"Regulator source "+source.source_key);
         await progress(phase,results[index]?.ok===false?"partial":"success");
       }
       catch(error){
@@ -1514,7 +1530,7 @@ async function run(env, progress = async () => false){
         const index=cursor++;
         const p=rows[index];
         let result;
-        try { result={ok:true,...await scanOne(env,p,allRegulatorSources)}; }
+        try { result={ok:true,...await withTimeout(scanOne(env,p,allRegulatorSources),PLATFORM_SCAN_TIMEOUT_MS,"Platform scan "+p.name)}; }
         catch(e) { result={ok:false,platform:p.name,error:String(e.message||e).slice(0,180),pages_seen:0,evidence_added:0,duplicates:0,failed:1}; }
         results[index]=result;
         if(stateAvailable) try {
