@@ -98,7 +98,12 @@ test("profile privilege trigger audits only role/account-status changes", () => 
   assert.match(profileMigration, /old\.account_status is distinct from new\.account_status/i);
 });
 
-test("regulatory discovery candidate decisions are audited without last-seen refresh noise", () => {\n  assert.match(candidateMigration, /after update of candidate_status/i);\n  assert.match(candidateMigration, /old\.candidate_status is distinct from new\.candidate_status/i);\n});\n\ntest("audit queue denies anonymous access and restricts inserts to own actor", () => {
+test("regulatory discovery candidate decisions are audited without last-seen refresh noise", () => {
+  assert.match(candidateMigration, /after update of candidate_status/i);
+  assert.match(candidateMigration, /old\.candidate_status is distinct from new\.candidate_status/i);
+});
+
+test("audit queue denies anonymous access and restricts inserts to own actor", () => {
   assert.match(migration, /enable row level security/i);
   assert.match(migration, /revoke all on public\.audit_events from anon, authenticated/i);
   assert.match(migration, /actor_id = \(select auth\.uid\(\)\)/i);
