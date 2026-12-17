@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { createClient } from "@/lib/supabase/server";
+import { recordServerAuditEvent } from "@/lib/audit/server";
 
 const REPOSITORY = "jason33333333/trading-aggregation-v2";
 const GITHUB_API = "https://api.github.com";
@@ -147,6 +148,14 @@ export async function POST(request: NextRequest) {
       plan
     ].join("\n");
 
+    const approvalCorrelationId = crypto.randomUUID();
+    await recordServerAuditEvent(db, {
+      eventType: "admin.plan.approval.started",
+      actorId: user.id, actorType: "admin", module: "admin_copilot",
+      action: "approve_plan", targetType: "github_issue", targetId: String(issueNumber),
+      status: "started", correlationId: approvalCorrelationId,
+      metadata: { plan_sha256: planDigest }
+    });
     const createResponse = await fetch(
       `${GITHUB_API}/repos/${REPOSITORY}/issues/${issueNumber}/comments`,
       {
@@ -157,6 +166,12 @@ export async function POST(request: NextRequest) {
     );
     const created = await createResponse.json() as GitHubComment & { html_url?: string; message?: string };
     if (!createResponse.ok || typeof created.id !== "number") {
+      await recordServerAuditEvent(db, {
+        eventType: "admin.plan.approval.failure",
+        actorId: user.id, actorType: "admin", module: "admin_copilot",
+        action: "approve_plan", targetType: "github_issue", targetId: String(issueNumber),
+        status: "failure", correlationId: approvalCorrelationId, errorCode: "GITHUB_APPROVAL_WRITE_FAILED"
+      });
       console.error("[admin-copilot] plan approval write failed", {
         status: createResponse.status,
         message: created.message
@@ -164,6 +179,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "GitHub 未接受审批记录，未确认批准成功。" }, { status: 502 });
     }
 
+    await recordServerAuditEvent(db, {
+      eventType: "admin.plan.approval.success",
+      actorId: user.id, actorType: "admin", module: "admin_copilot",
+      action: "approve_plan", targetType: "github_issue", targetId: String(issueNumber),
+      status: "success", correlationId: approvalCorrelationId,
+      metadata: { plan_sha256: planDigest, github_comment_id: created.id }
+    });
     return NextResponse.json({
       issueNumber,
       commentId: created.id,
