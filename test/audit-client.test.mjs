@@ -48,6 +48,7 @@ test("archive reads pending events and only archives to private GitHub", () => {
   assert.match(exporter, /audit-logs\/\$\{year\}\/\$\{month\}\/\$\{date\}\/\$\{source\}-\$\{hour\}\.jsonl/);
   assert.match(exporter, /sanitizeMetadata\(row\.metadata\)/);
   assert.match(exporter, /workflow_run_url/);
+  assert.match(exporter, /deploy_step_succeeded/);
   assert.doesNotMatch(exporter, /error_summary:/);
 });
 
