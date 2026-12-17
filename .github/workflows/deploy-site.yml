@@ -476,28 +476,24 @@ jobs:
           test -s .open-next/assets/wickline/LICENSE
           echo "Verified Wickline index, JavaScript, CSS and MIT license in .open-next/assets."
 
-      - name: Verify Turnstile key is embedded in browser assets
-        env:
-          TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+      - name: Verify Turnstile runtime wiring before deploy
         run: |
           set -eu
-          if [ ! -d .next/static ]; then
-            echo "::error::Next.js browser asset directory .next/static is missing."
+          # The public site key is intentionally supplied by the Worker runtime to the
+          # dynamic login route. It must NOT be baked into a browser JavaScript bundle.
+          if ! grep -R -qF --include='*.js' 'NEXT_PUBLIC_TURNSTILE_SITE_KEY' .next/server .open-next; then
+            echo "::error::The compiled server/Worker bundle does not reference the runtime Turnstile binding. Deployment stopped."
             exit 1
           fi
-          found=0
-          while IFS= read -r -d '' asset; do
-            if grep -qF "真人验证尚未配置" "$asset" && grep -qF "$TURNSTILE_SITE_KEY" "$asset"; then
-              found=1
-              break
-            fi
-          done < <(find .next/static -type f -name '*.js' -print0)
-          if [ "$found" -eq 1 ]; then
-            echo "Turnstile key and auth fail-closed component are present in the same browser JavaScript chunk."
-          else
-            echo "::error::Could not verify the Turnstile key in the same browser chunk as the auth verification component. Deployment stopped."
+          if ! grep -R -qF '真人验证尚未配置' .next/static; then
+            echo "::error::The browser bundle is missing the fail-closed auth fallback. Deployment stopped."
             exit 1
           fi
+          if ! grep -qF 'getCloudflareContext' app/login/page.tsx || ! grep -qF 'LoginForm siteKey={siteKey}' app/login/page.tsx; then
+            echo "::error::The login route is not wired to the Cloudflare runtime site key. Deployment stopped."
+            exit 1
+          fi
+          echo "Verified runtime Turnstile binding in compiled server assets, login route wiring, and browser fail-closed fallback."
 
       - name: Verify Wickline static assets are included
         run: |
@@ -871,37 +867,13 @@ jobs:
             fi
             exit 1
           fi
-          found=0
-          for asset in $(grep -oE 'src="[^"]+\.js[^"]*"' "$html" | sed -E 's/^src="([^"]+)"$/\1/' | sort -u); do
-            case "$asset" in
-              http*)
-                # The Turnstile vendor script is hosted by Cloudflare and does not
-                # contain our public site key. Verify only the site's own Next.js bundles.
-                case "$asset" in
-                  https://challenges.cloudflare.com/turnstile/*) echo "Skipping external Turnstile vendor script: $asset"; continue ;;
-                esac
-                asset_url="$asset"
-                ;;
-              /*) asset_url="$BASE_URL$asset" ;;
-              *) asset_url="$BASE_URL/$asset" ;;
-            esac
-            echo "Checking deployed login bundle: $asset_url"
-            js="$(mktemp)"
-            if curl --silent --show-error --fail --location "$asset_url" -o "$js"; then
-              if grep -qF "$TURNSTILE_SITE_KEY" "$js"; then found=1; fi
-            else
-              echo "::error::Could not fetch a browser bundle referenced by the live login page: $asset_url"
-              rm -f "$js"
-              exit 1
-            fi
-            rm -f "$js"
-            if [ "$found" -eq 1 ]; then break; fi
-          done
-          if [ "$found" -ne 1 ]; then
-            echo "::error::The live login page rendered the widget container, but no referenced browser asset contained the configured Turnstile site key."
+          # The site key is passed from the Worker runtime through the server-rendered
+          # React boundary to the client component; it is not expected in static JS.
+          if ! grep -qF "$TURNSTILE_SITE_KEY" "$html"; then
+            echo "::error::The live /login response does not contain the configured runtime site key in its server-rendered component payload."
             exit 1
           fi
-          echo "Verified the deployed /login HTML and its live browser assets contain the Turnstile-enabled component and configured public key."
+          echo "Verified live /login HTTP 200, Turnstile-enabled component marker, and exact configured runtime site key in the rendered response."
 
       - name: Verify real Yahoo GC=F futures candles for supported timeframes
         if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
