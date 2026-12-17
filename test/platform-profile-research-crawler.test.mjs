@@ -10,6 +10,13 @@ test("research crawler operations fail with a bounded timeout and clear their ti
  assert.equal(await withTimeout(Promise.resolve("ok"),50,"fixture source"),"ok");
 });
 
+test("HTML byte limits allow larger official platform homepages while remaining bounded",async()=>{
+ const {getHtmlByteLimit}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(getHtmlByteLimit("www.kraken.com"),2_000_000);
+ assert.equal(getHtmlByteLimit("www.cysec.gov.cy"),5_000_000);
+ assert.equal(getHtmlByteLimit("evilcysec.gov.cy"),2_000_000);
+});
+
 test("only follows HTTPS links on official host and subdomains",()=>{
  const html='<a href="/regulation">Regulation</a><a href="https://support.example.com/fees">Fees</a><a href="https://other.example.net/license">License</a><a href="http://example.com/about">About</a>';
  const found=extractCandidatePages(html,"https://example.com/","example.com");
