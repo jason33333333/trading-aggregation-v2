@@ -43,3 +43,11 @@ When the Trading Aggregation website is feature-complete and ready for public la
 
 
 The content mutation trigger classifies authenticated user writes, service-role writes, and direct system SQL separately. It continues to record only minimal references and never copies row content.
+
+
+## Additional operational history coverage
+- Central audit triggers also cover `platform_history`, `ingestion_runs`, `news_screening_events`, `platform_evidence_change_events`, `platform_evidence_monitor_runs`, `platform_profile_research_runs`, and `platform_profile_research_state`.
+- `platform_evidence_monitoring` logs inserts/deletes and only meaningful status/hash changes; routine polling timestamp refreshes are excluded.
+- Existing `admin_audit_logs` rows are backfilled into `audit_events` using action/target references only; the original JSON details are never copied. New admin audit rows are mirrored automatically.
+- Historical AI research attempts whose source record was not retrieved are marked `partial`, not `success`.
+- `academy_progress` is intentionally excluded because it is per-user learning progress; no private learning history is exported to the operational audit archive.
