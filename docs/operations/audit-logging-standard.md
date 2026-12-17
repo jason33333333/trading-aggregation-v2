@@ -50,7 +50,7 @@ When the Trading Aggregation website is feature-complete and ready for public la
 - `academy_progress` is intentionally excluded because it is per-user learning progress; no private learning history is exported to the operational audit archive.
 
 
-Archive outcome handling: an export skipped because required credentials are missing is written as `partial`, a completed export as `success`, and a failed export as `failure`. The generic workflow-run recorder intentionally excludes the archive workflow to avoid mistaking a skipped export for a successful archive.
+Archive outcome handling: an export skipped because required credentials are missing is written as `partial`, a completed export as `success`, and a failed export as `failure`. The archive workflow also fails its job during preflight when required secrets are missing, so a green workflow cannot conceal a skipped export; the `always()` outcome recorder still records the queue result as `partial` when Supabase credentials are available. The generic workflow-run recorder intentionally excludes the archive workflow to avoid mistaking a skipped export for a successful archive.
 
 
 Workflow result classification: a deliberately skipped GitHub Actions workflow is recorded as `partial` with `WORKFLOW_SKIPPED`, not as a failed task. A deployment whose deploy step succeeded but whose post-deploy validation failed is also `partial`.
