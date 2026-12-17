@@ -197,7 +197,7 @@ export function extractCandidatePages(html,pageUrl,officialHost) {
   }
   return result.sort((a,b)=>a.priority-b.priority||a.order-b.order).slice(0,MAX_PAGES-1).map(({url,label})=>({url,label}));
 }
-export export const OFFICIAL_HTML_ACCEPT_HEADER = "text/html,application/xhtml+xml,application/pdf;q=0.9,application/json;q=0.8,*/*;q=0.5";
+export const OFFICIAL_HTML_ACCEPT_HEADER = "text/html,application/xhtml+xml,application/pdf;q=0.9,application/json;q=0.8,*/*;q=0.5";
 export function officialRequestHeaders(url) {
   const host = new URL(url).hostname;
   if (isOfficialHost(host, "cysec.gov.cy")) {
