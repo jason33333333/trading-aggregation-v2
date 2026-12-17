@@ -44,8 +44,8 @@ test("archive reads pending events and only archives to private GitHub", () => {
 });
 
 test("deployment audit writes outcome, duration and run correlation without secrets", () => {
-  assert.match(deploymentAudit, /deployment\.success/);
-  assert.match(deploymentAudit, /deployment\.failure/);
+  assert.match(deploymentAudit, /prefix: "deployment"/);
+  assert.match(deploymentAudit, /const eventType = `\$\{mapping\.prefix\}\.\$\{outcome\}`/);
   assert.match(deploymentAudit, /workflow_run_id: run\.id/);
   assert.match(deploymentAudit, /duration_ms: duration/);
   assert.doesNotMatch(deploymentAudit, /process\.env\.(?:PASSWORD|TOKEN|COOKIE)/);
