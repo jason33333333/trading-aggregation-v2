@@ -8,6 +8,7 @@ on:
     paths:
       - "workers/news-collector/**"
       - "lib/ingestion/**"
+      - "lib/audit/worker.mjs"
       - "wrangler.news-collector.jsonc"
       - "package.json"
       - "package-lock.json"
@@ -39,6 +40,7 @@ jobs:
       - name: Validate collector before deployment
         run: |
           node --check workers/news-collector/index.mjs
+          node --check lib/audit/worker.mjs
           node --test test/ingestion/*.test.mjs
           npx wrangler deploy --dry-run --outdir /tmp/news-collector-dist --config wrangler.news-collector.jsonc
 
