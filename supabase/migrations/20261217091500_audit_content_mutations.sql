@@ -1,4 +1,4 @@
-create or replace function public.capture_content_mutation_audit()
+create schema if not exists audit_private;\nrevoke all on schema audit_private from public, anon, authenticated;\ngrant usage on schema audit_private to authenticated, service_role;\ngrant insert on public.audit_events to service_role;\n\ncreate or replace function audit_private.capture_content_mutation_audit()
 returns trigger
 language plpgsql
 security definer
@@ -49,7 +49,7 @@ begin
 end;
 $$;
 
-revoke all on function public.capture_content_mutation_audit() from public, anon, authenticated;
+revoke all on function audit_private.capture_content_mutation_audit() from public, anon, authenticated;\ngrant execute on function audit_private.capture_content_mutation_audit() to authenticated, service_role;
 
 do $$
 declare
@@ -79,7 +79,7 @@ begin
     if to_regclass('public.' || table_name) is not null then
       execute format('drop trigger if exists audit_content_mutation on public.%I', table_name);
       execute format(
-        'create trigger audit_content_mutation after insert or update or delete on public.%I for each row execute function public.capture_content_mutation_audit()',
+        'create trigger audit_content_mutation after insert or update or delete on public.%I for each row execute function audit_private.capture_content_mutation_audit()',
         table_name
       );
     end if;
@@ -87,5 +87,5 @@ begin
 end;
 $$;
 
-comment on function public.capture_content_mutation_audit() is
+comment on function audit_private.capture_content_mutation_audit() is
   'Writes minimal, content-free audit events for approved business content/configuration tables. Does not copy row contents or user-submitted text.';
