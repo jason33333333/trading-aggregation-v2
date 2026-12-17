@@ -37,5 +37,31 @@ for (const path of paths) {
   }
 }
 
+// The regulatory candidate queue is staff-only. Anonymous visitors must be
+// redirected to login; never accept a public 200 response for the private queue.
+{
+  const path = "/admin/platform-regulatory-candidates";
+  const url = baseUrl + path;
+  try {
+    const response = await fetch(url, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
+    });
+    const location = response.headers.get("location") || "";
+    let redirectPath = "";
+    try { redirectPath = location ? new URL(location, url).pathname : ""; } catch {}
+    if ([301, 302, 303, 307, 308].includes(response.status) && redirectPath === "/login") {
+      console.log(`PASS ${path} -> HTTP ${response.status}; anonymous access redirected to login`);
+    } else {
+      failures += 1;
+      console.error(`FAIL ${path}: expected a redirect to /login, received HTTP ${response.status} with location ${location || "(none)"}`);
+    }
+  } catch (error) {
+    failures += 1;
+    console.error(`FAIL ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 console.log(`Public smoke check finished: ${paths.length - failures}/${paths.length} routes passed.`);
 if (failures > 0) process.exitCode = 1;
