@@ -40,3 +40,6 @@ When the Trading Aggregation website is feature-complete and ready for public la
 - Other AI agents/auto-repair jobs and any scheduled tasks outside the three collectors above still need wrappers.
 - Administrative settings, account/profile/role changes, and any business tables added later must be explicitly reviewed and added to the trigger allowlist.
 - Production login/logout, collector deployments, deployment workflow_run logging, and private GitHub export still require end-to-end live verification.
+
+
+The content mutation trigger classifies authenticated user writes, service-role writes, and direct system SQL separately. It continues to record only minimal references and never copies row content.
