@@ -1,7 +1,12 @@
-create schema if not exists audit_private;\nrevoke all on schema audit_private from public, anon, authenticated;\ngrant usage on schema audit_private to authenticated, service_role;\ngrant insert on public.audit_events to service_role;\n\ncreate or replace function audit_private.capture_content_mutation_audit()
+create schema if not exists audit_private;
+revoke all on schema audit_private from public, anon, authenticated;
+grant usage on schema audit_private to authenticated, service_role;
+grant insert on public.audit_events to service_role;
+
+create or replace function audit_private.capture_content_mutation_audit()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path = pg_catalog, public, auth
 as $$
 declare
@@ -49,7 +54,8 @@ begin
 end;
 $$;
 
-revoke all on function audit_private.capture_content_mutation_audit() from public, anon, authenticated;\ngrant execute on function audit_private.capture_content_mutation_audit() to authenticated, service_role;
+revoke all on function audit_private.capture_content_mutation_audit() from public, anon, authenticated;
+grant execute on function audit_private.capture_content_mutation_audit() to authenticated, service_role;
 
 do $$
 declare
