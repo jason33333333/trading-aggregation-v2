@@ -380,6 +380,12 @@ jobs:
               f'export const wicklineHtmlBase64 = "{encoded}";\n',
               encoding="utf-8",
           )
+          # The Worker HTML fallback imports this module directly. Generate it before
+          # the OpenNext build; the public JS copy alone is not imported by the route.
+          Path("lib/wickline-html.ts").write_text(
+              f'export const wicklineHtmlBase64 = "{encoded}";\n',
+              encoding="utf-8",
+          )
           PY
           test -s public/wickline/js/entry-html-data.js
           grep -q 'export const wicklineHtmlBase64' public/wickline/js/entry-html-data.js
