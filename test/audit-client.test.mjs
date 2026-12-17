@@ -41,12 +41,16 @@ test("logout success is recorded only after signOut succeeds", () => {
   assert.match(header, /if \(!error\)\s*\{\s*await recordAuditEvent/);
 });
 
-test("archive reads pending events and only archives to private GitHub", () => {
-  assert.match(exporter, /repoInfo\.private !== true/);
-  assert.match(exporter, /rest\/v1\/audit_events\?archived_at=is\.null/);
-  assert.match(exporter, /const rows = await rowsResponse\.json\(\)/);
-  assert.match(exporter, /audit-logs\/\$\{year\}\/\$\{month\}\/\$\{date\}\/\$\{source\}-\$\{hour\}\.jsonl/);
-  assert.match(exporter, /sanitizeMetadata\(row\.metadata\)/);
+test("archive writes sanitized events to explicitly identified public or private GitHub repositories", () => {
+  assert.match(exporter, /typeof repoInfo\\.private !== "boolean"/);
+  assert.match(exporter, /AUDIT_GITHUB_REPOSITORY \\|\\| process\\.env\\.GITHUB_REPOSITORY/);
+  assert.match(exporter, /AUDIT_GITHUB_TOKEN \\|\\| process\\.env\\.GITHUB_TOKEN/);
+  assert.match(exporter, /createHmac\\("sha256", actorSalt\\)/);
+  assert.match(exporter, /Buffer\\.byteLength\\(actorSalt, "utf8"\\) < 32/);
+  assert.match(exporter, /rest\\/v1\\/audit_events\\?archived_at=is\\.null/);
+  assert.match(exporter, /const rows = await rowsResponse\\.json\\(\\)/);
+  assert.match(exporter, /audit-logs\\/\\$\\{year\\}\\/\\$\\{month\\}\\/\\$\\{date\\}\\/\\$\\{source\\}-\\$\\{hour\\}\\.jsonl/);
+  assert.match(exporter, /sanitizeMetadata\\(row\\.metadata\\)/);
   assert.match(exporter, /workflow_run_url/);
   assert.match(exporter, /deploy_step_succeeded/);
   assert.doesNotMatch(exporter, /error_summary:/);
