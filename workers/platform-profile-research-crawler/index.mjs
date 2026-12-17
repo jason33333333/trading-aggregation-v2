@@ -197,31 +197,35 @@ export function extractCandidatePages(html,pageUrl,officialHost) {
   }
   return result.sort((a,b)=>a.priority-b.priority||a.order-b.order).slice(0,MAX_PAGES-1).map(({url,label})=>({url,label}));
 }
+export export const OFFICIAL_HTML_ACCEPT_HEADER = "text/html,application/xhtml+xml,application/pdf;q=0.9,application/json;q=0.8,*/*;q=0.5";
 export function officialRequestHeaders(url) {
   const host = new URL(url).hostname;
   if (isOfficialHost(host, "cysec.gov.cy")) {
     return {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      Accept: OFFICIAL_HTML_ACCEPT_HEADER,
       "Accept-Language": "en-US,en;q=0.9",
       Referer: "https://www.cysec.gov.cy/en-GB/entities/investment-firms/"
     };
   }
   return {
     "User-Agent": "TradingAggregationResearchBot/1.0 (+source-attributed-profile-research)",
-    Accept: "text/html,application/xhtml+xml"
+    Accept: OFFICIAL_HTML_ACCEPT_HEADER
   };
 }
 async function fetchOfficialHtmlResponse(url) {
   for(let attempt=0;attempt<2;attempt++){
     const response=await fetch(url,{redirect:"manual",headers:officialRequestHeaders(url),signal:AbortSignal.timeout(PAGE_TIMEOUT_MS)});
-    if(![429,500,502,503,504].includes(response.status)||attempt===2)return response;
+    if(![429,500,502,503,504].includes(response.status)||attempt===1)return response;
     await new Promise(resolve=>setTimeout(resolve,attempt===0?350:900));
   }
   throw new Error("Official register retry loop exhausted");
 }
 export function isHtmlContentType(value) {
   return /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(String(value||"").trim());
+}
+export function isNonHtmlResponse(status, contentType) {
+  return Number(status) === 406 || (Number(status) >= 200 && Number(status) < 300 && !isHtmlContentType(contentType));
 }
 export async function readBoundedHtmlBody(response,maxBytes=MAX_HTML_BYTES) {
   const limit=Math.max(0,Math.floor(Number(maxBytes)||0));
@@ -258,14 +262,20 @@ async function readHtml(url,officialHost) {
       if(!isPublicHttpsUrl(next)||!isOfficialHost(new URL(next).hostname,officialHost))throw new Error("Redirect target outside public official HTTPS domain");
       current=next;continue;
     }
+    const contentType = res.headers.get("content-type") || "";
+    if(isNonHtmlResponse(res.status, contentType)) {
+      const reason = res.status === 406
+        ? "HTTP 406: official source did not negotiate an acceptable representation"
+        : "Non-HTML resource skipped (" + (contentType || "unknown content-type") + ")";
+      const error = new Error(reason);
+      error.code = "NON_HTML_RESOURCE";
+      error.status = res.status;
+      error.contentType = contentType;
+      throw error;
+    }
     if(!res.ok) {
       const body = decodeText(await res.text().catch(() => "")).slice(0, 220);
       throw new Error("HTTP " + res.status + (body ? ": " + body : ""));
-    }
-    if(!isHtmlContentType(res.headers.get("content-type")||"")){
-      const error=new Error("Non-HTML resource skipped");
-      error.code="NON_HTML_RESOURCE";
-      throw error;
     }
     const bounded=await readBoundedHtmlBody(res,getHtmlByteLimit(target.hostname));
     return {...bounded,url:current};
@@ -459,7 +469,13 @@ async function scanOne(env,platform,sources){
     }catch(e){
       if(e?.code==="NON_HTML_RESOURCE"){
         nonHtmlSkipped++;
-        if(nonHtmlSkipDetails.length<8)nonHtmlSkipDetails.push({url:candidate.url,label:String(candidate.label||"").slice(0,100)});
+        if(nonHtmlSkipDetails.length<8)nonHtmlSkipDetails.push({
+          url:candidate.url,
+          label:String(candidate.label||"").slice(0,100),
+          status:Number(e.status)||null,
+          content_type:String(e.contentType||"").slice(0,100),
+          reason:String(e.message||"Non-HTML resource skipped").slice(0,180)
+        });
         continue;
       }
       failed++;
