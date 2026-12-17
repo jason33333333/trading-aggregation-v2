@@ -1,9 +1,19 @@
-name: Record deployment audit result
+name: Record automation audit result
 
 on:
   workflow_run:
     workflows:
       - Deploy main site to Cloudflare Workers
+      - Deploy news collector
+      - Deploy platform download link crawler
+      - Deploy platform profile research crawler
+      - AI autonomous quality audit and safe repair
+      - Collector runtime health audit
+      - Build
+      - Ingestion tests
+      - Public platform directory smoke
+      - Bootstrap approved engineering branch
+      - Archive operational audit events
     types:
       - completed
     branches:
@@ -13,7 +23,7 @@ permissions:
   contents: read
 
 jobs:
-  audit-deployment:
+  audit-automation:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -26,7 +36,7 @@ jobs:
         run: |
           if [[ -z "$SUPABASE_URL" || -z "$SUPABASE_SERVICE_ROLE_KEY" ]]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Deployment result was not copied to the central audit database: configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY." >> "$GITHUB_STEP_SUMMARY"
+            echo "Automation outcome was not copied to the central audit database: configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
@@ -38,6 +48,6 @@ jobs:
         if: steps.preflight.outputs.configured == 'true'
         with:
           node-version: 22
-      - name: Write deployment outcome to Supabase audit queue
+      - name: Write automation outcome to Supabase audit queue
         if: steps.preflight.outputs.configured == 'true'
         run: node scripts/audit-deployment-run.mjs
