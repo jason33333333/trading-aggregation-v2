@@ -38,9 +38,11 @@ if (mapping.prefix === "deployment" && process.env.GITHUB_TOKEN) {
 }
 const outcome = run.conclusion === "success"
   ? "success"
-  : mapping.prefix === "deployment" && deployStepSucceeded
+  : run.conclusion === "skipped"
     ? "partial"
-    : "failure";
+    : mapping.prefix === "deployment" && deployStepSucceeded
+      ? "partial"
+      : "failure";
 const eventType = `${mapping.prefix}.${outcome}`;
 const started = Date.parse(run.run_started_at || run.created_at);
 const finished = Date.parse(run.updated_at || new Date().toISOString());
@@ -74,7 +76,7 @@ const response = await fetch(`${base}/rest/v1/audit_events`, {
       conclusion: run.conclusion,
       deploy_step_succeeded: deployStepSucceeded,
     },
-    error_code: outcome === "success" ? null : outcome === "partial" ? "POST_DEPLOY_VALIDATION_FAILED" : String(run.conclusion).toUpperCase(),
+    error_code: outcome === "success" ? null : outcome === "partial" ? run.conclusion === "skipped" ? "WORKFLOW_SKIPPED" : "POST_DEPLOY_VALIDATION_FAILED" : String(run.conclusion).toUpperCase(),
   }),
 });
 if (!response.ok) {
