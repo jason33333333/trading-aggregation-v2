@@ -1,0 +1,88 @@
+import { createHmac } from "node:crypto";
+
+const required = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "AUDIT_GITHUB_TOKEN", "AUDIT_GITHUB_REPOSITORY", "AUDIT_ACTOR_SALT"];
+for (const name of required) {
+  if (!process.env[name]) throw new Error(`Missing required secret: ${name}`);
+}
+const supabase = process.env.SUPABASE_URL.replace(/\/$/, "");
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const githubToken = process.env.AUDIT_GITHUB_TOKEN;
+const archiveRepo = process.env.AUDIT_GITHUB_REPOSITORY;
+const actorSalt = process.env.AUDIT_ACTOR_SALT;
+
+async function request(url, init, attempts = 3) {
+  let last;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const response = await fetch(url, init);
+      if (response.ok) return response;
+      const body = await response.text();
+      if (response.status < 500 && response.status !== 409 && response.status !== 429) {
+        throw new Error(`HTTP ${response.status}: ${body.slice(0, 300)}`);
+      }
+      last = new Error(`HTTP ${response.status}: ${body.slice(0, 300)}`);
+    } catch (error) { last = error; }
+    await new Promise(resolve => setTimeout(resolve, 500 * (i + 1)));
+  }
+  throw last;
+}
+
+const dbHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" };
+const ghHeaders = { Accept: "application/vnd.github+json", Authorization: `Bearer ${githubToken}`, "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" };
+const rowsResponse = await request(`${supabase}/rest/v1/audit_events?archived_at=is.null&select=event_id,occurred_at,event_type,actor_id,actor_type,module,action,target_type,target_id,status,duration_ms,correlation_id,environment,metadata,error_code,error_summary&order=occurred_at.asc&limit=500`, { headers: dbHeaders });
+const rows = await rowsResponse.json();
+if (!Array.isArray(rows) || rows.length === 0) {
+  console.log("No pending audit events.");
+  process.exit(0);
+}
+
+const groups = new Map();
+for (const row of rows) {
+  const day = String(row.occurred_at).slice(0, 10);
+  const source = String(row.actor_type || "system").replace(/[^a-z0-9_-]/gi, "").toLowerCase();
+  const key = `${day}/${source}`;
+  const actor = row.actor_id ? createHmac("sha256", actorSalt).update(row.actor_id).digest("hex").slice(0, 24) : null;
+  const clean = {
+    event_id: row.event_id, occurred_at: row.occurred_at, event_type: row.event_type,
+    actor_type: row.actor_type, actor_ref: actor, module: row.module, action: row.action,
+    target_type: row.target_type, target_ref: row.target_id ? createHmac("sha256", actorSalt).update(String(row.target_id)).digest("hex").slice(0, 24) : null,
+    status: row.status, duration_ms: row.duration_ms, correlation_id: row.correlation_id,
+    environment: row.environment, metadata: {}, error_code: row.error_code,
+    error_summary: row.error_summary ? String(row.error_summary).replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, "[redacted-email]").slice(0, 240) : null
+  };
+  if (!groups.has(key)) groups.set(key, []);
+  groups.get(key).push({ id: row.event_id, clean });
+}
+
+for (const [key, entries] of groups) {
+  const path = `audit-logs/${key}.jsonl`;
+  const url = `https://api.github.com/repos/${archiveRepo}/contents/${path}`;
+  let sha;
+  let existing = "";
+  const get = await fetch(url, { headers: ghHeaders });
+  if (get.ok) {
+    const file = await get.json();
+    sha = file.sha;
+    existing = Buffer.from(file.content.replace(/\n/g, ""), "base64").toString("utf8");
+  } else if (get.status !== 404) {
+    throw new Error(`Cannot read archive ${path}: HTTP ${get.status}`);
+  }
+  const known = new Set(existing.split("\n").filter(Boolean).map(line => {
+    try { return JSON.parse(line).event_id; } catch { return ""; }
+  }));
+  const fresh = entries.filter(entry => !known.has(entry.id));
+  const appended = fresh.map(entry => JSON.stringify(entry.clean)).join("\n");
+  if (appended) {
+    const content = Buffer.from(existing + (existing && !existing.endsWith("\n") ? "\n" : "") + appended + "\n").toString("base64");
+    const body = { message: `audit: archive ${fresh.length} operational events for ${key}`, content, ...(sha ? { sha } : {}) };
+    await request(url, { method: "PUT", headers: ghHeaders, body: JSON.stringify(body) });
+  }
+}
+
+const ids = rows.map(row => row.event_id);
+const filter = encodeURIComponent(`in.(${ids.join(",")})`);
+await request(`${supabase}/rest/v1/audit_events?event_id=${filter}&archived_at=is.null`, {
+  method: "PATCH", headers: { ...dbHeaders, Prefer: "return=minimal" },
+  body: JSON.stringify({ archived_at: new Date().toISOString() })
+});
+console.log(`Archived ${rows.length} events across ${groups.size} daily/source files in private repository ${archiveRepo}.`);
