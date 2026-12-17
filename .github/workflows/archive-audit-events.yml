@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - feat/central-audit-logging
+      - fix/audit-archive-outcome
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -49,5 +49,16 @@ jobs:
             echo "All archive secrets are configured; destination privacy will be verified by the exporter." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Export sanitized audit events to private GitHub archive
+        id: export
         if: steps.preflight.outputs.configured == 'true'
         run: node scripts/archive-audit-events.mjs
+      - name: Record archive outcome in Supabase audit queue
+        if: always()
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          AUDIT_GITHUB_REPOSITORY: ${{ secrets.AUDIT_GITHUB_REPOSITORY }}
+          ARCHIVE_CONFIGURED: ${{ steps.preflight.outputs.configured }}
+          ARCHIVE_EXPORT_OUTCOME: ${{ steps.export.outcome }}
+        run: node scripts/audit-archive-outcome.mjs

@@ -13,7 +13,6 @@ on:
       - Ingestion tests
       - Public platform directory smoke
       - Bootstrap approved engineering branch
-      - Archive operational audit events
     types:
       - completed
     branches:
@@ -21,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   audit-automation:
@@ -29,6 +29,7 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Check audit database configuration
         id: preflight

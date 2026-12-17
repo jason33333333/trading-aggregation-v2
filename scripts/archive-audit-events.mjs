@@ -38,15 +38,18 @@ function sanitizeMetadata(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const safe = {};
   const numericKeys = new Set(["workflow_run_id", "document_count", "input_characters", "output_characters", "files_reviewed", "github_comment_id"]);
-  const stringKeys = new Set(["workflow_run_url", "head_sha", "workflow_name", "conclusion", "repository_commit", "plan_sha256"]);
+  const stringKeys = new Set(["workflow_run_url", "head_sha", "workflow_name", "conclusion", "repository_commit", "plan_sha256", "export_outcome"]);
+  const booleanKeys = new Set(["archive_configured", "deploy_step_succeeded"]);
   for (const [key, item] of Object.entries(value)) {
     if (numericKeys.has(key) && typeof item === "number" && Number.isFinite(item) && item >= 0) safe[key] = item;
+    if (booleanKeys.has(key) && typeof item === "boolean") safe[key] = item;
     if (!stringKeys.has(key) || typeof item !== "string" || item.length > 160) continue;
     if (key === "workflow_run_url" && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/[0-9]+$/.test(item)) safe[key] = item;
     if (["head_sha", "repository_commit"].includes(key) && /^[a-f0-9]{40,64}$/i.test(item)) safe[key] = item;
     if (key === "plan_sha256" && /^[a-f0-9]{64}$/i.test(item)) safe[key] = item;
     if (key === "workflow_name" && /^[A-Za-z0-9 _.-]{1,120}$/.test(item)) safe[key] = item;
     if (key === "conclusion" && ["success", "failure", "cancelled", "timed_out", "skipped"].includes(item)) safe[key] = item;
+    if (key === "export_outcome" && ["success", "failure", "skipped"].includes(item)) safe[key] = item;
   }
   return safe;
 }
