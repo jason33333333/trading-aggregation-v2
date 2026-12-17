@@ -622,3 +622,14 @@ test("skipped worker execution is recorded as partial rather than success", asyn
   globalThis.fetch=originalFetch;
  }
 });
+
+test("failed resumable regulator sources respect the one-hour retry cooldown",async()=>{
+ const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-17T07:15:00Z");
+ const rows=selectDueRegulatorSources([
+  {source_key:"cysec-recent-failure",lookup_method:"cysec_investment_firms_html",discovery_offset:20130,last_scan_status:"failed",last_checked_at:"2026-12-17T06:45:40Z"},
+  {source_key:"cysec-retry-due",lookup_method:"cysec_investment_firms_html",discovery_offset:20130,last_scan_status:"failed",last_checked_at:"2026-12-17T06:00:00Z"},
+  {source_key:"cysec-success-cursor",lookup_method:"cysec_investment_firms_html",discovery_offset:30,last_scan_status:"success",last_checked_at:"2026-12-17T07:14:00Z"}
+ ],now);
+ assert.deepEqual(rows.map(x=>x.source_key),["cysec-retry-due","cysec-success-cursor"]);
+});
