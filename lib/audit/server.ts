@@ -1,3 +1,5 @@
+import "server-only";
+
 type AuditStatus = "started" | "success" | "failure" | "partial";
 type AuditActor = "user" | "admin" | "moderator";
 
