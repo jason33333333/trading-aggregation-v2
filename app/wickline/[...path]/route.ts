@@ -35,7 +35,7 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
     if (!wicklineHtmlBase64) {
       return new Response("Wickline HTML data is unavailable", { status: 503, headers: { "Cache-Control": "no-store" } });
     }
-    const source = "export const wicklineHtmlBase64 = " + JSON.stringify(wicklineHtmlBase64) + ";\\n";
+    const source = "export const wicklineHtmlBase64 = " + JSON.stringify(wicklineHtmlBase64) + ";";
     return new Response(request.method === "HEAD" ? null : source, {
       status: 200,
       headers: {
