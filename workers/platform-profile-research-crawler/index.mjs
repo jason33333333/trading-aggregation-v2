@@ -108,6 +108,11 @@ export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIV
 export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=DAILY_SCAN_AGE_MS) {
   return [...(sources||[])].filter(source=>{
     if(source.lookup_method==="manual_verification_required")return false;
+    const checkedAt=source.last_checked_at?Date.parse(source.last_checked_at):NaN;
+    const retryAge=source.last_scan_status==="failed"?FAILED_REGULATOR_RETRY_AGE_MS:minimumAgeMs;
+    // A resumable cursor must not bypass the failure cooldown. Otherwise one
+    // unavailable register is selected on every 15-minute run and starves peers.
+    if(source.last_scan_status==="failed"&&Number.isFinite(checkedAt)&&nowMs-checkedAt<retryAge)return false;
     const adapterCursor=Math.max(0,Number(source.adapter_cursor)||0);
     const adapterTotal=Math.max(0,Number(source.adapter_total)||0);
     const cysecCursor=source.lookup_method==="cysec_investment_firms_html"&&Math.max(0,Number(source.discovery_offset)||0)>0;
@@ -116,9 +121,7 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     // BaFin uses a resumable letter/page/row cursor, not a reliable total-record count.
     if(source.lookup_method==="bafin_company_database"&&adapterCursor>0)return true;
     if(source.last_scan_status==="never_scanned"||!source.last_checked_at)return true;
-    const checkedAt=Date.parse(source.last_checked_at);
     if(!Number.isFinite(checkedAt))return true;
-    const retryAge=source.last_scan_status==="failed"?FAILED_REGULATOR_RETRY_AGE_MS:minimumAgeMs;
     return nowMs-checkedAt>=retryAge;
   }).sort((a,b)=>{
     const sfcInitial=source=>source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned";
@@ -1493,17 +1496,13 @@ async function run(env, progress = async () => false){
     await progress("scan_regulator_sources","started");
     const runNow=Date.now();
     const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources,runNow,DAILY_SCAN_AGE_MS);
-    const hasResumableRegulatorSource=dueRegulatorSources.some(source=>
-      (Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
-      (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
-      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||
-      (source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned"));
+    // One official register per 15-minute run is sufficient for the daily
+    // capacity and keeps slow external registries from monopolizing execution.
     const regulatorSourceBatchSize=dueRegulatorSources.length
-      ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY),hasResumableRegulatorSource?2:1))
+      ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY)))
       :0;
     const regulatorSources=selectRegulatorSourceBatch(dueRegulatorSources,regulatorSourceBatchSize);
-    const regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources,progress):[];
-    await progress("scan_regulator_sources",regulatorSourceResults.some(item=>!item.ok)?"partial":"success");
+    let regulatorSourceResults=[];
     await progress("load_scan_state","started");
     let stateRows=[],stateAvailable=true;
     try {
@@ -1545,6 +1544,11 @@ async function run(env, progress = async () => false){
     }
     await Promise.all(Array.from({length:Math.min(PLATFORM_SCAN_CONCURRENCY,rows.length)},()=>scanWorker()));
     await progress("scan_platforms",results.some(item=>!item.ok||item.failed>0)?"partial":"success");
+    // Platform profile collection is the primary catalogue function. Run it
+    // before external regulator adapters so a slow registry cannot starve it.
+    await progress("scan_regulator_sources","started");
+    regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources,progress):[];
+    await progress("scan_regulator_sources",regulatorSourceResults.some(item=>!item.ok)?"partial":"success");
     await progress("finalize_history","started");
     const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
     const candidatesAdded=results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0)+regulatorSourceResults.reduce((n,x)=>n+(x.candidates_added||0),0);
