@@ -631,6 +631,26 @@ jobs:
           echo "Wickline /entry.html returned HTTP 200 with text/html and the expected document title."
           rm -f "$BODY" "$HEADERS"
 
+      - name: Verify regulatory candidate review route is private
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://trading-aggregation-v2.bruno19353883732.workers.dev";
+          const response = await fetch(base + "/admin/platform-regulatory-candidates", {
+            redirect: "manual",
+            headers: { "Accept": "text/html", "Cache-Control": "no-cache" },
+            signal: AbortSignal.timeout(15000),
+          });
+          const location = response.headers.get("location") || "";
+          let redirectPath = "";
+          try { redirectPath = location ? new URL(location, base).pathname : ""; } catch {}
+          if (![302, 303, 307, 308].includes(response.status) || redirectPath !== "/login") {
+            const body = (await response.text()).slice(0, 500);
+            throw new Error("Private admin route must redirect anonymous visitors to /login; received HTTP " + response.status + ", location=" + location + ", body=" + body);
+          }
+          console.log("Anonymous admin access correctly redirected to /login (HTTP " + response.status + ").");
+          NODE
+
       - name: Verify legacy Wickline API compatibility routes
         if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
         run: |
