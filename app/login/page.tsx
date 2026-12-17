@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { HumanVerification } from "@/components/HumanVerification";
+import { recordAuditEvent } from "@/lib/audit/client";
 
 export default function Login() {
   const router = useRouter();
@@ -36,6 +37,7 @@ export default function Login() {
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } });
         if (error) throw error;
+        await recordAuditEvent({ eventType: "auth.login", module: "auth", action: "login", status: "success" });
         setMessage("登录成功，正在进入交易聚合…");
         router.push("/");
         router.refresh();
