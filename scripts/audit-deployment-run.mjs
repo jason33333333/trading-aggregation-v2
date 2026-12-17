@@ -17,7 +17,6 @@ const workflowMap = {
   "Ingestion tests": { prefix: "task.ingestion_tests", module: "ingestion_tests", targetType: "github_actions_workflow", targetId: "ingestion-tests" },
   "Public platform directory smoke": { prefix: "task.public_directory_smoke", module: "public_directory_smoke", targetType: "github_actions_workflow", targetId: "public-directory-smoke" },
   "Bootstrap approved engineering branch": { prefix: "task.copilot_branch_bootstrap", module: "copilot_branch_bootstrap", targetType: "github_actions_workflow", targetId: "copilot-branch-bootstrap" },
-  "Archive operational audit events": { prefix: "task.audit_archive", module: "audit_archive", targetType: "github_actions_workflow", targetId: "archive-audit-events" },
 };
 const mapping = workflowMap[run.name];
 if (!mapping) throw new Error("Workflow is not in the audit allowlist.");
