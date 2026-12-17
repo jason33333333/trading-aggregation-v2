@@ -7,6 +7,7 @@ const header = await readFile(new URL("../components/Header.tsx", import.meta.ur
 const exporter = await readFile(new URL("../scripts/archive-audit-events.mjs", import.meta.url), "utf8");
 const migration = await readFile(new URL("../supabase/migrations/20261217090000_central_audit_events.sql", import.meta.url), "utf8");
 const deploymentAudit = await readFile(new URL("../scripts/audit-deployment-run.mjs", import.meta.url), "utf8");
+const serverAudit = await readFile(new URL("../lib/audit/server.ts", import.meta.url), "utf8");
 
 test("auth audit client sends a verified bearer token and minimal event", () => {
   assert.match(client, /Authorization:/);
@@ -42,7 +43,7 @@ test("deployment audit writes outcome, duration and run correlation without secr
   assert.doesNotMatch(deploymentAudit, /process\.env\.(?:PASSWORD|TOKEN|COOKIE)/);
 });
 
-test("audit queue denies anonymous access and restricts inserts to own actor", () => {
+test("server audit helper redacts sensitive metadata keys and records status/duration", () => {\n  assert.match(serverAudit, /BLOCKED_METADATA_KEY/);\n  assert.match(serverAudit, /duration_ms: /);\n  assert.match(serverAudit, /status: event.status/);\n});\n\ntest("audit queue denies anonymous access and restricts inserts to own actor", () => {
   assert.match(migration, /enable row level security/i);
   assert.match(migration, /revoke all on public\.audit_events from anon, authenticated/i);
   assert.match(migration, /actor_id = \(select auth\.uid\(\)\)/i);
