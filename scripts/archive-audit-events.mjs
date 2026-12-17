@@ -39,7 +39,7 @@ function sanitizeMetadata(value) {
   const safe = {};
   const numericKeys = new Set(["workflow_run_id", "document_count", "input_characters", "output_characters", "files_reviewed", "github_comment_id"]);
   const stringKeys = new Set(["workflow_run_url", "head_sha", "workflow_name", "conclusion", "repository_commit", "plan_sha256", "export_outcome"]);
-  const booleanKeys = new Set(["archive_configured"]);
+  const booleanKeys = new Set(["archive_configured", "deploy_step_succeeded"]);
   for (const [key, item] of Object.entries(value)) {
     if (numericKeys.has(key) && typeof item === "number" && Number.isFinite(item) && item >= 0) safe[key] = item;
     if (booleanKeys.has(key) && typeof item === "boolean") safe[key] = item;
