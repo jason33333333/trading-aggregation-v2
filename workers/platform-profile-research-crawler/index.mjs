@@ -71,6 +71,9 @@ export function isOfficialHost(host, officialHost) {
   const h=rootHost(host), o=rootHost(officialHost);
   return h===o||h.endsWith("."+o);
 }
+export function getHtmlByteLimit(host) {
+  return isOfficialHost(host, "cysec.gov.cy") ? 5_000_000 : MAX_HTML_BYTES;
+}
 export function getAiExtractionStatus({aiAvailable=true,aiError=false,platformResults=[],regulatorResults=[]}={}) {
   if(!aiAvailable)return "ai_binding_unavailable";
   if(aiError)return "partial";
@@ -231,7 +234,7 @@ async function readHtml(url,officialHost) {
     const reader=res.body?.getReader();if(!reader)throw new Error("Empty response");
     const chunks=[];let total=0;
     while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;
-      const maxBytes=isOfficialHost(target.hostname,"cysec.gov.cy")?5_000_000:MAX_HTML_BYTES;
+      const maxBytes=getHtmlByteLimit(target.hostname);
       if(total>maxBytes){await reader.cancel();throw new Error("HTML size limit exceeded ("+maxBytes+" byte safety cap)");}
       chunks.push(value);
     }
