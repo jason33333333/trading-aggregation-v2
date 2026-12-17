@@ -7,6 +7,7 @@ const header = await readFile(new URL("../components/Header.tsx", import.meta.ur
 const exporter = await readFile(new URL("../scripts/archive-audit-events.mjs", import.meta.url), "utf8");
 const migration = await readFile(new URL("../supabase/migrations/20261217090000_central_audit_events.sql", import.meta.url), "utf8");
 const contentMutationMigration = await readFile(new URL("../supabase/migrations/20261217091500_audit_content_mutations.sql", import.meta.url), "utf8");
+const profileMigration = await readFile(new URL("../supabase/migrations/20261217092000_audit_profile_privilege_changes.sql", import.meta.url), "utf8");
 const deploymentAudit = await readFile(new URL("../scripts/audit-deployment-run.mjs", import.meta.url), "utf8");
 const serverAudit = await readFile(new URL("../lib/audit/server.ts", import.meta.url), "utf8");
 const batchWorkspace = await readFile(new URL("../app/api/admin/batch-workspace/route.ts", import.meta.url), "utf8");
