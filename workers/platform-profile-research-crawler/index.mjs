@@ -1391,13 +1391,18 @@ async function scanOfficialRegulatorSource(env,source){
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
     ok:true,candidates_received:candidatesReceived,candidates_added:candidatesAdded,public_platforms_added:publicPlatformsAdded,ai_status:aiStatus};
 }
-async function scanOfficialRegulatorSources(env,sources){
+async function scanOfficialRegulatorSources(env,sources,progress=async()=>false){
   const results=new Array(sources.length);
   let cursor=0;
   async function worker(){
     while(cursor<sources.length){
       const index=cursor++,source=sources[index];
-      try{results[index]=await scanOfficialRegulatorSource(env,source);}
+      const phase="regulator_"+String(source.source_key||"unknown").toLowerCase().replace(/[^a-z0-9_-]/g,"_").slice(0,48);
+      await progress(phase,"started");
+      try{
+        results[index]=await scanOfficialRegulatorSource(env,source);
+        await progress(phase,results[index]?.ok===false?"partial":"success");
+      }
       catch(error){
         const errorText=String(error.message||error).slice(0,500);
         try{
@@ -1411,6 +1416,7 @@ async function scanOfficialRegulatorSources(env,sources){
         }
         results[index]={source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
           ok:false,error:errorText,candidates_received:0,candidates_added:0,public_platforms_added:0};
+        await progress(phase,"failure");
       }
     }
   }
@@ -1480,7 +1486,7 @@ async function run(env, progress = async () => false){
       ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY),hasResumableRegulatorSource?2:1))
       :0;
     const regulatorSources=selectRegulatorSourceBatch(dueRegulatorSources,regulatorSourceBatchSize);
-    const regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources):[];
+    const regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources,progress):[];
     await progress("scan_regulator_sources",regulatorSourceResults.some(item=>!item.ok)?"partial":"success");
     await progress("load_scan_state","started");
     let stateRows=[],stateAvailable=true;
