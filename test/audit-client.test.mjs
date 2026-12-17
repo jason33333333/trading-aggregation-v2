@@ -6,6 +6,7 @@ const route = await readFile(new URL("../app/api/audit-events/route.ts", import.
 const header = await readFile(new URL("../components/Header.tsx", import.meta.url), "utf8");
 const exporter = await readFile(new URL("../scripts/archive-audit-events.mjs", import.meta.url), "utf8");
 const migration = await readFile(new URL("../supabase/migrations/20261217090000_central_audit_events.sql", import.meta.url), "utf8");
+const deploymentAudit = await readFile(new URL("../scripts/audit-deployment-run.mjs", import.meta.url), "utf8");
 test("auth audit client sends a verified bearer token and minimal event", () => {
   assert.match(client, /Authorization:/);
   assert.match(client, /accessToken/);
@@ -28,7 +29,7 @@ test("archive reads pending events and only archives to private GitHub", () => {
   assert.match(exporter, /audit-logs\/\$\{year\}\/\$\{month\}\/\$\{date\}/);
   assert.doesNotMatch(exporter, /error_summary:/);
 });
-test("audit queue denies anonymous access and restricts inserts to own actor", () => {
+test("deployment audit writes outcome, duration and run correlation without secrets", () => {\n  assert.match(deploymentAudit, /deployment\\.success/);\n  assert.match(deploymentAudit, /deployment\\.failure/);\n  assert.match(deploymentAudit, /workflow_run_id: run\\.id/);\n  assert.match(deploymentAudit, /duration_ms: duration/);\n  assert.doesNotMatch(deploymentAudit, /process\\.env\\.(?:PASSWORD|TOKEN|COOKIE)/);\n});\ntest("audit queue denies anonymous access and restricts inserts to own actor", () => {
   assert.match(migration, /enable row level security/i);
   assert.match(migration, /revoke all on public\.audit_events from anon, authenticated/i);
   assert.match(migration, /actor_id = \(select auth\.uid\(\)\)/i);
