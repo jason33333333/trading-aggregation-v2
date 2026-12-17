@@ -1,0 +1,162 @@
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+
+const PAGE_SIZE = 50;
+const decisions = ["accepted", "rejected", "duplicate"] as const;
+
+async function requireStaff() {
+  const db = await createClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) redirect("/login");
+  const { data: profile } = await db.from("profiles")
+    .select("role,account_status").eq("id", user.id).maybeSingle();
+  if (!profile || !["admin", "moderator"].includes(profile.role) || profile.account_status !== "active") {
+    redirect("/platforms");
+  }
+  return { db, user };
+}
+
+async function reviewCandidate(formData: FormData) {
+  "use server";
+  const { db, user } = await requireStaff();
+  const id = String(formData.get("candidate_id") || "").trim();
+  const decision = String(formData.get("decision") || "");
+  if (!id || !decisions.includes(decision as typeof decisions[number])) {
+    redirect("/admin/platform-regulatory-candidates?result=invalid");
+  }
+
+  const { data, error } = await db.from("platform_regulatory_discovery_candidates")
+    .update({ candidate_status: decision, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("candidate_status", "pending_review")
+    .select("id,source_key,candidate_name")
+    .maybeSingle();
+
+  if (error) {
+    console.error("[regulatory candidate review] update failed", { code: error.code, message: error.message });
+    redirect("/admin/platform-regulatory-candidates?result=save_error");
+  }
+  if (!data) redirect("/admin/platform-regulatory-candidates?result=stale");
+
+  // The database trigger writes the authoritative status-change audit event.
+  // This metadata-only admin log is supplemental and contains no personal data.
+  const { error: auditError } = await db.from("admin_audit_logs").insert({
+    actor_id: user.id,
+    action: "regulatory_discovery_candidate_reviewed",
+    target_type: "platform_regulatory_discovery_candidate",
+    target_id: id,
+    details: { source_key: data.source_key, decision, candidate_name: String(data.candidate_name).slice(0, 160) }
+  });
+  if (auditError) {
+    console.error("[regulatory candidate review] supplemental admin log failed", { code: auditError.code });
+  }
+
+  revalidatePath("/admin/platform-regulatory-candidates");
+  revalidatePath("/admin/platform-regulatory");
+  redirect("/admin/platform-regulatory-candidates?result=" + decision);
+}
+
+export default async function RegulatoryCandidateReviewPage({
+  searchParams
+}: {
+  searchParams: Promise<{ q?: string; source?: string; page?: string; result?: string }>;
+}) {
+  const { db } = await requireStaff();
+  const params = await searchParams;
+  const q = String(params.q || "").trim().slice(0, 120);
+  const source = String(params.source || "").trim().slice(0, 100);
+  const requestedPage = Number.parseInt(String(params.page || "1"), 10);
+  const page = Number.isFinite(requestedPage) ? Math.max(1, Math.min(10000, requestedPage)) : 1;
+  const offset = (page - 1) * PAGE_SIZE;
+
+  let candidateQuery = db.from("platform_regulatory_discovery_candidates")
+    .select("id,source_key,regulator_name,jurisdiction,candidate_name,legal_entity_name,registration_number,permitted_activities,evidence_quote,source_url,candidate_status,first_seen_at,last_seen_at,platform_name,licence_date", { count: "exact" })
+    .eq("candidate_status", "pending_review")
+    .order("last_seen_at", { ascending: false })
+    .range(offset, offset + PAGE_SIZE - 1);
+  if (q) candidateQuery = candidateQuery.ilike("candidate_name", "%" + q + "%");
+  if (source) candidateQuery = candidateQuery.eq("source_key", source);
+
+  const [{ data: candidates, error, count }, { data: sources, error: sourceError }] = await Promise.all([
+    candidateQuery,
+    db.from("platform_regulatory_sources").select("source_key,regulator_name").order("regulator_name")
+  ]);
+
+  const pendingCountQuery = await db.from("platform_regulatory_discovery_candidates")
+    .select("id", { count: "exact", head: true }).eq("candidate_status", "pending_review");
+  const pendingCount = pendingCountQuery.count ?? count ?? 0;
+  const pageCount = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));
+  const messages: Record<string, string> = {
+    accepted: "已接受该监管候选线索。注意：接受候选不等于平台已核验或已公开。",
+    rejected: "已将该候选标记为不采纳。",
+    duplicate: "已将该候选标记为重复项。",
+    invalid: "提交无效，请刷新后重试。",
+    stale: "该候选已被其他审核操作处理，请刷新列表。",
+    save_error: "候选状态更新失败，请检查权限和数据库日志。"
+  };
+
+  return <main className="container content-page">
+    <p><a href="/admin">← 返回管理控制台</a> · <a href="/admin/platform-regulatory">监管登记核验 →</a></p>
+    <div className="admin-heading">
+      <div>
+        <span className="section-kicker">REGULATORY DISCOVERY REVIEW</span>
+        <h1>监管发现候选复核</h1>
+        <p className="muted">逐条判断监管数据源发现的法律实体是否值得进入平台档案流程。所有决定都会写入数据库审计记录。</p>
+      </div>
+      <span className="tag">授权人员专用</span>
+    </div>
+    {params.result && messages[params.result] && <div className="notice" role="status">{messages[params.result]}</div>}
+    <section className="grid">
+      <article className="card"><p className="muted">待复核候选总数</p><h2>{pendingCount.toLocaleString("en-US")}</h2></article>
+      <article className="card"><p className="muted">当前筛选结果</p><h2>{(count ?? 0).toLocaleString("en-US")}</h2></article>
+      <article className="card"><p className="muted">每页显示</p><h2>{PAGE_SIZE}</h2></article>
+    </section>
+    <div className="notice">
+      <strong>审核边界：</strong>“接受候选”只表示该实体值得继续核验，不会自动创建平台档案、确认牌照有效或公开发布。
+      必须另行核对官方登记原文、法律实体、授权活动、牌照状态及其是否实际提供交易服务。资产管理、银行、投资顾问等机构不能仅凭名称自动归类为交易平台。
+    </div>
+    <section className="card">
+      <h2>筛选候选</h2>
+      {sourceError && <div className="notice">监管来源列表读取失败：{sourceError.message}</div>}
+      <form method="get" className="form">
+        <label>候选名称搜索<input name="q" defaultValue={q} maxLength={120} placeholder="按候选法律实体名称搜索" /></label>
+        <label>监管来源<select name="source" defaultValue={source}>
+          <option value="">全部监管来源</option>
+          {(sources ?? []).map(item => <option key={item.source_key} value={item.source_key}>{item.regulator_name} · {item.source_key}</option>)}
+        </select></label>
+        <button className="btn" type="submit">筛选</button>
+        <a className="btn secondary" href="/admin/platform-regulatory-candidates">清除筛选</a>
+      </form>
+    </section>
+    {error && <div className="notice">候选队列读取失败：{error.message}</div>}
+    {!error && (!candidates || candidates.length === 0) && <div className="notice">当前筛选条件下没有待复核候选。</div>}
+    <section className="grid">
+      {(candidates ?? []).map(candidate => <article className="card" key={candidate.id}>
+        <span className="tag">{candidate.jurisdiction} · {candidate.source_key}</span>
+        <h3>{candidate.candidate_name}</h3>
+        {candidate.platform_name && <p><strong>可能对应品牌：</strong>{candidate.platform_name}</p>}
+        <p><strong>法律实体：</strong>{candidate.legal_entity_name || "尚未单独识别"}</p>
+        <p><strong>监管机构：</strong>{candidate.regulator_name} · <strong>登记编号：</strong>{candidate.registration_number || "未提供"}</p>
+        {candidate.licence_date && <p><strong>登记/牌照日期：</strong>{candidate.licence_date}</p>}
+        <p><strong>许可活动：</strong>{candidate.permitted_activities || "来源未提供结构化许可活动"}</p>
+        <blockquote>{candidate.evidence_quote || "来源未提供摘录，请打开原始登记链接核对。"}</blockquote>
+        <p><a href={candidate.source_url} target="_blank" rel="noreferrer">打开官方来源原文 ↗</a></p>
+        <p className="muted">首次发现：{new Date(candidate.first_seen_at).toLocaleString("zh-CN")} · 最近发现：{new Date(candidate.last_seen_at).toLocaleString("zh-CN")}</p>
+        <form action={reviewCandidate} className="form">
+          <input type="hidden" name="candidate_id" value={candidate.id} />
+          <div className="actions">
+            <button className="btn" name="decision" value="accepted">接受候选，进入后续核验</button>
+            <button className="btn secondary" name="decision" value="duplicate">标记重复</button>
+            <button className="btn secondary" name="decision" value="rejected">不采纳</button>
+          </div>
+        </form>
+      </article>)}
+    </section>
+    <nav className="actions" aria-label="候选分页">
+      {page > 1 && <a className="btn secondary" href={"/admin/platform-regulatory-candidates?" + new URLSearchParams({ ...(q ? { q } : {}), ...(source ? { source } : {}), page: String(page - 1) })}>上一页</a>}
+      <span className="muted">第 {page} / {pageCount} 页</span>
+      {page < pageCount && <a className="btn secondary" href={"/admin/platform-regulatory-candidates?" + new URLSearchParams({ ...(q ? { q } : {}), ...(source ? { source } : {}), page: String(page + 1) })}>下一页</a>}
+    </nav>
+  </main>;
+}
