@@ -48,6 +48,10 @@ jobs:
           # Dereference symlinks throughout the upstream public tree. Wrangler uploads regular assets;
           # preserving source symlinks can leave imported JS modules missing at the deployed edge.
           cp -RL .upstream/wickline/public/. public/wickline/
+          # Materialize the upstream favicon explicitly so the final Workers asset manifest contains it.
+          test -s .upstream/wickline/public/favicon.svg
+          cp -L .upstream/wickline/public/favicon.svg public/wickline/favicon.svg
+          test -s public/wickline/favicon.svg
           test -s public/wickline/js/lang/fr.js
           # Ensure the community module is materialized as a regular asset; preserve no symlink.
           test -s .upstream/wickline/public/js/community.js
@@ -413,6 +417,17 @@ jobs:
             echo "GitHub Issues integration token not configured; handoff endpoint will remain disabled."
           fi
 
+      - name: Configure runtime Turnstile site key
+        env:
+          TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          test -n "$TURNSTILE_SITE_KEY" || { echo "::error::Missing Turnstile public site key; refusing to deploy auth without verification."; exit 1; }
+          printf '%s' "$TURNSTILE_SITE_KEY" | npx wrangler secret put NEXT_PUBLIC_TURNSTILE_SITE_KEY --name trading-aggregation-v2
+          echo "Configured the Turnstile site key in the Worker runtime as well as the build environment."
+
       - name: Build Next.js application
         run: npx opennextjs-cloudflare build
         env:
@@ -432,6 +447,8 @@ jobs:
           test -s .open-next/assets/wickline/entry.html
           cp -L public/wickline/js/entry-html-data.js .open-next/assets/wickline/js/entry-html-data.js
           test -s .open-next/assets/wickline/js/entry-html-data.js
+          cp -L public/wickline/favicon.svg .open-next/assets/wickline/favicon.svg
+          test -s .open-next/assets/wickline/favicon.svg
           grep -q 'export const wicklineHtmlBase64' .open-next/assets/wickline/js/entry-html-data.js
           test -s .open-next/assets/wickline/js/app.js
           test -s public/wickline/js/community.js
@@ -782,14 +799,29 @@ jobs:
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           for path in "/icon.svg" "/wickline/favicon.svg"; do
             body="$(mktemp)"
-            status="$(curl --silent --show-error --location --max-time 20 -o "$body" -w '%{http_code}' "$BASE_URL$path" || true)"
+            status="000"
+            attempt=1
+            # Allow a bounded 90-second edge propagation window after Worker deployment.
+            # The SVG body assertion remains strict; a persistent 404 is still a failure.
+            while [ "$attempt" -le 18 ]; do
+              probe_url="$BASE_URL$path?__ta_favicon_probe=$attempt-$(date +%s)"
+              status="$(curl --silent --show-error --location --max-time 20 -H 'Cache-Control: no-cache' -o "$body" -w '%{http_code}' "$probe_url" || true)"
+              if [ "$status" = "200" ] && [ -s "$body" ] && grep -qi '<svg' "$body"; then
+                break
+              fi
+              if [ "$attempt" -lt 18 ]; then
+                echo "Attempt $attempt/18: favicon $path not ready (HTTP $status or invalid SVG); waiting 5 seconds."
+                sleep 5
+              fi
+              attempt=$((attempt + 1))
+            done
             if [ "$status" != "200" ] || [ ! -s "$body" ] || ! grep -qi '<svg' "$body"; then
-              echo "::error::Favicon asset $path failed validation (HTTP $status)."
+              echo "::error::Favicon asset $path failed strict SVG validation after 18 attempts (HTTP $status)."
               head -c 1000 "$body"
               rm -f "$body"
               exit 1
             fi
-            echo "Verified SVG favicon $path (HTTP 200)."
+            echo "Verified SVG favicon $path (HTTP 200) after $attempt attempt(s)."
             rm -f "$body"
           done
 
@@ -802,16 +834,33 @@ jobs:
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           html="$(mktemp)"
           trap 'rm -f "$html"' EXIT
-          status="$(curl --silent --show-error --location --retry 12 --retry-delay 5 --retry-all-errors -o "$html" -w '%{http_code}' "$BASE_URL/login")"
+          status="000"
+          attempt=1
+          marker_ready=0
+          # Retry both transient HTTP errors and stale edge HTML for up to 60 seconds.
+          # A missing sitekey marker after the window remains a hard failure.
+          while [ "$attempt" -le 12 ]; do
+            probe_url="$BASE_URL/login?__ta_turnstile_probe=$attempt-$(date +%s)"
+            status="$(curl --silent --show-error --location --max-time 20 -H 'Cache-Control: no-cache' --retry 1 --retry-delay 2 --retry-all-errors -o "$html" -w '%{http_code}' "$probe_url" || true)"
+            if [ "$status" = "200" ] && grep -q 'data-turnstile-sitekey-present="true"' "$html"; then
+              marker_ready=1
+              break
+            fi
+            if [ "$attempt" -lt 12 ]; then
+              echo "Attempt $attempt/12: /login not Turnstile-ready (HTTP $status); waiting 5 seconds for edge propagation."
+              sleep 5
+            fi
+            attempt=$((attempt + 1))
+          done
           if [ "$status" != "200" ]; then
-            echo "::error::Login page returned HTTP $status after deployment."
+            echo "::error::Login page returned HTTP $status after 12 attempts."
             exit 1
           fi
-          if ! grep -q 'data-turnstile-sitekey-present="true"' "$html"; then
+          if [ "$marker_ready" -ne 1 ]; then
             if grep -q 'data-turnstile-sitekey-present="false"' "$html"; then
-              echo "::error::Live /login rendered the missing-sitekey fallback. The deployed Worker is not serving the expected Turnstile-enabled login bundle."
+              echo "::error::Live /login rendered the missing-sitekey fallback after 12 attempts. The deployed Worker runtime is not serving the expected Turnstile-enabled login bundle."
             else
-              echo "::error::Live /login did not expose the expected Turnstile component marker."
+              echo "::error::Live /login did not expose the expected Turnstile component marker after 12 attempts."
             fi
             exit 1
           fi

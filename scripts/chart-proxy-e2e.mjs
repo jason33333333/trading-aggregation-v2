@@ -284,7 +284,11 @@ try {
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\n### Chart-proxy E2E report\n```json\n' + JSON.stringify({ ...report, failures }, null, 2) + '\n```\n');
 console.log(JSON.stringify(report, null, 2));
 if (failures.length) {
-  console.error('E2E FAILURES: ' + failures.join(', '));
+  const summary = 'E2E FAILURES: ' + failures.join(', ');
+  // Surface a concise failure list in the GitHub check-run annotations API;
+  // keep the complete per-symbol diagnostics in the step summary and raw log.
+  console.log('::error title=Chart-proxy E2E failed::' + summary);
+  console.error(summary);
   process.exit(1);
 }
 console.log('E2E PASSED: all isolated symbols and endpoint probes healthy.');
