@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: audit-log-archive
@@ -26,29 +26,31 @@ jobs:
       AUDIT_GITHUB_TOKEN: ${{ secrets.AUDIT_GITHUB_TOKEN }}
       AUDIT_GITHUB_REPOSITORY: ${{ secrets.AUDIT_GITHUB_REPOSITORY }}
       AUDIT_ACTOR_SALT: ${{ secrets.AUDIT_ACTOR_SALT }}
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check private archive configuration
+      - name: Check audit archive configuration
         id: preflight
         shell: bash
         run: |
           missing=()
           [[ -n "$SUPABASE_URL" ]] || missing+=("SUPABASE_URL")
           [[ -n "$SUPABASE_SERVICE_ROLE_KEY" ]] || missing+=("SUPABASE_SERVICE_ROLE_KEY")
-          [[ -n "$AUDIT_GITHUB_TOKEN" ]] || missing+=("AUDIT_GITHUB_TOKEN")
-          [[ -n "$AUDIT_GITHUB_REPOSITORY" ]] || missing+=("AUDIT_GITHUB_REPOSITORY")
           [[ -n "$AUDIT_ACTOR_SALT" ]] || missing+=("AUDIT_ACTOR_SALT")
           if (( ${#missing[@]} > 0 )); then
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "Archive not run. Configure required Actions secrets: ${missing[*]}." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
-            echo "All archive secrets are configured; destination privacy will be verified by the exporter." >> "$GITHUB_STEP_SUMMARY"
+            destination="${AUDIT_GITHUB_REPOSITORY:-$GITHUB_REPOSITORY}"
+            echo "configured destination: $destination" >> "$GITHUB_STEP_SUMMARY"
+            echo "GitHub token: ${AUDIT_GITHUB_TOKEN:+custom token}${AUDIT_GITHUB_TOKEN:-workflow-scoped GITHUB_TOKEN}" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Export sanitized audit events to private GitHub archive
+      - name: Export sanitized audit events to GitHub archive
         id: export
         if: steps.preflight.outputs.configured == 'true'
         run: node scripts/archive-audit-events.mjs
