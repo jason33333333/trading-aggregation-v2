@@ -66,6 +66,8 @@ test("deployment audit writes outcome, duration and run correlation without secr
 test("deployment workflow validation failures are partial when deploy step succeeded", () => {
   assert.match(deploymentAudit, /deployStepSucceeded/);
   assert.match(deploymentAudit, /POST_DEPLOY_VALIDATION_FAILED/);
+  assert.match(deploymentAudit, /WORKFLOW_SKIPPED/);
+  assert.match(deploymentAudit, /run\.conclusion === "skipped"/);
   assert.match(deploymentAudit, /actions\/runs/);
 });
 
