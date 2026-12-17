@@ -74,8 +74,11 @@ export function Header() {
   async function signOut() {
     setSigningOut(true);
     const supabase = createClient();
-    await recordAuditEvent({ eventType: "auth.logout", module: "auth", action: "logout", status: "success" });
+    const { data: { session } } = await supabase.auth.getSession();
     const { error } = await supabase.auth.signOut();
+    if (!error) {
+      await recordAuditEvent({ eventType: "auth.logout", module: "auth", action: "logout", status: "success" }, session?.access_token ?? null);
+    }
     setSigningOut(false);
     if (!error) {
       setAccount({ loading: false, email: null, role: null, active: false });
