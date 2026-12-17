@@ -165,6 +165,7 @@ export default async function AdminPage({
       </div>
       <section className="admin-console-grid">
         <a className="admin-console-card" href="/admin/platforms"><span className="admin-console-icon">◎</span><span><b>全球交易平台档案</b><small>平台资料、官方来源证据与核验发布</small></span><i>↗</i></a>
+        <a className="admin-console-card" href="/admin/platform-classification"><span className="admin-console-icon">⌗</span><span><b>AI 市场分类审核</b><small>并排核对官网采集证据、AI 监管线索与市场分类</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/platform-regulatory"><span className="admin-console-icon">⌖</span><span><b>监管登记核验</b><small>按法律实体、司法辖区和官方登记编号逐条核验</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/platform-coverage"><span className="admin-console-icon">▤</span><span><b>平台资料完整度</b><small>按监管、费用、滑点及出入金证据查缺补漏</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/platform-research-runs"><span className="admin-console-icon">⌕</span><span><b>平台官网资料采集记录</b><small>每日扫描量、待核验证据新增量与失败详情</small></span><i>↗</i></a>
