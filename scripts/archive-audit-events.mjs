@@ -50,7 +50,7 @@ function sanitizeMetadata(value) {
   }
   return safe;
 }
-const rowsResponse = await request(`${supabase}/rest/v1/audit_events?archived_at=is.null&select=event_id,occurred_at,event_type,actor_id,actor_type,module,action,target_type,target_id,status,duration_ms,correlation_id,environment,error_code&order=occurred_at.asc&limit=500`, { headers: dbHeaders });
+const rowsResponse = await request(`${supabase}/rest/v1/audit_events?archived_at=is.null&select=event_id,occurred_at,event_type,actor_id,actor_type,module,action,target_type,target_id,status,duration_ms,correlation_id,environment,metadata,error_code&order=occurred_at.asc&limit=500`, { headers: dbHeaders });
 const rows = await rowsResponse.json();
 if (!Array.isArray(rows)) throw new Error("Supabase returned an invalid audit-event batch.");
 if (rows.length === 0) {
