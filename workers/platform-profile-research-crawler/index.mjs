@@ -223,6 +223,27 @@ async function fetchOfficialHtmlResponse(url) {
 export function isHtmlContentType(value) {
   return /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(String(value||"").trim());
 }
+export async function readBoundedHtmlBody(response,maxBytes=MAX_HTML_BYTES) {
+  const limit=Math.max(0,Math.floor(Number(maxBytes)||0));
+  const reader=response.body?.getReader();
+  if(!reader)throw new Error("Empty response");
+  const chunks=[];let total=0,truncated=false;
+  while(true){
+    const {done,value}=await reader.read();
+    if(done)break;
+    const remaining=limit-total;
+    if(value.byteLength>remaining){
+      if(remaining>0){chunks.push(value.subarray(0,remaining));total+=remaining;}
+      truncated=true;
+      try{await reader.cancel();}catch{}
+      break;
+    }
+    chunks.push(value);total+=value.byteLength;
+  }
+  const bytes=new Uint8Array(total);let offset=0;
+  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+  return {html:new TextDecoder().decode(bytes),truncated,bytesRead:total};
+}
 async function readHtml(url,officialHost) {
   let current=url;
   for(let hop=0;hop<=5;hop++){
@@ -246,15 +267,8 @@ async function readHtml(url,officialHost) {
       error.code="NON_HTML_RESOURCE";
       throw error;
     }
-    const reader=res.body?.getReader();if(!reader)throw new Error("Empty response");
-    const chunks=[];let total=0;
-    while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;
-      const maxBytes=getHtmlByteLimit(target.hostname);
-      if(total>maxBytes){await reader.cancel();throw new Error("HTML size limit exceeded ("+maxBytes+" byte safety cap)");}
-      chunks.push(value);
-    }
-    const bytes=new Uint8Array(total);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.byteLength;}
-    return {html:new TextDecoder().decode(bytes),url:current};
+    const bounded=await readBoundedHtmlBody(res,getHtmlByteLimit(target.hostname));
+    return {...bounded,url:current};
   }
   throw new Error("Redirect limit exceeded");
 }
@@ -408,9 +422,10 @@ async function scanOne(env,platform,sources){
   const home=await readHtml(base.href,base.hostname);
   const queue=extractCandidatePages(home.html,home.url,base.hostname);
   const queued=new Set(queue.map(x=>x.url)),seen=new Set([home.url]);
-  let captured=0,duplicates=0,failed=0,nonHtmlSkipped=0,index=0,attemptedPages=0;
+  let captured=0,duplicates=0,failed=0,nonHtmlSkipped=0,partialPages=home.truncated?1:0,index=0,attemptedPages=0;
   const failedPageDetails=[],nonHtmlSkipDetails=[];
-  const aiPages=[{url:home.url,title:"Official homepage",text:extractResearchText(home.html).slice(0,8000)}];
+  // Do not ask the model to infer regulatory facts from a truncated page.
+  const aiPages=home.truncated?[]:[{url:home.url,title:"Official homepage",text:extractResearchText(home.html).slice(0,8000)}];
   while(index<queue.length&&shouldAttemptCandidatePage(attemptedPages,MAX_PAGES)){
     const candidate=queue[index++];
     attemptedPages++;
@@ -418,8 +433,9 @@ async function scanOne(env,platform,sources){
       const page=await readHtml(candidate.url,base.hostname);
       if(seen.has(page.url))continue;
       seen.add(page.url);
+      if(page.truncated)partialPages++;
       const summary=summarizePage(page.html),type=classifyPage(page.url,candidate.label);
-      aiPages.push({url:page.url,title:summary.title||candidate.label||platform.name,text:extractResearchText(page.html).slice(0,8000)});
+      if(!page.truncated)aiPages.push({url:page.url,title:summary.title||candidate.label||platform.name,text:extractResearchText(page.html).slice(0,8000)});
       const title=(summary.title||candidate.label||platform.name).slice(0,240);
       const description=[summary.description,summary.excerpt].filter(Boolean).join(" | ").slice(0,1500);
       const q=new URLSearchParams({select:"id",platform_id:"eq."+platform.id,source_url:"eq."+page.url,limit:"1"});
@@ -428,8 +444,8 @@ async function scanOne(env,platform,sources){
         await db(env,"platform_evidence",{method:"POST",prefer:"return=minimal",body:{
           platform_id:platform.id,evidence_type:type,title:"待核验｜"+title,title_en:"Unverified source page | "+title,
           source_name:platform.name+" official website",source_url:page.url,
-          summary_zh:"自动采集的官网页面线索，尚未核验，不代表页面陈述已被独立证实。页面描述："+description,
-          summary_en:"Automatically collected official-site lead; not independently verified. Page description: "+description,
+          summary_zh:"自动采集的官网页面线索，尚未核验，不代表页面陈述已被独立证实。"+(page.truncated?"页面超过安全读取上限，仅分析已读取片段，需人工复核完整页面。":"")+"页面描述："+description,
+          summary_en:"Automatically collected official-site lead; not independently verified."+(page.truncated?" Page exceeded the bounded read limit; only the retrieved portion was analyzed and the full page requires review.":"")+" Page description: "+description,
           verification_status:"unverified",observed_at:new Date().toISOString()
         }});
         captured++;
@@ -458,7 +474,7 @@ async function scanOne(env,platform,sources){
   let aiResult={added:0,status:"not_run",candidates_received:0};
   try { aiResult=await researchRegulatoryCandidates(env,platform,aiPages,sources); }
   catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0,error:String(e.message||e).slice(0,240)}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
-  return {platform:platform.name,pages_seen:seen.size,pages_attempted:attemptedPages,evidence_added:captured,duplicates,failed,non_html_skipped:nonHtmlSkipped,non_html_skip_details:nonHtmlSkipDetails,failed_page_details:failedPageDetails,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
+  return {platform:platform.name,pages_seen:seen.size,pages_attempted:attemptedPages,evidence_added:captured,duplicates,failed,partial_pages:partialPages,non_html_skipped:nonHtmlSkipped,non_html_skip_details:nonHtmlSkipDetails,failed_page_details:failedPageDetails,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
 // Generic MiFID investment-firm status alone does not establish a stockbroker category.
 export function shouldPublishDiscoveredPlatform(activities){
@@ -1564,7 +1580,7 @@ async function run(env, progress = async () => false){
         if(stateAvailable) try {
           const now=new Date().toISOString();
           await db(env,"platform_profile_research_state?on_conflict=platform_id",{method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:{
-            platform_id:p.id,last_scanned_at:now,last_status:result.ok?(result.failed?"partial":"succeeded"):"failed",
+            platform_id:p.id,last_scanned_at:now,last_status:result.ok?(result.failed||result.partial_pages?"partial":"succeeded"):"failed",
             last_pages_seen:result.pages_seen||0,last_evidence_added:result.evidence_added||0,
             last_duplicates:result.duplicates||0,last_failed_pages:result.failed||0,updated_at:now
           }});
@@ -1572,21 +1588,21 @@ async function run(env, progress = async () => false){
       }
     }
     await Promise.all(Array.from({length:Math.min(PLATFORM_SCAN_CONCURRENCY,rows.length)},()=>scanWorker()));
-    await progress("scan_platforms",results.some(item=>!item.ok||item.failed>0)?"partial":"success");
+    await progress("scan_platforms",results.some(item=>!item.ok||item.failed>0||item.partial_pages>0)?"partial":"success");
     // Platform profile collection is the primary catalogue function. Run it
     // before external regulator adapters so a slow registry cannot starve it.
     await progress("scan_regulator_sources","started");
     regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources,progress):[];
     await progress("scan_regulator_sources",regulatorSourceResults.some(item=>!item.ok)?"partial":"success");
     await progress("finalize_history","started");
-    const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),results};
+    const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),partial_pages:results.reduce((n,x)=>n+(x.partial_pages||0),0),results};
     const candidatesAdded=results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0)+regulatorSourceResults.reduce((n,x)=>n+(x.candidates_added||0),0);
     const aiError=results.some(x=>x.ai_extraction_status==="ai_error"||x.ai_extraction_status==="ai_binding_unavailable");
     const aiExtractionStatus=getAiExtractionStatus({aiAvailable:Boolean(env.AI&&typeof env.AI.run==="function"),aiError,platformResults:results,regulatorResults:regulatorSourceResults});
     const regulatorSourcesFailed=regulatorSourceResults.filter(x=>!x.ok).length;
     const discoveryCandidatesFound=regulatorSourceResults.reduce((n,x)=>n+(x.candidates_added||0),0);
     const publicDiscoveryPlatformsAdded=regulatorSourceResults.reduce((n,x)=>n+(x.public_platforms_added||0),0);
-    const finalStatus=summary.failed_pages||results.some(x=>!x.ok)||aiError||regulatorSourcesFailed?"partial":"succeeded";
+    const finalStatus=summary.failed_pages||summary.partial_pages||results.some(x=>!x.ok)||aiError||regulatorSourcesFailed?"partial":"succeeded";
     let historyUpdated=false,historyUpdateError="";
     if(runId) {
       try {
