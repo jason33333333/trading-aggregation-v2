@@ -4,11 +4,6 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/public-site-smoke-check.yml"
-      - "scripts/public-site-smoke-check.mjs"
   workflow_run:
     workflows: ["Deploy main site to Cloudflare Workers"]
     types: [completed]
@@ -18,7 +13,7 @@ permissions:
 
 concurrency:
   group: public-site-smoke-check
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   smoke-check:
@@ -26,8 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check out source
+      - name: Check out the exact deployed revision
         uses: actions/checkout@v4
+        with:
+          # workflow_run must test the revision that was just deployed, not a newer queued main commit.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
