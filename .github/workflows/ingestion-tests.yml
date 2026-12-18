@@ -27,3 +27,5 @@ jobs:
         run: node --check workers/platform-profile-research-crawler/index.mjs
       - name: Run platform research crawler tests
         run: node --test test/platform-profile-research-crawler.test.mjs
+      - name: Run bilingual news editorial draft tests
+        run: node --test test/news-editorial-draft.test.mjs

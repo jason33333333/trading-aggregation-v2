@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { NewsEditorialPreview } from "@/components/NewsEditorialPreview";
+import { renderEditorialMarkdown } from "@/lib/news/editorial-draft.mjs";
 
 async function moderateNews(formData: FormData) {
   "use server";
@@ -48,6 +49,23 @@ type Screening = {
   matched_signals: string[];
   reasons: string[];
   rule_version: string;
+  created_at: string;
+};
+
+type EditorialVersion = {
+  id: string;
+  news_item_id: string;
+  language_code: "zh" | "en";
+  revision: number;
+  headline: string;
+  dek: string;
+  body_markdown: string;
+  seo_title: string;
+  seo_description: string;
+  editorial_status: string;
+  fact_check_status: string;
+  risk_level: "low" | "medium" | "high";
+  editorial_notes: unknown;
   created_at: string;
 };
 
@@ -100,6 +118,57 @@ export default async function AdminNewsPage({
   }
   const latest = new Map<string, Screening>();
   for (const event of screenings) if (!latest.has(event.news_item_id)) latest.set(event.news_item_id, event);
+
+  const editorialByItem = new Map<string, {
+    draft: string;
+    versions: {
+      zh?: { id: string; revision: number };
+      en?: { id: string; revision: number };
+      fact_check_status?: string;
+      risk_level?: string;
+    };
+  }>();
+  if (!error && items?.length) {
+    const { data: editorialRows, error: editorialError } = await db.from("news_editorial_versions")
+      .select("id,news_item_id,language_code,revision,headline,dek,body_markdown,seo_title,seo_description,editorial_status,fact_check_status,risk_level,editorial_notes,created_at")
+      .in("news_item_id", items.map((item) => item.id))
+      .order("revision", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (editorialError) {
+      console.error("[admin-news] editorial versions unavailable", { code: editorialError.code });
+    } else {
+      const latestVersions = new Map<string, { zh?: EditorialVersion; en?: EditorialVersion }>();
+      for (const row of (editorialRows || []) as EditorialVersion[]) {
+        const current = latestVersions.get(row.news_item_id) || {};
+        if (row.language_code === "zh" && !current.zh) current.zh = row;
+        if (row.language_code === "en" && !current.en) current.en = row;
+        latestVersions.set(row.news_item_id, current);
+      }
+      for (const [newsId, pair] of latestVersions) {
+        if (!pair.zh || !pair.en) continue;
+        const notes = Array.isArray(pair.zh.editorial_notes) ? pair.zh.editorial_notes as Array<{ kind?: string; items?: string[] }> : [];
+        const noteItems = (kind: string) => notes.find((note) => note.kind === kind)?.items || [];
+        const editorial = {
+          zh: { headline: pair.zh.headline, dek: pair.zh.dek, body_markdown: pair.zh.body_markdown, seo_title: pair.zh.seo_title, seo_description: pair.zh.seo_description },
+          en: { headline: pair.en.headline, dek: pair.en.dek, body_markdown: pair.en.body_markdown, seo_title: pair.en.seo_title, seo_description: pair.en.seo_description },
+          riskLevel: pair.zh.risk_level,
+          riskReasons: noteItems("risk_reasons"),
+          verificationQuestions: noteItems("verification_questions"),
+          mustHumanReview: true as const,
+        };
+        editorialByItem.set(newsId, {
+          draft: renderEditorialMarkdown(editorial),
+          versions: {
+            zh: { id: pair.zh.id, revision: pair.zh.revision },
+            en: { id: pair.en.id, revision: pair.en.revision },
+            fact_check_status: pair.zh.fact_check_status,
+            risk_level: pair.zh.risk_level,
+          },
+        });
+      }
+    }
+  }
 
   const messages: Record<string, string> = {
     success: "审核完成，状态已更新并写入操作日志。",
@@ -173,7 +242,7 @@ export default async function AdminNewsPage({
                   <p className="muted">来源：{item.source_name_snapshot}</p>
                   <p className="muted">发布时间：{item.published_at ? new Date(item.published_at).toLocaleString("zh-CN") : "未提供"} · 采集时间：{new Date(item.fetched_at).toLocaleString("zh-CN")}</p>
                   <p><a href={item.canonical_url} target="_blank" rel="noreferrer">打开官方原文核验</a></p>
-                  <NewsEditorialPreview newsId={item.id} />
+                  <NewsEditorialPreview newsId={item.id} initialDraft={editorialByItem.get(item.id)?.draft || ""} initialVersions={editorialByItem.get(item.id)?.versions || null} />
                   {event ? (
                     <div className="notice">
                       <strong>自动审查评分（规则 {event.rule_version}）</strong>

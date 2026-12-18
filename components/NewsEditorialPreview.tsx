@@ -3,24 +3,38 @@
 import { useEffect, useState } from "react";
 
 type SavedDraft = { text: string; savedAt: string };
+type ServerVersions = {
+  zh?: { id?: string; revision?: number };
+  en?: { id?: string; revision?: number };
+  fact_check_status?: string;
+  risk_level?: string;
+};
 
 function storageKey(newsId: string) {
   return `trading-aggregation:news-editorial-draft:${newsId}`;
 }
 
-export function NewsEditorialPreview({ newsId }: { newsId: string }) {
+export function NewsEditorialPreview({ newsId, initialDraft = "", initialVersions = null }: { newsId: string; initialDraft?: string; initialVersions?: ServerVersions | null }) {
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [savedAt, setSavedAt] = useState("");
   const [ready, setReady] = useState(false);
+  const [serverVersions, setServerVersions] = useState<ServerVersions | null>(initialVersions);
+  const [serverSaveWarning, setServerSaveWarning] = useState("");
+  const [hasLocalEdits, setHasLocalEdits] = useState(false);
 
   useEffect(() => {
+    if (initialDraft) setDraft(initialDraft);
+    if (initialVersions) setServerVersions(initialVersions);
     try {
       const raw = window.localStorage.getItem(storageKey(newsId));
       if (raw) {
         const saved = JSON.parse(raw) as SavedDraft;
-        if (typeof saved.text === "string") setDraft(saved.text);
+        if (typeof saved.text === "string") {
+          setDraft(saved.text);
+          setHasLocalEdits(saved.text !== initialDraft);
+        }
         if (typeof saved.savedAt === "string") setSavedAt(saved.savedAt);
       }
     } catch {
@@ -28,7 +42,7 @@ export function NewsEditorialPreview({ newsId }: { newsId: string }) {
     } finally {
       setReady(true);
     }
-  }, [newsId]);
+  }, [newsId, initialDraft, initialVersions]);
 
   async function generate() {
     setLoading(true);
@@ -45,6 +59,9 @@ export function NewsEditorialPreview({ newsId }: { newsId: string }) {
       if (!nextDraft) throw new Error("AI 未返回有效编辑稿。");
       setDraft(nextDraft);
       setSavedAt("");
+      setHasLocalEdits(false);
+      setServerVersions(payload.saved === true ? (payload.savedVersions as ServerVersions) : null);
+      setServerSaveWarning(String(payload.saveWarning || ""));
     } catch (err) {
       setError(err instanceof Error ? err.message : "生成失败。");
     } finally {
@@ -57,6 +74,7 @@ export function NewsEditorialPreview({ newsId }: { newsId: string }) {
       const timestamp = new Date().toISOString();
       window.localStorage.setItem(storageKey(newsId), JSON.stringify({ text: draft, savedAt: timestamp }));
       setSavedAt(timestamp);
+      setHasLocalEdits(false);
       setError("");
     } catch {
       setError("本地保存失败；请复制或下载草稿备份。");
@@ -88,18 +106,18 @@ export function NewsEditorialPreview({ newsId }: { newsId: string }) {
       <div className="actions">
         <strong>AI 双语编辑工作区</strong>
         <button className="btn secondary" type="button" onClick={generate} disabled={loading}>
-          {loading ? "正在生成…" : "重新生成中英文稿"}
+          {loading ? "正在生成…" : "重新生成并保存服务器版本"}
         </button>
       </div>
-      <p className="muted">仅依据当前新闻记录的标题、摘要和来源信息生成初稿；没有全文证据时不得补写细节。草稿不会写入服务器或发布。</p>
+      <p className="muted">仅依据当前新闻记录的标题、摘要和来源信息生成初稿；每次生成会尝试保存为新的服务器版本，但不会发布。所有版本都必须人工核验。</p>
       {error && <p role="alert">{error}</p>}
       {ready && draft && (
         <>
-          <label htmlFor={`news-draft-${newsId}`}>编辑双语稿件</label>
+          <label htmlFor={`news-draft-${newsId}`}>双语稿件预览（本机可编辑）</label>
           <textarea
             id={`news-draft-${newsId}`}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => { setDraft(event.target.value); setHasLocalEdits(true); }}
             rows={18}
             maxLength={20000}
             style={{ width: "100%", fontFamily: "inherit", marginTop: ".5rem" }}
@@ -111,10 +129,16 @@ export function NewsEditorialPreview({ newsId }: { newsId: string }) {
             <button className="btn secondary" type="button" onClick={clearLocal}>清除本机草稿</button>
           </div>
           <p className="muted">
+            {serverVersions
+              ? `服务器草稿已保存：中文 v${serverVersions.zh?.revision ?? "?"} / English v${serverVersions.en?.revision ?? "?"}；状态：${serverVersions.fact_check_status ?? "needs_human_review"}；风险：${serverVersions.risk_level ?? "medium"}。`
+              : serverSaveWarning || "当前尚无已确认的服务器保存版本。"}
+          </p>
+          {hasLocalEdits && <p className="notice" role="status">当前文本有本机修改，尚未同步到服务器；请使用本机保存或下载备份。服务器保存版本仍是生成时的原始 AI 初稿。</p>}
+          <p className="muted">
             {savedAt ? `本机保存时间：${new Date(savedAt).toLocaleString()}` : "尚未保存本机草稿。"}
             {" "}本机草稿仅保存在当前浏览器，不会同步给其他管理员；清除浏览器数据可能导致丢失。
           </p>
-          <p><strong>编辑状态：AI 初稿 / 人工编辑中 / 待独立核验；不可直接视为事实已核实。</strong></p>
+          <p><strong>编辑状态：AI 初稿 / 人工编辑中 / 待独立核验；不可直接视为事实已核实或自动发布。</strong></p>
         </>
       )}
     </div>
