@@ -41,6 +41,39 @@ async function createPlatform(formData: FormData) {
   redirect("/admin/platforms?result=created");
 }
 
+async function updatePlatformDetails(formData: FormData) {
+  "use server";
+  const { db, user } = await requireStaff();
+  const id = String(formData.get("id") || "").trim();
+  const name = String(formData.get("name") || "").trim().slice(0,160);
+  const name_en = String(formData.get("name_en") || "").trim().slice(0,160);
+  const slug = String(formData.get("slug") || "").trim().toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,100);
+  const category = String(formData.get("category") || "");
+  const region = String(formData.get("region") || "").trim().slice(0,100);
+  const website_url = String(formData.get("website_url") || "").trim();
+  const description_zh = String(formData.get("description_zh") || "").trim().slice(0,4000);
+  const description_en = String(formData.get("description_en") || "").trim().slice(0,4000);
+  let validWebsite = !website_url;
+  try { if (website_url) validWebsite = new URL(website_url).protocol === "https:"; } catch {}
+  if (!id || !name || !slug || !["forex","gold","stocks","futures","crypto","other"].includes(category) || !validWebsite) {
+    redirect("/admin/platforms?result=invalid");
+  }
+  const { data, error } = await db.from("platforms").update({
+    name,name_en:name_en||null,slug,category,region:region||null,website_url:website_url||null,
+    description_zh,description_en,updated_by:user.id,updated_at:new Date().toISOString()
+  }).eq("id",id).select("id").maybeSingle();
+  if (error || !data) {
+    console.error("[platform admin] profile edit failed",{code:error?.code,message:error?.message});
+    redirect("/admin/platforms?result=save_error");
+  }
+  await db.from("admin_audit_logs").insert({
+    actor_id:user.id,action:"platform_profile_updated",target_type:"platform",target_id:id,
+    details:{fields_updated:["name","name_en","slug","category","region","website_url","description_zh","description_en"]}
+  });
+  revalidatePath("/admin/platforms");revalidatePath("/platforms");revalidatePath("/platforms/"+slug);
+  redirect("/admin/platforms?result=profile_updated");
+}
+
 async function createEvidence(formData: FormData) {
   "use server";
   const { db, user } = await requireStaff();
@@ -126,9 +159,15 @@ async function reviewRegulatoryRecord(formData: FormData) {
   const recordId = String(formData.get("record_id") || "");
   const platformId = String(formData.get("platform_id") || "");
   const decision = String(formData.get("decision") || "");
-  if (!recordId || !platformId || !["verified","corroborated","unverified"].includes(decision)) redirect("/admin/platforms?result=invalid");
+  const recordStatus = String(formData.get("record_status") || "");
+  const reviewNote = String(formData.get("review_note") || "").trim().slice(0,1000);
+  const allowedStatuses = ["active","restricted","suspended","withdrawn","not_found","unknown"];
+  if (!recordId || !platformId || !["verified","corroborated","unverified"].includes(decision) || !allowedStatuses.includes(recordStatus)) {
+    redirect("/admin/platforms?result=invalid");
+  }
+  if (decision === "verified" && reviewNote.length < 8) redirect("/admin/platforms?result=license_record_incomplete");
   const { data: record, error: readError } = await db.from("platform_regulatory_records")
-    .select("id,entity_name,regulator_name,registration_number,register_url,authorization_scope,record_status")
+    .select("id,entity_name,regulator_name,registration_number,register_url,authorization_scope,record_status,notes")
     .eq("id",recordId).eq("platform_id",platformId).maybeSingle();
   if (readError || !record) redirect("/admin/platforms?result=license_record_error");
   if (decision === "verified") {
@@ -137,21 +176,29 @@ async function reviewRegulatoryRecord(formData: FormData) {
       const url = new URL(record.register_url || "");
       validOfficialRecord = url.protocol === "https:" && !!record.entity_name?.trim() &&
         !!record.regulator_name?.trim() && !!record.registration_number?.trim() &&
-        !!record.authorization_scope?.trim() && record.record_status === "active" &&
+        !!record.authorization_scope?.trim() && recordStatus === "active" &&
         isOfficialRegulatorSource(record.regulator_name, record.register_url);
     } catch {}
     if (!validOfficialRecord) redirect("/admin/platforms?result=license_record_incomplete");
   }
   const now = new Date().toISOString();
+  const notes = reviewNote
+    ? (String(record.notes || "") + "\nManual review: " + reviewNote).slice(0,2000)
+    : record.notes;
   const { error } = await db.from("platform_regulatory_records").update({
-    verification_status:decision, checked_at:now, source_checked_at:now,
-    reviewed_by:user.id, reviewed_at:now, updated_at:now
+    record_status:recordStatus, verification_status:decision, notes,
+    checked_at:now, source_checked_at:now, reviewed_by:user.id,
+    reviewed_at:now, updated_at:now
   }).eq("id",recordId).eq("platform_id",platformId);
   if (error) {
     console.error("[platform admin] regulatory review failed",{code:error.code,message:error.message});
     redirect("/admin/platforms?result=license_record_error");
   }
-  await db.from("admin_audit_logs").insert({actor_id:user.id,action:"platform_license_record_reviewed",target_type:"platform_regulatory_record",target_id:recordId,details:{platform_id:platformId,decision}});
+  await db.from("admin_audit_logs").insert({
+    actor_id:user.id,action:"platform_license_record_reviewed",
+    target_type:"platform_regulatory_record",target_id:recordId,
+    details:{platform_id:platformId,decision,record_status:recordStatus,review_note:reviewNote}
+  });
   revalidatePath("/admin/platforms"); revalidatePath("/platforms");
   redirect("/admin/platforms?result=license_record_reviewed");
 }
@@ -190,7 +237,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
   const {db}=await requireStaff();
   const {result}=await searchParams;
   const {data:platforms,error}=await db.from("platforms")
-    .select("id,name,name_en,slug,category,region,verification_status,published,last_verified_at,website_url,created_at")
+    .select("id,name,name_en,slug,category,region,verification_status,published,last_verified_at,website_url,description_zh,description_en,created_at")
     .order("updated_at",{ascending:false}).limit(200);
   const evidenceByPlatform = new Map<string, any[]>();
   const regulatoryByPlatform = new Map<string, any[]>();
@@ -205,7 +252,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
     regulatoryByPlatform.set(p.id,regulatoryData ?? []);
   }
   const messages:Record<string,string>={
-    created:"档案已创建，当前为未核验草稿。",updated:"档案状态已更新。",
+    created:"档案已创建，当前为未核验草稿。",profile_updated:"档案基本资料已保存；发布和核验状态未被自动更改。",updated:"档案状态已更新。",
     invalid:"提交内容无效，请检查字段。",save_error:"保存失败，可能是 slug 重复或数据库字段尚未迁移。",
     update_error:"状态更新失败，请检查数据库权限和日志。",
     evidence_invalid:"证据资料无效，请填写 HTTPS 来源链接和有效类型。",
@@ -216,7 +263,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
     license_required:"不能按“官方牌照已核验”发布：请先核对并审核通过一条有效、官方来源的持牌法律实体记录。没有用户数或交易量不影响发布。",
     license_record_reviewed:"监管牌照记录审核状态已更新。",
     license_record_created:"政府监管牌照记录已登记，当前为待核验状态。",
-    license_record_incomplete:"不能标记为已核验：必须有有效状态、法律实体、监管机构、牌照编号、授权范围，并且来源域名必须与该监管机构匹配。",
+    license_record_incomplete:"不能标记为已核验：必须选择有效状态、填写人工核验备注，并具备法律实体、监管机构、牌照编号、授权范围及匹配的官方来源域名。",
     license_record_error:"监管牌照记录审核失败，请检查数据库权限和日志。"
   };
   const typeLabels:Record<string,string>={regulation:"监管注册",fees:"费用",spread:"点差",slippage:"滑点",withdrawal:"出入金",complaint:"投诉",news:"新闻",company:"公司实体",other:"其他"};
@@ -236,17 +283,36 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
       const evidence=evidenceByPlatform.get(p.id)??[];
       return <article className="card" key={p.id}>
         <span className="tag">{p.category} · {p.region||"地区待补充"}</span><h3>{p.name}{p.name_en&&<small> / {p.name_en}</small>}</h3><p className="muted">/{p.slug} · {p.verification_status} · {p.published?"公开":"未公开"}</p>{p.website_url&&<p><a href={p.website_url} target="_blank" rel="noreferrer">官网来源 ↗</a></p>}
+        <details><summary>编辑档案基本资料</summary><form action={updatePlatformDetails} className="form">
+          <input type="hidden" name="id" value={p.id}/>
+          <label>平台/法律实体名称<input name="name" required maxLength={160} defaultValue={p.name}/></label>
+          <label>英文名称<input name="name_en" maxLength={160} defaultValue={p.name_en||""}/></label>
+          <label>唯一 slug<input name="slug" required maxLength={100} pattern="[a-zA-Z0-9-]+" defaultValue={p.slug}/></label>
+          <label>品类<select name="category" defaultValue={p.category}><option value="forex">外汇</option><option value="gold">黄金</option><option value="stocks">股票</option><option value="futures">期货</option><option value="crypto">加密货币</option><option value="other">其他/待分类</option></select></label>
+          <label>司法辖区/地区<input name="region" maxLength={100} defaultValue={p.region||""}/></label>
+          <label>官方网站 HTTPS<input name="website_url" type="url" defaultValue={p.website_url||""} placeholder="https://..."/></label>
+          <label>中文介绍<textarea name="description_zh" rows={3} maxLength={4000} defaultValue={p.description_zh||""}/></label>
+          <label>英文介绍<textarea name="description_en" rows={3} maxLength={4000} defaultValue={p.description_en||""}/></label>
+          <button className="btn" type="submit">保存基本资料</button>
+        </form></details>
         <h4>政府监管牌照记录（{(regulatoryByPlatform.get(p.id)??[]).length}）</h4>
         {!(regulatoryByPlatform.get(p.id)??[]).length&&<p className="muted">暂无结构化牌照记录。请先由官方监管来源采集并登记；不得仅凭品牌名称推定持牌。</p>}
         {(regulatoryByPlatform.get(p.id)??[]).map(record=><div className="notice" key={record.id}>
           <strong>{record.entity_name}</strong>
           <p className="muted">{record.regulator_name} · {record.jurisdiction} · 牌照/登记编号：{record.registration_number||"缺失"} · 状态：{record.record_status} · 核验：{record.verification_status}</p>
           <p>{record.authorization_scope||"授权范围未说明"} · <a href={record.register_url} target="_blank" rel="noreferrer">打开监管机构登记来源 ↗</a></p>
-          <form action={reviewRegulatoryRecord} className="form"><input type="hidden" name="record_id" value={record.id}/><input type="hidden" name="platform_id" value={p.id}/><div className="actions">
-            <button className="btn" name="decision" value="verified">确认官方有效牌照</button>
-            <button className="btn secondary" name="decision" value="corroborated">交叉印证</button>
-            <button className="btn secondary" name="decision" value="unverified">重置待核验</button>
-          </div></form>
+          <form action={reviewRegulatoryRecord} className="form">
+            <input type="hidden" name="record_id" value={record.id}/><input type="hidden" name="platform_id" value={p.id}/>
+            <label>登记状态<select name="record_status" defaultValue={record.record_status}>
+              <option value="active">有效</option><option value="restricted">受限制</option><option value="suspended">暂停</option><option value="withdrawn">撤销</option><option value="not_found">未查到</option><option value="unknown">未知</option>
+            </select></label>
+            <label>人工核验备注<input name="review_note" maxLength={1000} placeholder="核验官方登记原文、许可范围及当前状态；确认有效时至少填写8个字符"/></label>
+            <div className="actions">
+              <button className="btn" name="decision" value="verified">确认官方有效牌照</button>
+              <button className="btn secondary" name="decision" value="corroborated">交叉印证</button>
+              <button className="btn secondary" name="decision" value="unverified">重置待核验</button>
+            </div>
+          </form>
         </div>)}
         <details><summary>登记政府监管牌照记录</summary><form action={createRegulatoryRecord} className="form">
           <input type="hidden" name="platform_id" value={p.id}/>
