@@ -224,8 +224,23 @@ export function parseCbiInvestmentFirmItems(items, sourceUrl, snapshotDate = "da
     const left = normalized.filter(item => item.page === dateItem.page &&
       Math.abs(item.y - dateItem.y) < 2.2 && item.x < authX - 5)
       .sort((a, b) => a.x - b.x);
-    const name = left.map(item => item.text).join(" ").replace(/\s+/g, " ").trim();
+    let name = left.map(item => item.text).join(" ").replace(/\s+/g, " ").trim();
     if (!name || /^(?:register|central bank|page \d+|name and address)$/i.test(name)) continue;
+    const nextDateY = authCluster[1].filter(item => item.page === dateItem.page && item.y < dateItem.y)
+      .reduce((nearest, item) => Math.max(nearest, item.y), -Infinity);
+    const nameStartX = left[0]?.x ?? 0;
+    const hasLegalSuffix = /(?:limited|ltd\.?|dac|plc|p\.l\.c\.|s\.a\.|ag|se|gmbh|b\.v\.|n\.v\.|oy|as|a\/s|llc|inc\.?)\s*$/i.test(name);
+    if (!hasLegalSuffix) {
+      const continuation = normalized.filter(item => item.page === dateItem.page &&
+        item.y < dateItem.y && item.y > Math.max(nextDateY, dateItem.y - 22) &&
+        Math.abs(item.x - nameStartX) < 12 &&
+        /(?:limited|ltd\.?|dac|plc|p\.l\.c\.|s\.a\.|ag|se|gmbh|b\.v\.|n\.v\.|oy|as|a\/s|llc|inc\.?)\s*$/i.test(item.text) &&
+        !/^(?:t\s*\/\s*a|trading as|formerly)/i.test(item.text));
+      if (continuation.length) {
+        continuation.sort((a, b) => b.y - a.y);
+        name += " " + continuation.map(item => item.text).join(" ");
+      }
+    }
     const identity = [dateItem.page, Math.round(dateItem.y), name].join("|");
     if (seen.has(identity)) continue;
     seen.add(identity);
