@@ -1,11 +1,6 @@
 name: Scheduled public site smoke check
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/public-site-smoke-check.mjs"
-      - ".github/workflows/public-site-smoke-check.yml"
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
@@ -22,12 +17,7 @@ concurrency:
 
 jobs:
   smoke-check:
-    if: >-
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
-      (github.event_name != 'push' || (
-        !contains(join(github.event.head_commit.modified, ','), 'app/platforms/') &&
-        !contains(join(github.event.head_commit.modified, ','), 'components/PlatformDirectory.tsx')
-      ))
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
