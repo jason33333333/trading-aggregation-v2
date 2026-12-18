@@ -1212,6 +1212,84 @@ function parseTabDelimitedRecords(input,delimiter="\t"){
   if(field.length||row.length){row.push(field);if(row.some(value=>String(value).trim()!==""))rows.push(row);}
   return rows;
 }
+const AFM_INVESTMENT_FIRMS_EXPORT_TYPE = "8f59acf7-047b-4009-9fa7-90a264e6f3ef";
+const AFM_INVESTMENT_FIRMS_EXPORT_URL = "https://www.afm.nl/export.aspx?format=xml&type=" + AFM_INVESTMENT_FIRMS_EXPORT_TYPE;
+
+function decodeAfmXmlText(value) {
+  return String(value || "").replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (match, entity) => {
+    const key = entity.toLowerCase();
+    if (key === "amp") return "&";
+    if (key === "lt") return "<";
+    if (key === "gt") return ">";
+    if (key === "quot") return '"';
+    if (key === "apos") return "'";
+    const codePoint = key.startsWith("#x") ? Number.parseInt(key.slice(2), 16) : Number.parseInt(key.slice(1), 10);
+    return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
+      ? String.fromCodePoint(codePoint)
+      : match;
+  }).replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+}
+
+export function parseAfmInvestmentFirmsXml(xml, sourceUrl = AFM_INVESTMENT_FIRMS_EXPORT_URL) {
+  let url;
+  try { url = new URL(sourceUrl); } catch { throw new Error("AFM export URL is invalid"); }
+  if (url.protocol !== "https:" || !isOfficialHost(url.hostname, "afm.nl") ||
+      url.pathname.toLowerCase() !== "/export.aspx" ||
+      url.searchParams.get("format")?.toLowerCase() !== "xml" ||
+      url.searchParams.get("type") !== AFM_INVESTMENT_FIRMS_EXPORT_TYPE) {
+    throw new Error("AFM parser requires the official investment-firms XML export URL");
+  }
+  const text = String(xml || "");
+  if (!/<register\b/i.test(text)) throw new Error("AFM export did not contain a register root element");
+  const candidates = [];
+  let recordsParsed = 0;
+  let inactiveSkipped = 0;
+  const recordPattern = /<vermelding>\s*<vermelding>([\s\S]*?)<\/vermelding>([\s\S]*?)<\/vermelding>/gi;
+  const get = (body, tag) => {
+    const match = body.match(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">", "i"));
+    return match ? decodeAfmXmlText(match[1]) : "";
+  };
+  for (const match of text.matchAll(recordPattern)) {
+    recordsParsed++;
+    const body = match[1] + match[2];
+    const legalName = get(body, "statutairenaam");
+    const relationId = get(body, "relatieid");
+    if (!legalName || !relationId) continue;
+    const withdrawalDate = get(body, "onherroepelijkdatumdoorhalingvergunning");
+    const licenceEndDate = get(body, "einddatumvergunning");
+    const windDownEndDate = get(body, "einddatumafwikkeling");
+    if (withdrawalDate || licenceEndDate || windDownEndDate) {
+      inactiveSkipped++;
+      continue;
+    }
+    const tradeName = get(body, "handelsnaam");
+    const seat = get(body, "statutairezetel");
+    const country = get(body, "land");
+    const note = get(body, "toelichting");
+    candidates.push({
+      candidate_name: legalName.slice(0, 240),
+      legal_entity_name: legalName.slice(0, 240),
+      registration_number: "AFM relation ID: " + relationId.slice(0, 100),
+      licence_date: null,
+      platform_name: null,
+      permitted_activities: "Listed in AFM's investment-firms register. The export also includes credit institutions offering investment services and does not provide detailed firm-specific permissions. Verify exact regulated activities and whether the entity operates a retail trading platform before classification.",
+      evidence_quote: [
+        "AFM investment-firms register",
+        "Statutory name: " + legalName,
+        tradeName ? "Trade name(s): " + tradeName : "",
+        seat ? "Registered seat: " + seat : "",
+        country ? "Country: " + country : "",
+        "Withdrawal date: none shown",
+        "Licence end date: none shown",
+        "Wind-down end date: none shown",
+        note ? "Register note: " + note : ""
+      ].filter(Boolean).join(" | ").slice(0, 1800),
+      evidence_url: url.href
+    });
+  }
+  return { candidates, recordsParsed, inactiveSkipped };
+}
+
 export function parseAsicAfsLicenseeTsv(input,sourceUrl){
   let url;try{url=new URL(sourceUrl);}catch{throw new Error("ASIC parser requires a valid official dataset URL");}
   if(url.protocol!=="https:"||!isOfficialHost(url.hostname,"data.gov.au")||
@@ -1602,7 +1680,76 @@ async function scanMasFidDirectory(env, source) {
   };
 }
 
+async function scanAfmInvestmentFirmsXml(env, source) {
+  const sourceUrl = source.registry_url || AFM_INVESTMENT_FIRMS_EXPORT_URL;
+  const url = new URL(sourceUrl);
+  if (url.protocol !== "https:" || !isOfficialHost(url.hostname, "afm.nl")) {
+    throw new Error("AFM source URL must remain on the official afm.nl domain");
+  }
+  const response = await fetch(url.href, {
+    headers: { Accept: "application/xml,text/xml;q=0.9,*/*;q=0.1", "User-Agent": "Mozilla/5.0 (compatible; TradingAggregationResearchBot/1.0)" },
+    signal: AbortSignal.timeout(25_000)
+  });
+  const finalUrl = response.url || url.href;
+  if (!isOfficialHost(new URL(finalUrl).hostname, "afm.nl")) {
+    throw new Error("AFM XML export redirected outside afm.nl");
+  }
+  const xml = await readBoundedText(response, 8_000_000, "AFM investment-firms XML export");
+  const parsed = parseAfmInvestmentFirmsXml(xml, sourceUrl);
+  if (!parsed.candidates.length) {
+    throw new Error("AFM export returned no active investment-firm candidates; refusing to mark the source complete");
+  }
+  const batches = chunkArray(parsed.candidates, 100);
+  let candidatesAdded = 0;
+  const maxConcurrentUpserts = 6;
+  for (let offset = 0; offset < batches.length; offset += maxConcurrentUpserts) {
+    const outcomes = await Promise.allSettled(batches.slice(offset, offset + maxConcurrentUpserts).map(batch => {
+      const body = batch.map(item => ({
+        source_key: source.source_key,
+        regulator_name: source.regulator_name,
+        jurisdiction: source.jurisdiction,
+        candidate_name: item.candidate_name,
+        legal_entity_name: item.legal_entity_name,
+        registration_number: item.registration_number,
+        permitted_activities: item.permitted_activities,
+        evidence_quote: item.evidence_quote,
+        source_url: item.evidence_url,
+        last_seen_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }));
+      return db(env, "platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number", {
+        method: "POST",
+        prefer: "resolution=merge-duplicates,return=minimal",
+        body
+      }).then(() => body.length);
+    }));
+    const failed = outcomes.find(outcome => outcome.status === "rejected");
+    if (failed) throw new Error("AFM candidate upsert failed: " + String(failed.reason?.message || failed.reason).slice(0, 300));
+    candidatesAdded += outcomes.reduce((total, outcome) => total + (outcome.status === "fulfilled" ? outcome.value : 0), 0);
+  }
+  const now = new Date().toISOString();
+  await db(env, "platform_regulatory_sources?source_key=eq." + encodeURIComponent(source.source_key), {
+    method: "PATCH",
+    prefer: "return=minimal",
+    body: { last_checked_at: now, last_scan_status: "success", last_scan_error: null, adapter_cursor: parsed.recordsParsed, adapter_total: parsed.recordsParsed, updated_at: now }
+  });
+  return {
+    source_key: source.source_key,
+    regulator: source.regulator_name,
+    jurisdiction: source.jurisdiction,
+    ok: true,
+    adapter: "afm_investment_firms_xml",
+    records_parsed: parsed.recordsParsed,
+    inactive_records_skipped: parsed.inactiveSkipped,
+    candidates_received: parsed.candidates.length,
+    candidates_added: candidatesAdded,
+    public_platforms_added: 0,
+    status_note: "Official AFM investment-firms register candidates are queued for human review only. The export includes credit institutions and does not expose detailed firm-specific permissions; no entity is auto-published as a trading platform."
+  };
+}
+
 async function scanOfficialRegulatorSource(env,source){
+  if (source.lookup_method === "afm_investment_firms_xml") return scanAfmInvestmentFirmsXml(env, source);
   if(source.lookup_method==="asic_afs_licensee_tsv")return scanAsicAfsLicenseeDataset(env,source);
   if (source.lookup_method === "sfc_vatp_official_list_html") return scanSfcVatpLicensedList(env,source);
   if (source.lookup_method === "cysec_approved_domains_html") return scanCysecApprovedDomainsRegister(env, source);
