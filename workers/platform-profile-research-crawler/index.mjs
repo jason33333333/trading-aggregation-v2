@@ -204,7 +204,7 @@ export function extractCandidatePages(html,pageUrl,officialHost) {
     if(seen.has(u.href))continue;
     seen.add(u.href);
     const priority=REGULATORY_PRIORITY.test(candidateText)?0:/fee|pricing|spread|commission|swap/i.test(candidateText)?1:/about|company|history/i.test(candidateText)?2:3;
-    result.push({url:u.href,label,priority,order:order++});
+    yield {url:u.href,label,priority,order:order++});
   }
   return result.sort((a,b)=>a.priority-b.priority||a.order-b.order).slice(0,MAX_PAGES-1).map(({url,label})=>({url,label}));
 }
@@ -1042,7 +1042,7 @@ export function parseCysecApprovedDomainCandidates(html, pageUrl) {
     const domainCell = cells.length >= 3 ? cells[2] : "";
     const domains = decodeText(domainCell).replace(/\s+/g, " ").trim().slice(0, 500);
     const key = name.toLowerCase();
-    if (seen.has(key)) continue;
+    if (seen.has(key)) { yield null; continue; }
     seen.add(key);
     const quote = (domains ? name + " — " + domains : name + " — listed in CySEC approved domains register").slice(0, 900);
     rows.push({
@@ -1334,7 +1334,7 @@ async function parseTabDelimitedRecordsAsync(input, delimiter = "\t", yieldEvery
   return rows;
 }
 
-function parseAsicAfsRows(rows, sourceUrl) {
+function* iterateAsicAfsRows(rows, sourceUrl) {
   if (rows.length < 2) throw new Error("ASIC AFS dataset contains no data rows");
   const headers = rows[0].map(value => String(value || "").replace(/^"+|"+$/g, "").trim().toUpperCase());
   const index = new Map(headers.map((name, i) => [name, i]));
@@ -1357,20 +1357,20 @@ function parseAsicAfsRows(rows, sourceUrl) {
     }
     return "";
   };
-  const result = [], seen = new Set();
+  const seen = new Set();
   for (const record of rows.slice(1)) {
     const register = get(record, "REGISTER_NAME");
-    if (!/^AFS\s+Licence$/i.test(register)) continue;
+    if (!/^AFS\s+Licence$/i.test(register)) { yield null; continue; }
     const licence = get(record, "AFS_LIC_NUM");
     const name = get(record, "AFS_LIC_NAME");
     const preFsr = get(record, "AFS_LIC_PRE_FSR");
     const condition = get(record, "AFS_LIC_CONDITION");
-    if (!/^\d{6,9}$/.test(licence) || name.length < 4 || !condition) continue;
+    if (!/^\d{6,9}$/.test(licence) || name.length < 4 || !condition) { yield null; continue; }
     const hasBrokerLegacy = /(?:^|~)\s*(?:FutBro|FutAdv|SecDlr)\b/i.test(preFsr);
     const hasTradingAuthority = /(?:foreign exchange|currency contracts?|derivatives?|futures?|securities)/i.test(condition);
-    if (!hasBrokerLegacy && !hasTradingAuthority) continue;
+    if (!hasBrokerLegacy && !hasTradingAuthority) { yield null; continue; }
     // ASIC also lists natural persons. Keep corporate legal entities only as discovery leads.
-    if (!/\b(?:PTY|PTE|LTD|LIMITED|LLC|LLP|PLC|INC|CORP(?:ORATION)?|GMBH|AG|B\.?V\.?|S\.?A\.?|SDN|BERHAD|COMPANY)\b/i.test(name)) continue;
+    if (!/\b(?:PTY|PTE|LTD|LIMITED|LLC|LLP|PLC|INC|CORP(?:ORATION)?|GMBH|AG|B\.?V\.?|S\.?A\.?|SDN|BERHAD|COMPANY)\b/i.test(name)) { yield null; continue; }
     const key = licence + "|" + name.toUpperCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -1401,7 +1401,24 @@ function parseAsicAfsRows(rows, sourceUrl) {
       registration_number: licence, licence_date: date || null, platform_name: null,
       permitted_activities: [...activityLabels, activities].filter(Boolean).join("; ").slice(0, 4000),
       evidence_quote: evidence, evidence_url: sourceUrl, abn_acn: abnAcn || null
-    });
+    };
+  }
+}
+
+function parseAsicAfsRows(rows, sourceUrl) {
+  const result = [];
+  for (const candidate of iterateAsicAfsRows(rows, sourceUrl)) if (candidate) result.push(candidate);
+  Object.defineProperty(result, "recordsParsed", { value: rows.length - 1, enumerable: false });
+  return result;
+}
+
+async function parseAsicAfsRowsAsync(rows, sourceUrl) {
+  const result = [];
+  let rowsProcessed = 0;
+  for (const candidate of iterateAsicAfsRows(rows, sourceUrl)) {
+    if (candidate) result.push(candidate);
+    rowsProcessed++;
+    if (rowsProcessed % 5000 === 0) await new Promise(resolve => setTimeout(resolve, 0));
   }
   Object.defineProperty(result, "recordsParsed", { value: rows.length - 1, enumerable: false });
   return result;
@@ -1418,8 +1435,9 @@ export async function parseAsicAfsLicenseeTsvAsync(input, sourceUrl) {
   const url = validateAsicDatasetUrl(sourceUrl);
   let rows = await parseTabDelimitedRecordsAsync(input);
   if (rows[0]?.length === 1 && String(rows[0][0] || "").includes(",")) rows = await parseTabDelimitedRecordsAsync(input, ",");
-  return parseAsicAfsRows(rows, url.href);
+  return await parseAsicAfsRowsAsync(rows, url.href);
 }
+
 async function readBoundedText(response,maxBytes,label){
   if(!response.ok)throw new Error(label+" HTTP "+response.status);
   const reader=response.body?.getReader();if(!reader)throw new Error(label+" returned an empty body");
