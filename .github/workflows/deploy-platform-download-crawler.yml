@@ -54,3 +54,15 @@ jobs:
           set +x
           printf '%s' "$SUPABASE_URL" | npx wrangler secret put SUPABASE_URL --config wrangler.platform-download-crawler.jsonc
           printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config wrangler.platform-download-crawler.jsonc
+      - name: Verify deployed worker readiness
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in $(seq 1 8); do
+            if curl --fail --silent --show-error https://trading-aggregation-platform-download-crawler.bruno19353883732.workers.dev/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(x.ok!==true||x.configured!==true||x.worker!=="platform-download-link-crawler")process.exit(1);console.log("Worker readiness verified")})'; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Worker did not become ready after secret configuration" >&2
+          exit 1
