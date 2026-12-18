@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractUnifiedDiff, isAllowedRepairPath, validateUnifiedDiff } from "../scripts/ai-autofix-components.mjs";
+import { classifyModelResponse, extractUnifiedDiff, isAllowedRepairPath, validateUnifiedDiff } from "../scripts/ai-autofix-components.mjs";
 
 test("AI repair allowlist accepts presentational components and one pure feed parser", () => {
   assert.equal(isAllowedRepairPath("components/ChartWorkspace.tsx"), true);
@@ -90,4 +90,28 @@ test("rejects patches that touch sensitive paths or multiple files", () => {
 test("rejects new files, renames and binary patches", () => {
   const bad = "diff --git a/components/New.tsx b/components/New.tsx\nnew file mode 100644\n--- /dev/null\n+++ b/components/New.tsx";
   assert.equal(validateUnifiedDiff(bad).ok, false);
+});
+
+test("classifies a plain-text OK response as a safe no-patch acknowledgement", () => {
+  assert.deepEqual(classifyModelResponse("OK"), { kind: "no_patch_ack", detail: "OK" });
+  assert.deepEqual(classifyModelResponse("  ok.  "), { kind: "no_patch_ack", detail: "OK" });
+});
+
+test("classifies an OK acknowledgement inside a JSON chat response as a safe no-op", () => {
+  assert.deepEqual(
+    classifyModelResponse(JSON.stringify({ choices: [{ message: { content: "OK" } }] })),
+    { kind: "no_patch_ack", detail: "OK" }
+  );
+});
+
+test("does not mistake arbitrary non-JSON provider output for an OK acknowledgement", () => {
+  assert.deepEqual(classifyModelResponse("temporarily unavailable"), {
+    kind: "invalid_json",
+    detail: "temporarily unavailable"
+  });
+});
+
+test("passes through a valid JSON chat completion for normal diff validation", () => {
+  const payload = { choices: [{ message: { content: "NO_SAFE_PATCH" } }] };
+  assert.deepEqual(classifyModelResponse(JSON.stringify(payload)), { kind: "json", payload });
 });
