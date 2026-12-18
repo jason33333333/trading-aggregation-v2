@@ -1,5 +1,5 @@
 import test from "node:test";
-import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray, parseAfmInvestmentFirmsXml } from "../workers/platform-profile-research-crawler/index.mjs";
+import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray, parseAfmInvestmentFirmsXml, shouldScanRegulatorSourceInWorker } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
@@ -823,4 +823,12 @@ test("AFM parser rejects non-official or non-investment-firms export URLs", () =
   const xml = "<register></register>";
   assert.throws(() => parseAfmInvestmentFirmsXml(xml, "https://evil.example/export.aspx?format=xml&type=8f59acf7-047b-4009-9fa7-90a264e6f3ef"), /official investment-firms XML export URL/);
   assert.throws(() => parseAfmInvestmentFirmsXml(xml, "https://www.afm.nl/export.aspx?format=csv&type=8f59acf7-047b-4009-9fa7-90a264e6f3ef"), /official investment-firms XML export URL/);
+});
+
+
+test("large ASIC AFS dataset is excluded from the CPU-limited scheduled Worker", () => {
+  assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "asic_afs_licensee_tsv" }), false);
+  assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "esma_solr_m2m" }), true);
+  assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "bafin_company_database" }), true);
+  assert.equal(shouldScanRegulatorSourceInWorker({}), true);
 });
