@@ -333,10 +333,15 @@ export function getDeclaredSecUserAgent(value) {
 }
 
 export function detectSecActiveBrokerDealerDelimiter(lines = []) {
-  const candidates = Array.from({ length: 31 }, (_, index) => index + 1)
-    .filter(code => code !== 10 && code !== 13);
-  const scores = candidates.map(code => {
-    const delimiter = String.fromCharCode(code);
+  const sample = lines.slice(0, Math.min(lines.length, 200));
+  const candidates = new Set(["\t"]);
+  for (const line of sample) {
+    for (const character of line) {
+      if (character === "\r" || character === "\n" || character === " " || /[A-Za-z0-9]/.test(character)) continue;
+      candidates.add(character);
+    }
+  }
+  const scores = [...candidates].map(delimiter => {
     let eightColumnRows = 0;
     let validCikRows = 0;
     for (const line of lines) {
@@ -345,9 +350,9 @@ export function detectSecActiveBrokerDealerDelimiter(lines = []) {
       eightColumnRows++;
       if (/^\d{1,10}$/.test(cells[0]) && cells[1].length >= 2) validCikRows++;
     }
-    return { delimiter, code, eightColumnRows, validCikRows };
+    return { delimiter, code: delimiter.codePointAt(0), eightColumnRows, validCikRows };
   }).sort((a, b) => b.validCikRows - a.validCikRows || b.eightColumnRows - a.eightColumnRows || a.code - b.code);
-  return scores[0] || { delimiter: "\t", code: 9, eightColumnRows: 0, validCikRows: 0 };
+  return scores[0] || { delimiter: "\t", code: 9, eightColumnRows: 0, validCikRows: 0, scores: [] };
 }
 
 export function parseSecActiveBrokerDealerText(text, sourceUrl, snapshotDate = "date not stated") {
