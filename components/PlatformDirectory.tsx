@@ -27,7 +27,40 @@ const markets = [
   {key:"funds",label:"基金及ETF",aliases:["基金","共同基金","交易所交易基金","etf","funds"]},
 ];
 const verification:Record<string,string>={verified:"已验证",corroborated:"部分验证",partially_verified:"部分验证",under_review:"部分验证",unverified:"未验证",pending_staff_review:"未验证",pending:"未验证"};
-const fieldLabels:Record<string,string>={legal_name:"法律实体",entity_name:"法律实体",regulator:"监管机构",regulator_name:"监管机构",registration_number:"牌照/登记编号",firm_reference_number:"监管注册号",jurisdiction:"司法辖区",market:"市场",instrument:"交易品种",product:"产品",asset_class:"资产类别",fee_type:"费用类型",amount:"金额",currency:"币种",details:"说明",notes:"备注",source_url:"来源链接",source_name:"来源",source:"来源",title:"标题",summary_zh:"摘要",verification_status:"核验状态",device_type:"设备",label_zh:"名称",version_label:"版本",download_url:"下载链接",official_source_url:"官方来源",verified_at:"核验日期",record_status:"登记状态",authorization_scope:"授权范围",checked_at:"核验日期",observed_at:"记录日期"};
+const fieldLabels:Record<string,string>={
+  legal_name:"法律实体",entity_name:"法律实体",regulator:"监管机构",regulator_name:"监管机构",
+  registration_number:"牌照/登记编号",firm_reference_number:"监管注册号",jurisdiction:"司法辖区",
+  market:"市场",market_en:"英文市场",market_categories:"市场类别",instrument:"交易品种",
+  product:"产品/合约",product_types:"产品类型",asset_class:"资产类别",availability:"适用范围",
+  fee_type:"费用类型",amount:"金额",currency:"币种",details:"说明",notes:"备注",
+  source_url:"来源链接",official_source_url:"官方来源",official_register_url:"监管机构登记链接",
+  source_name:"来源",source:"来源",title:"标题",summary_zh:"摘要",
+  verification_status:"核验状态",device_type:"设备",label_zh:"名称",version_label:"版本",
+  download_url:"下载链接",verified_at:"核验日期",record_status:"登记状态",
+  authorization_scope:"授权范围",licence_scope:"许可业务范围",licence_type:"牌照类型",
+  checked_at:"核验日期",observed_at:"记录日期",data_scope:"资料适用范围",
+  pricing_records:"价格与费用记录",account_type:"账户类型",account_types:"账户类型",
+  volume_basis:"成交量统计口径",tiers:"费率阶梯",maker_percent:"挂单费率（%）",
+  taker_percent:"吃单费率（%）",maker_taker_fee_range_percent:"挂单/吃单费率范围（%）",
+  commission:"佣金",commission_timing:"佣金收取时点",commission_basis:"佣金计算方式",
+  commission_per_side_usd:"每边佣金（美元）",commission_usd_per_contract:"每合约佣金（美元）",
+  commission_usd_per_100000_notional:"每10万美元名义金额佣金（美元）",
+  commission_from_usd:"起始佣金（美元）",commission_from_usd_per_contract:"每合约起始佣金（美元）",
+  minimum_spread_points:"最低点差（点）",minimum_spread_pips:"最低点差（pip）",
+  spreads_points:"点差（点）",spreads_pips:"点差（pip）",displayed_spreads:"官方页面展示点差",
+  quote_unit:"报价单位",other_costs:"其他费用",additional_fees:"额外费用",
+  overnight_funding:"隔夜融资费用",overnight_swap:"隔夜掉期费用",overnight_financing:"隔夜融资费用",
+  effective_date:"数据生效日期",sample_period:"数据采样周期",observation_date:"观察日期",
+  region_scope:"地区范围",region_notes:"地区说明",account:"账户",plans:"收费方案",
+  eligibility:"适用资格",threshold_monthly_turnover_eur:"月成交额门槛（欧元）",
+  minimum_commission_eur:"最低佣金（欧元）",commission_percent:"佣金比例（%）",
+  additional_exchange_platform_data_fees_usd_per_side_range:"每边交易所/平台/数据费用范围（美元）",
+  retail_margin_percent:"零售客户保证金比例（%）",source_note:"来源说明",
+  finCEN_registration_number:"FinCEN 注册编号",nmls_id:"NMLS 编号",
+  sec_number:"SEC 编号",sec_cik:"SEC CIK",finra_crd:"FINRA CRD",
+  licence_number:"牌照编号",company_number:"公司注册编号",
+  important_distinction:"重要区分",not_confirmed_as_universal_products:"未确认适用于所有地区的产品"
+};
 function getMarkets(p:Platform) {
   const raw=(p.instruments as {market_categories?:MarketItem[]}|null)?.market_categories;
   if(Array.isArray(raw)&&raw.length) {
@@ -56,6 +89,10 @@ function DetailContent({value,emptyText}:{value:unknown;emptyText:string}) {
   if(data===null||data===undefined||data===""||(Array.isArray(data)&&data.length===0)||(typeof data==="object"&&!Array.isArray(data)&&Object.keys(data as object).length===0)) return <span className="muted">{emptyText}</span>;
   const render=(v:any,path:string):any=>{
     if(v===null||v===undefined||v==="") return <span className="muted">暂无</span>;
+    if(typeof v==="string"){
+      const statusLabels:Record<string,string>={pending_staff_review:"待工作人员审核",pending_independent_review:"待独立核验",unverified:"尚未核验",partially_verified:"部分核验",verified:"已核验",corroborated:"来源交叉印证"};
+      if(statusLabels[v]) return statusLabels[v];
+    }
     if(Array.isArray(v)) return <ul style={{margin:".25rem 0",paddingLeft:"1.25rem"}}>{v.map((x,i)=><li key={path+i}>{render(x,path+i)}</li>)}</ul>;
     if(typeof v==="object") return <dl style={{margin:".25rem 0"}}>{Object.entries(v).map(([k,x])=><div key={path+k} style={{marginBottom:".4rem"}}><dt style={{fontWeight:650}}>{fieldLabels[k]??k.replaceAll("_"," ")}</dt><dd style={{margin:0,overflowWrap:"anywhere"}}>{render(x,path+k)}</dd></div>)}</dl>;
     if(typeof v==="string"&&/^https?:\/\//i.test(v)) return <a href={v} target="_blank" rel="noreferrer">打开来源 ↗</a>;
