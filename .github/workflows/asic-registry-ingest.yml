@@ -1,0 +1,51 @@
+name: Ingest ASIC official AFS licensee register
+
+on:
+  schedule:
+    # ASIC updates this public dataset weekly on Thursday. Run after the weekly publication window.
+    - cron: "30 5 * * 4"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/asic-registry-ingest.mjs"
+      - "workers/platform-profile-research-crawler/index.mjs"
+      - "test/asic-registry-ingest.test.mjs"
+      - "test/platform-profile-research-crawler.test.mjs"
+      - ".github/workflows/asic-registry-ingest.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asic-official-register-ingestion
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate ingestion script and regression tests
+        run: |
+          node --check scripts/asic-registry-ingest.mjs
+          node --check workers/platform-profile-research-crawler/index.mjs
+          node --test test/asic-registry-ingest.test.mjs test/platform-profile-research-crawler.test.mjs
+      - name: Validate required Supabase secrets
+        env:
+          SB_URL: ${{ secrets.SUPABASE_URL }}
+          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          test -n "$SB_URL"
+          test -n "$SB_KEY"
+      - name: Download, parse and upsert the official ASIC dataset
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/asic-registry-ingest.mjs
