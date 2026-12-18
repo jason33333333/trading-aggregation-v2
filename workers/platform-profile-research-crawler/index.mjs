@@ -116,13 +116,14 @@ export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIV
 }
 export function shouldScanRegulatorSourceInWorker(source) {
   // Bulk regulator snapshots are ingested on GitHub Actions runners, not the
-  // account CPU-limited Cron Worker. These adapters use CSV/XLSX bulk downloads.
-  const githubActionsOnly = new Set([
-    "asic_afs_licensee_tsv",
-    "fi_company_register_csv",
-    "finma_authorised_institutions_xlsx",
+  // account CPU-limited Cron Worker. ASIC is keyed by adapter; FI/FINMA retain
+  // the schema-approved generic "download" method and are keyed by source.
+  const githubActionsOnlySourceKeys = new Set([
+    "SE_FI_COMPANY_REGISTER",
+    "CH_FINMA_REGISTER",
   ]);
-  return !githubActionsOnly.has(source?.lookup_method);
+  return source?.lookup_method !== "asic_afs_licensee_tsv" &&
+    !githubActionsOnlySourceKeys.has(source?.source_key);
 }
 export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=DAILY_SCAN_AGE_MS) {
   return [...(sources||[])].filter(source=>{
