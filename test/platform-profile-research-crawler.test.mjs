@@ -1,5 +1,5 @@
 import test from "node:test";
-import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray } from "../workers/platform-profile-research-crawler/index.mjs";
+import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray, parseAfmInvestmentFirmsXml } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
@@ -786,4 +786,26 @@ test("ASIC candidate batches are bounded and preserve every candidate", () => {
   assert.equal(batches.flat().length, rows.length);
   assert.deepEqual(batches.flat().map(row => row.index), rows.map(row => row.index));
   assert.equal(chunkArray(rows, 0).length, rows.length);
+});
+
+test("AFM investment-firms XML parser retains active firms and skips ended licences", () => {
+  const url = "https://www.afm.nl/export.aspx?format=xml&type=8f59acf7-047b-4009-9fa7-90a264e6f3ef";
+  const xml = `<register name="beleggingsondernemingen">
+    <vermelding><vermelding>Demo Markets B.V., Demo Markets, Amsterdam</vermelding><onherroepelijkdatumdoorhalingvergunning></onherroepelijkdatumdoorhalingvergunning><einddatumvergunning></einddatumvergunning><einddatumafwikkeling></einddatumafwikkeling><relatieid>11111111-1111-1111-1111-111111111111</relatieid><statutairenaam>Demo Markets B.V.</statutairenaam><handelsnaam>Demo Markets &amp; Co</handelsnaam><statutairezetel>Amsterdam</statutairezetel><land>Nederland</land><toelichting></toelichting></vermelding>
+    <vermelding><vermelding>Closed Broker B.V., Closed Broker, Rotterdam</vermelding><onherroepelijkdatumdoorhalingvergunning>2025-01-01</onherroepelijkdatumdoorhalingvergunning><einddatumvergunning></einddatumvergunning><einddatumafwikkeling></einddatumafwikkeling><relatieid>22222222-2222-2222-2222-222222222222</relatieid><statutairenaam>Closed Broker B.V.</statutairenaam><handelsnaam>Closed Broker</handelsnaam><statutairezetel>Rotterdam</statutairezetel><land>Nederland</land><toelichting></toelichting></vermelding>
+  </register>`;
+  const result = parseAfmInvestmentFirmsXml(xml, url);
+  assert.equal(result.recordsParsed, 2);
+  assert.equal(result.inactiveSkipped, 1);
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].candidate_name, "Demo Markets B.V.");
+  assert.equal(result.candidates[0].registration_number, "AFM relation ID: 11111111-1111-1111-1111-111111111111");
+  assert.match(result.candidates[0].evidence_quote, /Demo Markets & Co/);
+  assert.equal(result.candidates[0].platform_name, null);
+});
+
+test("AFM parser rejects non-official or non-investment-firms export URLs", () => {
+  const xml = "<register></register>";
+  assert.throws(() => parseAfmInvestmentFirmsXml(xml, "https://evil.example/export.aspx?format=xml&type=8f59acf7-047b-4009-9fa7-90a264e6f3ef"), /official investment-firms XML export URL/);
+  assert.throws(() => parseAfmInvestmentFirmsXml(xml, "https://www.afm.nl/export.aspx?format=csv&type=8f59acf7-047b-4009-9fa7-90a264e6f3ef"), /official investment-firms XML export URL/);
 });
