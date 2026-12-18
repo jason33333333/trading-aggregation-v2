@@ -93,6 +93,27 @@ test("official registry rows preserve pending-review defaults and never auto-pub
   assert.equal(rows[0].source_key, "CH_FINMA_REGISTER");
 });
 
+test("CBI MiFID parser joins wrapped legal-name suffix lines but ignores trading names and addresses", () => {
+  const items = [
+    { str: "Run Date: 20 November 2026", transform: [1,0,0,1,40,740], pageNumber: 1 },
+    { str: "Wrapped Asset", transform: [1,0,0,1,40,675], pageNumber: 1 },
+    { str: "19 Dec 2018", transform: [1,0,0,1,310,675], pageNumber: 1 },
+    { str: "Management Ireland Limited", transform: [1,0,0,1,40,663], pageNumber: 1 },
+    { str: "t/a Example Brand Limited", transform: [1,0,0,1,40,651], pageNumber: 1 },
+    { str: "1 Main Street", transform: [1,0,0,1,40,639], pageNumber: 1 },
+    { str: "Second Firm Limited", transform: [1,0,0,1,40,610], pageNumber: 1 },
+    { str: "01 Jan 2020", transform: [1,0,0,1,310,610], pageNumber: 1 },
+    { str: "Third Firm Limited", transform: [1,0,0,1,40,580], pageNumber: 1 },
+    { str: "01 Feb 2021", transform: [1,0,0,1,310,580], pageNumber: 1 },
+    { str: "Fourth Firm Limited", transform: [1,0,0,1,40,550], pageNumber: 1 },
+    { str: "01 Mar 2022", transform: [1,0,0,1,310,550], pageNumber: 1 },
+    { str: "Fifth Firm Limited", transform: [1,0,0,1,40,520], pageNumber: 1 },
+    { str: "01 Apr 2023", transform: [1,0,0,1,310,520], pageNumber: 1 },
+  ];
+  const rows = parseCbiInvestmentFirmItems(items, "https://registers.centralbank.ie/PreRenderedReports/32.pdf", extractCbiSnapshotDate(items));
+  assert.equal(rows.length, 5);
+  assert.equal(rows[0].candidate_name, "Wrapped Asset Management Ireland Limited");
+});
 test("CBI MiFID PDF parser infers the authorisation-date column without a text-layer header", () => {
   const items = [
     { str: "Run Date: 20 November 2026", transform: [1,0,0,1,40,740], pageNumber: 1 },
