@@ -205,75 +205,45 @@ export function parseCbiInvestmentFirmItems(items, sourceUrl, snapshotDate = "da
   const normalized = (items || []).filter(item => item && typeof item.str === "string" && item.str.trim())
     .map(item => ({ text: item.str.trim(), x: Number(item.transform?.[4] || 0),
       y: Number(item.transform?.[5] || 0), page: Number(item.pageNumber || 1) }));
-  const headers = ["name and address", "auth date", "revocation date", "revocation reason",
-    "client money", "business services", "financial instruments", "other jurisdictions", "tied agents"]
-    .map(label => normalized.find(item => normalizeHeader(item.text) === label));
-  if (headers.some(item => !item)) {
-    const preview = normalized.filter(item => /\bname and address\b|\bauth(?:orisation)?\s+date\b|\brevocation\s+date\b|\brevocation\s+reason\b|\bclient\s+money\b|\bbusiness\s+services\b|\bfinancial\s+instruments\b|\bother\s+jurisdictions\b|\btied\s+agents\b/i.test(item.text)).slice(0, 100).map(item => JSON.stringify({ text: item.text, x: item.x, y: item.y, page: item.page })).join(" | ");
-    throw new Error("CBI MiFID PDF table columns were not recognized; text item preview: " + preview.slice(0, 1800));
+  const dateItems = normalized.filter(item => isPdfDate(item.text));
+  const clusters = new Map();
+  for (const item of dateItems) {
+    const key = Math.round(item.x / 10);
+    clusters.set(key, [...(clusters.get(key) || []), item]);
   }
-  const boundaries = [-Infinity, ...headers.slice(0, -1).map((item, index) =>
-    (item.x + headers[index + 1].x) / 2), Infinity];
-  const pageMap = new Map();
-  for (const item of normalized) {
-    if (!pageMap.has(item.page)) pageMap.set(item.page, []);
-    pageMap.get(item.page).push(item);
-  }
+  const authCluster = [...clusters.entries()].sort((a, b) => b[1].length - a[1].length)[0];
+  if (!authCluster || authCluster[1].length < 5)
+    throw new Error("CBI MiFID PDF did not expose a stable authorisation-date column");
+  const authX = authCluster[1].reduce((sum, item) => sum + item.x, 0) / authCluster[1].length;
+  const tiedHeading = normalized.find(item => /^register of tied agents\b/i.test(item.text));
   const records = [];
-  let current = null;
-  let reachedTiedAgents = false;
-  const finish = () => { if (current?.name) records.push(current); current = null; };
-  for (const [pageNumber, pageItems] of [...pageMap.entries()].sort((a, b) => a[0] - b[0])) {
-    const lines = [];
-    for (const item of pageItems.sort((a, b) => b.y - a.y || a.x - b.x)) {
-      let line = lines.find(candidate => Math.abs(candidate.y - item.y) < 2.2);
-      if (!line) { line = { y: item.y, cells: Array(headers.length).fill("") }; lines.push(line); }
-      const col = boundaries.findIndex((edge, index) => item.x >= edge && item.x < boundaries[index + 1]);
-      if (col >= 0) line.cells[col] += (line.cells[col] ? " " : "") + item.text;
-    }
-    lines.sort((a, b) => b.y - a.y);
-    for (const line of lines) {
-      const [name, authDate, revocationDate, revocationReason, clientMoney, businessServices, financialInstruments] = line.cells;
-      if (/^(?:register of tied agents|tied agent register)/i.test(name)) {
-        finish(); reachedTiedAgents = true; break;
-      }
-      if (/^run date:|^page \d+/i.test(name) || /^(?:name and address|register of investment firms)$/i.test(name)) continue;
-      if (isPdfDate(authDate)) {
-        finish();
-        current = { name: name.trim(), authDate: authDate.trim(), revocationDate: revocationDate.trim(),
-          revocationReason: revocationReason.trim(), clientMoney: clientMoney.trim(),
-          businessServices: businessServices.trim(), financialInstruments: financialInstruments.trim(),
-          pageNumber };
-      } else if (current) {
-        if (name) current.nameDetails = [current.nameDetails, name].filter(Boolean).join(" ");
-        if (revocationDate) current.revocationDate = [current.revocationDate, revocationDate].filter(Boolean).join(" ");
-        if (revocationReason) current.revocationReason = [current.revocationReason, revocationReason].filter(Boolean).join(" ");
-        if (clientMoney) current.clientMoney = [current.clientMoney, clientMoney].filter(Boolean).join(" ");
-        if (businessServices) current.businessServices = [current.businessServices, businessServices].filter(Boolean).join(" ");
-        if (financialInstruments) current.financialInstruments = [current.financialInstruments, financialInstruments].filter(Boolean).join(" ");
-      }
-    }
-    if (reachedTiedAgents) break;
+  const seen = new Set();
+  for (const dateItem of authCluster[1]) {
+    if (tiedHeading && (dateItem.page > tiedHeading.page ||
+      (dateItem.page === tiedHeading.page && dateItem.y < tiedHeading.y))) continue;
+    const left = normalized.filter(item => item.page === dateItem.page &&
+      Math.abs(item.y - dateItem.y) < 2.2 && item.x < authX - 5)
+      .sort((a, b) => a.x - b.x);
+    const name = left.map(item => item.text).join(" ").replace(/\s+/g, " ").trim();
+    if (!name || /^(?:register|central bank|page \d+|name and address)$/i.test(name)) continue;
+    const identity = [dateItem.page, Math.round(dateItem.y), name].join("|");
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    const revocation = dateItems.find(item => item.page === dateItem.page &&
+      Math.abs(item.y - dateItem.y) < 2.2 && item.x > authX + 10);
+    records.push({ name, authDate: dateItem.text, revocationDate: revocation?.text || "", pageNumber: dateItem.page });
   }
-  finish();
-  const candidates = records.filter(row => row.name && !/^(?:register|central bank|page \d+)/i.test(row.name))
-    .map(row => ({
-      candidate_name: row.name, legal_entity_name: row.name, registration_number: "",
-      permitted_activities: "Central Bank of Ireland MiFID Investment Firm register; authorised/deemed authorised under SI No. 375/2017; business services: " +
-        (row.businessServices || "not stated in extracted row") + "; financial instruments: " +
-        (row.financialInstruments || "not stated in extracted row") +
-        (row.revocationDate ? "; revocation date listed: " + row.revocationDate + " (manual status review required)" : ""),
-      evidence_quote: ["CBI official Register of Investment Firms (MiFID)", "Snapshot date: " + snapshotDate,
-        "Name and Address: " + row.name, "Authorisation date: " + row.authDate,
-        ...(row.revocationDate ? ["Revocation date: " + row.revocationDate] : []),
-        ...(row.revocationReason ? ["Revocation reason: " + row.revocationReason] : []),
-        ...(row.clientMoney ? ["Client money: " + row.clientMoney] : []),
-        ...(row.businessServices ? ["Business services: " + row.businessServices] : []),
-        ...(row.financialInstruments ? ["Financial instruments: " + row.financialInstruments] : []),
-        "PDF page: " + row.pageNumber, "Registration number: not provided in this PDF register"].join(" | "),
-      source_url: sourceUrl,
-    }));
-  if (candidates.length < 5) throw new Error("CBI MiFID PDF yielded fewer than 5 dated firm rows; refusing ingestion");
+  const candidates = records.map(row => ({
+    candidate_name: row.name, legal_entity_name: row.name, registration_number: "",
+    permitted_activities: "Central Bank of Ireland MiFID Investment Firm register; authorised/deemed authorised under SI No. 375/2017; detailed business-service and instrument columns are not asserted by this parser; verify permissions in the official record" +
+      (row.revocationDate ? "; revocation date listed: " + row.revocationDate + " (manual status review required)" : ""),
+    evidence_quote: ["CBI official Register of Investment Firms (MiFID)", "Snapshot date: " + snapshotDate,
+      "Name and Address: " + row.name, "Authorisation date: " + row.authDate,
+      ...(row.revocationDate ? ["Revocation date: " + row.revocationDate] : []),
+      "PDF page: " + row.pageNumber, "Registration number: not provided in this PDF register"].join(" | "),
+    source_url: sourceUrl,
+  }));
+  if (candidates.length < 5) throw new Error("CBI MiFID PDF yielded fewer than 5 firm rows from the authorisation-date column; refusing ingestion");
   return candidates;
 }
 async function extractPdfTextItems(bytes) {
