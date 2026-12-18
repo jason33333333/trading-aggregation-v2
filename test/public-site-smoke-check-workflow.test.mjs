@@ -22,6 +22,10 @@ test("public smoke check runs after deployment and checks the deployed revision"
   assert.match(smokeScript, /Execution quality & slippage/);
   assert.match(smokeScript, /Pending staff review/);
   assert.match(smokeScript, /Founding \/ history/);
+  for (const path of ["/admin", "/admin/news", "/admin/news-comments", "/admin/operations", "/admin/batch-workspace", "/admin/copilot", "/admin/platforms", "/admin/platform-classification", "/admin/platform-coverage", "/admin/platform-monitoring", "/admin/platform-regulatory", "/admin/platform-regulatory-candidates", "/admin/platform-research-runs", "/admin/platform-reviews"]) {
+    assert.ok(smokeScript.includes(`"${path}"`), `missing protected-route smoke check for ${path}`);
+  }
+
 
 
 });
