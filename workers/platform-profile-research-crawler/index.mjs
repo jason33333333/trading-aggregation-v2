@@ -493,10 +493,15 @@ async function scanOne(env,platform,sources){
   return {platform:platform.name,pages_seen:seen.size,pages_attempted:attemptedPages,evidence_added:captured,duplicates,failed,partial_pages:partialPages,non_html_skipped:nonHtmlSkipped,non_html_skip_details:nonHtmlSkipDetails,failed_page_details:failedPageDetails,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
 // Generic MiFID investment-firm status alone does not establish a stockbroker category.
-export function shouldPublishDiscoveredPlatform(activities){
-  // Regulatory register entries without explicit market activity remain research leads,
-  // not public broker/platform profiles.
-  return classifyDiscoveredMarket(activities).category !== "other";
+export function shouldPublishDiscoveredPlatform(activities,{sourceKey="",evidenceQuote=""}={}){
+  // A current ESMA MiFID investment-firm entry with an explicit active order-handling,
+  // execution, dealing or trading-venue permission is publishable as an unclassified
+  // regulated entity. It is not automatically labelled a retail trading platform.
+  if(classifyDiscoveredMarket(activities).category!=="other")return true;
+  const activeStatus=/\\bStatus:\\s*Active\\b/i.test(String(evidenceQuote||""));
+  const hasActiveActivities=/\\bActive authorised activities:/i.test(String(evidenceQuote||""));
+  const hasTradingPermission=/reception and transmission of orders|execution of orders|dealing on own account|operation of a multilateral trading facility|operation of an organised trading facility|operation of a regulated market|placing of financial instruments|underwriting of financial instruments/i.test(String(activities||""));
+  return sourceKey==="esma_solr_m2m"&&activeStatus&&hasActiveActivities&&hasTradingPermission;
 }
 export function classifyDiscoveredMarket(activities){
   const text=String(activities||"").toLowerCase();
@@ -519,7 +524,12 @@ async function publishUnverifiedDiscoveryPlatform(env,source,item){
   const existing=await db(env,"platforms?"+lookup.toString());
   if(existing?.length)return {added:false,reason:"already_exists"};
   const market=classifyDiscoveredMarket(item.permitted_activities);
-  if(market.category==="other")return {added:false,reason:"unclassified_regulatory_lead"};
+  const publishable=shouldPublishDiscoveredPlatform(item.permitted_activities,{
+    sourceKey:source.lookup_method,evidenceQuote:item.evidence_quote
+  });
+  if(!publishable)return {added:false,reason:"unclassified_regulatory_lead"};
+  const isUnclassifiedEsma=market.category==="other";
+  const verificationStatus=isUnclassifiedEsma?"partially_verified":"unverified";
   const slugBase=discoverySlug(entity,source.country_code,item.registration_number);
   let slug=slugBase;
   for(let suffix=2;;suffix++){
@@ -532,12 +542,16 @@ async function publishUnverifiedDiscoveryPlatform(env,source,item){
   const registration=item.registration_number||"";
   const sourceRecord={regulator:source.regulator_name,jurisdiction:source.jurisdiction,
     registration_number:registration,official_register_url:source.registry_url,source_url:source.registry_url,
-    evidence_quote:item.evidence_quote,permitted_activities:item.permitted_activities,verification_status:"unverified"};
+    evidence_quote:item.evidence_quote,permitted_activities:item.permitted_activities,verification_status:verificationStatus};
   const platform={
     name,name_en:name,slug,category:market.category,region:source.jurisdiction,
-    description_zh:"官方监管登记册自动发现的法律实体候选。该记录仅说明实体名称出现在所列官方来源页面；品牌归属、当前牌照状态、许可业务和客户适用地区仍待人工核验。未核验不代表已获授权，也不代表违规。",
-    description_en:"A legal-entity lead automatically discovered on the cited official register page. Brand mapping, current licence status, permissions and client jurisdiction remain subject to manual verification. Unverified does not mean authorised or unauthorised.",
-    legal_entities:[{legal_name:entity,jurisdiction:source.jurisdiction,registration_number:registration,regulator:source.regulator_name,official_register_url:source.registry_url,evidence_quote:item.evidence_quote,verification_status:"unverified"}],
+    description_zh:isUnclassifiedEsma
+      ?"该机构列于欧洲证券和市场管理局（ESMA）MiFID 官方登记数据中；登记快照显示实体状态为 Active，且至少一项订单接收/传递、订单执行、自营交易或交易场所相关许可活动为 Active。本站将其作为官方监管机构登记的投资服务实体公开展示，但不据此认定其是面向零售客户的独立交易平台。品牌归属、国家监管机构最新状态、官网、客户适用地区和经营数据仍待补充；无可比数据时不参与排名。"
+      :"官方监管登记册自动发现的法律实体候选。该记录仅说明实体名称出现在所列官方来源页面；品牌归属、当前牌照状态、许可业务和客户适用地区仍待人工核验。未核验不代表已获授权，也不代表违规。",
+    description_en:isUnclassifiedEsma
+      ?"This entity appears in the official ESMA MiFID register data. The register snapshot marks the entity Active and shows at least one active permission for order reception/transmission, order execution, dealing on own account, or operation of a trading venue. It is published as an officially listed investment-services entity, not asserted to be a retail-facing trading platform. Brand mapping, current national-register status, website, client jurisdictions and operating metrics still require confirmation; without comparable data it is not ranked."
+      :"A legal-entity lead automatically discovered on the cited official register page. Brand mapping, current licence status, permissions and client jurisdiction remain subject to manual verification. Unverified does not mean authorised or unauthorised.",
+    legal_entities:[{legal_name:entity,jurisdiction:source.jurisdiction,registration_number:registration,regulator:source.regulator_name,official_register_url:source.registry_url,evidence_quote:item.evidence_quote,verification_status:verificationStatus}],
     regulators:[sourceRecord],
     instruments:{market_categories:market.category==="other"?[]:[{market:market.market,market_en:market.market_en,availability:"待核验",verification_status:"unverified"}]},
     fees:{},risk_records:[],source_urls:[source.registry_url],verification_status:"unverified",published:true
