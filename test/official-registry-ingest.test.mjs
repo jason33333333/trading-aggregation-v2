@@ -5,7 +5,7 @@ import {
   buildRegistryCandidateRows,
   parseFiCompanyCsv,
   parseFinmaWorkbook,
-  parseCbiInvestmentFirmItems,
+  parseCbiInvestmentFirmItems,\n  extractCbiSnapshotDate,
 } from "../scripts/official-registry-ingest.mjs";
 
 test("Swedish FI CSV parser handles BOM, quoted semicolons, sections and corporate IDs", () => {
@@ -86,31 +86,45 @@ test("official registry rows preserve pending-review defaults and never auto-pub
   assert.equal(rows[0].source_key, "CH_FINMA_REGISTER");
 });
 
-test("CBI MiFID PDF parser extracts dated firm rows only from the Investment Firms table", () => {
+test("CBI MiFID PDF parser separates pages, captures permissions and stops before Tied Agents", () => {
   const items = [
-    { str: "Name and Address", transform: [1,0,0,1,40,700] },
-    { str: "Auth Date", transform: [1,0,0,1,310,700] },
-    { str: "Revocation Date", transform: [1,0,0,1,390,700] },
-    { str: "Example Investments Limited", transform: [1,0,0,1,40,675] },
-    { str: "2 Merrion Row Dublin", transform: [1,0,0,1,40,663] },
-    { str: "19 Dec 2018", transform: [1,0,0,1,310,675] },
-    { str: "Second Capital Markets DAC", transform: [1,0,0,1,40,640] },
-    { str: "Dublin 2", transform: [1,0,0,1,40,628] },
-    { str: "01 Jan 2020", transform: [1,0,0,1,310,640] },
-    { str: "Third Broker Limited", transform: [1,0,0,1,40,605] },
-    { str: "04 Feb 2021", transform: [1,0,0,1,310,605] },
-    { str: "Fourth Investment Firm", transform: [1,0,0,1,40,580] },
-    { str: "05 May 2022", transform: [1,0,0,1,310,580] },
-    { str: "Fifth Investment Firm", transform: [1,0,0,1,40,555] },
-    { str: "06 Jun 2023", transform: [1,0,0,1,310,555] },
-    { str: "Register of Tied Agents", transform: [1,0,0,1,40,530] },
-    { str: "Tied Agent Name", transform: [1,0,0,1,40,510] },
-    { str: "07 Jul 2024", transform: [1,0,0,1,310,510] },
+    { str: "Run Date: 20 November 2026", transform: [1,0,0,1,40,740], pageNumber: 1 },
+    { str: "Name and Address", transform: [1,0,0,1,40,700], pageNumber: 1 },
+    { str: "Auth Date", transform: [1,0,0,1,310,700], pageNumber: 1 },
+    { str: "Revocation Date", transform: [1,0,0,1,390,700], pageNumber: 1 },
+    { str: "Revocation Reason", transform: [1,0,0,1,470,700], pageNumber: 1 },
+    { str: "Client Money", transform: [1,0,0,1,540,700], pageNumber: 1 },
+    { str: "Business Services", transform: [1,0,0,1,610,700], pageNumber: 1 },
+    { str: "Financial Instruments", transform: [1,0,0,1,800,700], pageNumber: 1 },
+    { str: "Other Jurisdictions", transform: [1,0,0,1,1000,700], pageNumber: 1 },
+    { str: "Tied Agents", transform: [1,0,0,1,1200,700], pageNumber: 1 },
+    { str: "Example Investments Limited", transform: [1,0,0,1,40,675], pageNumber: 1 },
+    { str: "19 Dec 2018", transform: [1,0,0,1,310,675], pageNumber: 1 },
+    { str: "No", transform: [1,0,0,1,540,675], pageNumber: 1 },
+    { str: "Investment advice", transform: [1,0,0,1,610,675], pageNumber: 1 },
+    { str: "Financial CFDs", transform: [1,0,0,1,800,675], pageNumber: 1 },
+    { str: "Dublin 2", transform: [1,0,0,1,40,663], pageNumber: 1 },
+    { str: "Second Capital Markets DAC", transform: [1,0,0,1,40,640], pageNumber: 2 },
+    { str: "01 Jan 2020", transform: [1,0,0,1,310,640], pageNumber: 2 },
+    { str: "Yes", transform: [1,0,0,1,540,640], pageNumber: 2 },
+    { str: "Dealing on own account", transform: [1,0,0,1,610,640], pageNumber: 2 },
+    { str: "Rolling spot FX", transform: [1,0,0,1,800,640], pageNumber: 2 },
+    { str: "Third Broker Limited", transform: [1,0,0,1,40,605], pageNumber: 2 },
+    { str: "04 Feb 2021", transform: [1,0,0,1,310,605], pageNumber: 2 },
+    { str: "Fourth Investment Firm", transform: [1,0,0,1,40,580], pageNumber: 2 },
+    { str: "05 May 2022", transform: [1,0,0,1,310,580], pageNumber: 2 },
+    { str: "Fifth Investment Firm", transform: [1,0,0,1,40,555], pageNumber: 2 },
+    { str: "06 Jun 2023", transform: [1,0,0,1,310,555], pageNumber: 2 },
+    { str: "Register of Tied Agents", transform: [1,0,0,1,40,530], pageNumber: 2 },
+    { str: "Tied Agent Name", transform: [1,0,0,1,40,510], pageNumber: 2 },
+    { str: "07 Jul 2024", transform: [1,0,0,1,310,510], pageNumber: 2 },
   ];
-  const rows = parseCbiInvestmentFirmItems(items, "https://registers.centralbank.ie/PreRenderedReports/32.pdf", "20 November 2026");
+  const rows = parseCbiInvestmentFirmItems(items, "https://registers.centralbank.ie/PreRenderedReports/32.pdf", extractCbiSnapshotDate(items));
   assert.equal(rows.length, 5);
   assert.equal(rows[0].candidate_name, "Example Investments Limited");
-  assert.match(rows[0].evidence_quote, /Authorisation date: 19 Dec 2018/);
+  assert.match(rows[0].evidence_quote, /Snapshot date: 20 November 2026/);
+  assert.match(rows[0].evidence_quote, /Financial instruments: Financial CFDs/);
+  assert.match(rows[1].permitted_activities, /Rolling spot FX/);
   assert.match(rows[0].evidence_quote, /Registration number: not provided/);
   assert.equal(rows[0].source_url, "https://registers.centralbank.ie/PreRenderedReports/32.pdf");
 });
