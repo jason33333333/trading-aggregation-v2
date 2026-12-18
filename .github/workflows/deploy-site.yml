@@ -650,17 +650,17 @@ jobs:
           wickline_body="$(mktemp)"
           trap 'rm -f "$root_body" "$wickline_body"' EXIT
           ready=0
-          for attempt in $(seq 1 6); do
+          for attempt in $(seq 1 12); do
             root_status="$(curl --silent --show-error --location --connect-timeout 2 --max-time 4 -H 'Cache-Control: no-cache' -o "$root_body" -w '%{http_code}' "$BASE_URL/?__ta_edge_ready=$attempt-$(date +%s)" || true)"
             wickline_status="$(curl --silent --show-error --location --connect-timeout 2 --max-time 4 -H 'Cache-Control: no-cache' -o "$wickline_body" -w '%{http_code}' "$BASE_URL/wickline/index.html?__ta_edge_ready=$attempt-$(date +%s)" || true)"
             if [[ "$root_status" == "200" ]] && grep -qiE '<!doctype html|<html' "$root_body" &&
                [[ "$wickline_status" == "200" ]] && grep -qiE '<!doctype html|<html' "$wickline_body"; then
-              echo "Cloudflare edge is serving the site root and Wickline entry HTML (attempt $attempt/6)."
+              echo "Cloudflare edge is serving the site root and Wickline entry HTML (attempt $attempt/12)."
               ready=1
               break
             fi
             echo "Edge propagation attempt $attempt/18: root HTTP $root_status; Wickline entry HTTP $wickline_status."
-            if [[ "$attempt" -lt 6 ]]; then sleep 3; fi
+            if [[ "$attempt" -lt 12 ]]; then sleep 5; fi
           done
           if [[ "$ready" -ne 1 ]]; then
             echo "::error title=Cloudflare edge propagation timeout::Site root and Wickline entry did not both return valid HTML within the bounded probe window."
