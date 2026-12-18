@@ -762,7 +762,7 @@ jobs:
           health="$(mktemp)"
           chart="$(mktemp)"
           trap 'rm -f "$health" "$chart"' EXIT
-          health_status="$(curl --silent --show-error --location --retry 12 --retry-delay 5 --retry-all-errors --max-time 20 -o "$health" -w '%{http_code}' "$BASE_URL/wickline/api/health")"
+          health_status="$(curl --silent --show-error --location --retry 2 --retry-delay 2 --retry-max-time 20 --retry-all-errors --connect-timeout 3 --max-time 8 -o "$health" -w '%{http_code}' "$BASE_URL/wickline/api/health")"
           if [ "$health_status" != "200" ]; then
             echo "::error::Legacy Wickline health URL returned HTTP $health_status."
             cat "$health"
@@ -774,7 +774,7 @@ jobs:
             if (p.app === "wickline" || p.mode !== "static") throw new Error("Compatibility health route must select static mode: " + JSON.stringify(p));
             console.log("Verified legacy Wickline health URL returns static mode.");
           ' "$health"
-          chart_status="$(curl --silent --show-error --location --retry 12 --retry-delay 5 --retry-all-errors --max-time 30 -o "$chart" -w '%{http_code}' "$BASE_URL/wickline/api/yahoo/chart?symbol=GC%3DF&tf=15m")"
+          chart_status="$(curl --silent --show-error --location --retry 2 --retry-delay 2 --retry-max-time 30 --retry-all-errors --connect-timeout 3 --max-time 12 -o "$chart" -w '%{http_code}' "$BASE_URL/wickline/api/yahoo/chart?symbol=GC%3DF&tf=15m")"
           if [ "$chart_status" != "200" ]; then
             echo "::error::Legacy Wickline Yahoo URL returned HTTP $chart_status."
             cat "$chart"
@@ -800,7 +800,7 @@ jobs:
             attempt=1
             # Cloudflare may briefly serve the previous version at an edge
             # immediately after deployment. Retry the exact resource check
-            # for up to 90 seconds; a persistent 404 remains a hard failure.
+            # for up to about 50 seconds per path; a persistent 404 remains a hard failure.
             while [ "$attempt" -le 6 ]; do
               status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 6 -o "$body" -w '%{http_code}' "$BASE_URL$path" || true)"
               if [ "$status" = "200" ]; then
@@ -1031,7 +1031,7 @@ jobs:
           status="000"
           attempt=1
           marker_ready=0
-          # Retry both transient HTTP errors and stale edge HTML for up to 60 seconds.
+          # Retry transient HTTP errors and stale edge HTML within a bounded probe window.
           # A missing sitekey marker after the window remains a hard failure.
           while [ "$attempt" -le 6 ]; do
             probe_url="$BASE_URL/login?__ta_turnstile_probe=$attempt-$(date +%s)"
