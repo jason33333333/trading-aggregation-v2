@@ -1,4 +1,4 @@
-import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
+import { fetchTextWithTimeout, runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 
 const MAX_PLATFORMS_PER_RUN = 40;
 const MAX_HTML_BYTES = 1_000_000;
@@ -13,8 +13,9 @@ async function db(env, path, { method = "GET", body, prefer } = {}) {
   const url = new URL("/rest/v1/" + path, env.SUPABASE_URL);
   const headers = { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: "Bearer " + env.SUPABASE_SERVICE_ROLE_KEY, "Content-Type": "application/json" };
   if (prefer) headers.Prefer = prefer;
-  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  const raw = await res.text();
+  const { response: res, raw } = await fetchTextWithTimeout(url, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+  }, 20_000, "Supabase platform-download REST request");
   if (!res.ok) throw new Error("Supabase request failed: " + res.status + " " + raw.slice(0, 250));
   return raw ? JSON.parse(raw) : null;
 }
