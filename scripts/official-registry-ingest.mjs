@@ -332,21 +332,37 @@ export function getDeclaredSecUserAgent(value) {
   return userAgent.slice(0, 240);
 }
 
+export function detectSecActiveBrokerDealerDelimiter(lines = []) {
+  const candidates = Array.from({ length: 31 }, (_, index) => index + 1)
+    .filter(code => code !== 10 && code !== 13);
+  const scores = candidates.map(code => {
+    const delimiter = String.fromCharCode(code);
+    let eightColumnRows = 0;
+    let validCikRows = 0;
+    for (const line of lines) {
+      const cells = line.split(delimiter).map(value => value.trim().replace(/^"|"$/g, ""));
+      if (cells.length !== 8) continue;
+      eightColumnRows++;
+      if (/^\d{1,10}$/.test(cells[0]) && cells[1].length >= 2) validCikRows++;
+    }
+    return { delimiter, code, eightColumnRows, validCikRows };
+  }).sort((a, b) => b.validCikRows - a.validCikRows || b.eightColumnRows - a.eightColumnRows || a.code - b.code);
+  return scores[0] || { delimiter: "\t", code: 9, eightColumnRows: 0, validCikRows: 0 };
+}
+
 export function parseSecActiveBrokerDealerText(text, sourceUrl, snapshotDate = "date not stated") {
-  // SEC ASCII exports may use CRLF, LF, or legacy CR-only record separators.
-  // Split all three explicitly; a CR-only file otherwise appears as one malformed row.
+  // SEC snapshots may use CRLF, LF, or legacy CR-only record separators.
   const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r\n|\n|\r/).filter(line => line.trim());
+  const detected = detectSecActiveBrokerDealerDelimiter(lines);
   const rows = [];
-  let eightColumnRows = 0;
-  let validCikRows = 0;
+  const delimiter = detected.delimiter;
+  const eightColumnRows = detected.eightColumnRows;
+  const validCikRows = detected.validCikRows;
   for (const line of lines) {
-    const cells = line.split("\t").map(value => value.trim().replace(/^"|"$/g, ""));
+    const cells = line.split(delimiter).map(value => value.trim().replace(/^"|"$/g, ""));
     if (cells.length !== 8) continue;
-    eightColumnRows++;
     const [cik, name, fileNumber, address1, address2, city, state, zip] = cells;
-    if (!/^\d{1,10}$/.test(cik)) continue;
-    validCikRows++;
-    if (!name || name.length < 2 || name.length > 100) continue;
+    if (!/^\d{1,10}$/.test(cik) || !name || name.length < 2 || name.length > 100) continue;
     if (fileNumber && fileNumber.length > 25) continue;
     if (state && state.length > 2) continue;
     rows.push({
@@ -365,7 +381,11 @@ export function parseSecActiveBrokerDealerText(text, sourceUrl, snapshotDate = "
       source_url: sourceUrl,
     });
   }
-  if (rows.length < 100) throw new Error("SEC active broker-dealer file yielded fewer than 100 valid records; refusing ingestion (nonempty_lines=" + lines.length + ", eight_column_rows=" + eightColumnRows + ", valid_cik_rows=" + validCikRows + ")");
+  if (rows.length < 100) {
+    const delimiterCode = "0x" + detected.code.toString(16).padStart(2, "0");
+    throw new Error("SEC active broker-dealer file yielded fewer than 100 valid records; refusing ingestion (nonempty_lines=" + lines.length +
+      ", detected_delimiter=" + delimiterCode + ", eight_column_rows=" + eightColumnRows + ", valid_cik_rows=" + validCikRows + ")");
+  }
   return rows;
 }
 
