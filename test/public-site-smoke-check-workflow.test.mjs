@@ -7,7 +7,7 @@ test("public smoke check runs after deployment and checks the deployed revision"
   assert.match(workflow, /workflow_run:\s*\n\s+workflows:\s*\["Deploy main site to Cloudflare Workers"\]/);
   assert.match(workflow, /ref:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\|\|\s*github\.sha\s*\}\}/);
   assert.doesNotMatch(workflow, /^\s{2}push:\s*$/m);
-  assert.match(workflow, /cancel-in-progress:\s*false/);
+  assert.match(workflow, /group:\s*public-site-smoke-check-\$\{\{\s*github\.run_id\s*\}\}/);\n  assert.match(workflow, /cancel-in-progress:\s*false/);
 
   const smokeScript = await readFile(new URL("../scripts/public-site-smoke-check.mjs", import.meta.url), "utf8");
   assert.match(smokeScript, /marketProfileSlugs\s*=\s*\[/);
