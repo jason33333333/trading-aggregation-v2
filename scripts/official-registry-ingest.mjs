@@ -194,7 +194,7 @@ async function ingestSource(baseUrl, key, sourceKey, candidates, source, started
   const rows = buildRegistryCandidateRows(candidates, sourceKey, source);
   const result = await upsertCandidates(baseUrl, key, rows);
   await updateSource(baseUrl, key, sourceKey, { last_checked_at: new Date().toISOString(),
-    last_scan_status: "success", last_scan_error: null });
+    last_scan_status: "success", last_scan_error: null, lookup_method: source.lookup_method, registry_url: source.registry_url });
   await writeAudit(baseUrl, key, {
     actor_type: "system", module: "platform_profile_research_crawler", action: "official_registry_github_actions",
     target_type: "regulator_source", target_id: sourceKey, correlation_id: correlationId, environment: "production",
@@ -231,8 +231,8 @@ export async function runOfficialRegistryIngestion(env = process.env) {
   const correlationId = randomUUID();
   const results = [];
   const jobs = [
-    ["SE_FI_COMPANY_REGISTER", { regulator_name: "瑞典金融监管局", jurisdiction: "瑞典" }, scanSwedenFi],
-    ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士" }, scanFinma],
+    ["SE_FI_COMPANY_REGISTER", { regulator_name: "瑞典金融监管局", jurisdiction: "瑞典", lookup_method: "download", registry_url: "https://www.fi.se/en/our-registers/company-register/index?navigation=open" }, scanSwedenFi],
+    ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士", lookup_method: "download", registry_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/" }, scanFinma],
   ];
   for (const [sourceKey, source, scan] of jobs) {
     const startedAt = Date.now();
