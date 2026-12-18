@@ -37,6 +37,47 @@ for (const path of paths) {
   }
 }
 
+// Verify every published market-profile detail page, not just the directory shell.
+const marketProfileSlugs = [
+  "coinbase", "kraken", "exness", "ig", "oanda", "pepperstone", "cmc-markets",
+  "plus500", "xtb", "amp-futures", "charles-schwab", "ninjatrader",
+  "etoro", "futu", "interactive-brokers", "robinhood", "saxo-bank"
+];
+const detailMarkers = ["价格与费用记录", "执行质量与滑点", "待工作人员审核"];
+for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
+  const batch = marketProfileSlugs.slice(offset, offset + 4);
+  const results = await Promise.all(batch.map(async (slug) => {
+    const path = `/platforms/${slug}`;
+    let lastError = "";
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const response = await fetch(baseUrl + path, {
+          redirect: "follow",
+          signal: AbortSignal.timeout(timeoutMs),
+          headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
+        });
+        const body = await response.text();
+        if (!response.ok) lastError = `HTTP ${response.status}`;
+        else if (body.length < 100) lastError = `response body unexpectedly small (${body.length} bytes)`;
+        else {
+          const missing = detailMarkers.filter((marker) => !body.includes(marker));
+          if (missing.length) lastError = `missing detail markers: ${missing.join(", ")}`;
+          else {
+            console.log(`PASS ${path} -> HTTP ${response.status}; fee, execution and review-state markers present`);
+            return { slug, passed: true };
+          }
+        }
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
+      }
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    console.error(`FAIL ${path}: ${lastError}`);
+    return { slug, passed: false };
+  }));
+  failures += results.filter((result) => !result.passed).length;
+}
+
 // Administrative workspaces must reject anonymous access. Check every staff-only route.
 const protectedPaths = [
   "/admin/platform-regulatory-candidates",
@@ -65,6 +106,6 @@ for (const path of protectedPaths) {
   }
 }
 
-const totalChecks = paths.length + protectedPaths.length;
+const totalChecks = paths.length + marketProfileSlugs.length + protectedPaths.length;
 console.log(`Public smoke check finished: ${totalChecks - failures}/${totalChecks} checks passed.`);
 if (failures > 0) process.exitCode = 1;
