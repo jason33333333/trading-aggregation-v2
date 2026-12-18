@@ -444,7 +444,7 @@ async function scanSwedenFi() {
 async function scanFinma() {
   const pageUrl = SOURCES.CH_FINMA_REGISTER.source_url;
   const page = await fetch(pageUrl, { signal: AbortSignal.timeout(30_000),
-    headers: { Accept: "text/html", "User-Agent": declaredUserAgent } });
+    headers: { Accept: "text/html", "User-Agent": "TradingAggregationOfficialRegistryIngest/1.0" } });
   if (!page.ok) throw new Error("FINMA listing page HTTP " + page.status);
   const html = await page.text();
   if (html.length > 3_000_000) throw new Error("FINMA listing page exceeded safety limit");
@@ -477,7 +477,7 @@ export function extractSecActiveBrokerDealerDownload(html, pageUrl) {
 async function scanSecActiveBrokerDealers(userAgent) {\n  const declaredUserAgent = getDeclaredSecUserAgent(userAgent);
   const pageUrl = "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers";
   const page = await fetch(pageUrl, { signal: AbortSignal.timeout(30_000),
-    headers: { Accept: "text/html", "User-Agent": "TradingAggregationOfficialRegistryIngest/1.0" } });
+    headers: { Accept: "text/html", "User-Agent": declaredUserAgent } });
   if (!page.ok) throw new Error("SEC active broker-dealer listing page HTTP " + page.status);
   const html = await page.text();
   if (html.length > 2_000_000) throw new Error("SEC active broker-dealer listing page exceeded safety limit");
