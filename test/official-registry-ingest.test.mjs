@@ -9,6 +9,7 @@ import {
   findPendingCbiCandidateRenames,
   extractCbiSnapshotDate,
   parseSecActiveBrokerDealerText,
+  extractSecActiveBrokerDealerDownload,
 } from "../scripts/official-registry-ingest.mjs";
 
 test("Swedish FI CSV parser handles BOM, quoted semicolons, sections and corporate IDs", () => {
@@ -98,6 +99,22 @@ test("CBI official PDF source uses the database-supported download method", () =
   assert.equal(source.registry_url.endsWith("/PreRenderedReports/32.pdf"), true);
 });
 
+
+
+test("SEC active broker-dealer listing page selects its latest dated official TXT link", () => {
+  const html = [
+    '<a href="/files/data/broker-dealers/company-information-about-active-broker-dealers/bd120126.txt">December 2026</a>',
+    '<a href="/files/data/broker-dealers/company-information-about-active-broker-dealers/bd110126.txt">November 2026</a>',
+    '<a href="https://example.com/bd010127.txt">untrusted</a>'
+  ].join("");
+  assert.deepEqual(
+    extractSecActiveBrokerDealerDownload(html, "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers"),
+    {
+      downloadUrl: "https://www.sec.gov/files/data/broker-dealers/company-information-about-active-broker-dealers/bd120126.txt",
+      snapshotDate: "December 1, 2026"
+    }
+  );
+});
 
 test("SEC active broker-dealer tab file maps CIK, SEC file number and address without publishing", () => {
   const rows = [
