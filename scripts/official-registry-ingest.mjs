@@ -12,6 +12,10 @@ const SOURCES = {
     regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士",
     source_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/",
   },
+  IE_CBI_REGISTERS: {
+    regulator_name: "爱尔兰中央银行", jurisdiction: "爱尔兰",
+    download_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf",
+  },
 };
 const BATCH_SIZE = 100;
 const MAX_DOWNLOAD_BYTES = 5_000_000;
