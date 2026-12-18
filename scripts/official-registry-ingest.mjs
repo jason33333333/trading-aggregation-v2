@@ -231,14 +231,22 @@ export function parseCbiInvestmentFirmItems(items, sourceUrl, snapshotDate = "da
     const nameStartX = left[0]?.x ?? 0;
     const hasLegalSuffix = /(?:limited|ltd\.?|dac|plc|p\.l\.c\.|s\.a\.|ag|se|gmbh|b\.v\.|n\.v\.|oy|as|a\/s|llc|inc\.?)\s*$/i.test(name);
     if (!hasLegalSuffix) {
-      const continuation = normalized.filter(item => item.page === dateItem.page &&
-        item.y < dateItem.y && item.y > Math.max(nextDateY, dateItem.y - 22) &&
-        Math.abs(item.x - nameStartX) < 12 &&
-        /(?:limited|ltd\.?|dac|plc|p\.l\.c\.|s\.a\.|ag|se|gmbh|b\.v\.|n\.v\.|oy|as|a\/s|llc|inc\.?)\s*$/i.test(item.text) &&
-        !/^(?:t\s*\/\s*a|trading as|formerly)/i.test(item.text));
-      if (continuation.length) {
-        continuation.sort((a, b) => b.y - a.y);
-        name += " " + continuation.map(item => item.text).join(" ");
+      const continuationLines = new Map();
+      for (const item of normalized.filter(item => item.page === dateItem.page &&
+        item.y < dateItem.y && item.y > Math.max(nextDateY, dateItem.y - 30) &&
+        Math.abs(item.x - nameStartX) < 12)) {
+        const key = Math.round(item.y / 2) * 2;
+        continuationLines.set(key, [...(continuationLines.get(key) || []), item]);
+      }
+      const appended = [];
+      for (const [lineY, lineItems] of [...continuationLines.entries()].sort((a, b) => b[0] - a[0])) {
+        const lineText = lineItems.sort((a, b) => a.x - b.x).map(item => item.text).join(" ").replace(/\s+/g, " ").trim();
+        if (/^(?:t\s*\/\s*a|trading as|formerly|po box|p\.o\. box|unit \d+|level \d+|floor \d+|suite \d+|\d+\s|dublin\b|cork\b|galway\b|limerick\b)/i.test(lineText)) break;
+        appended.push(lineText);
+        if (/(?:limited|ltd\.?|dac|plc|p\.l\.c\.|s\.a\.|ag|se|gmbh|b\.v\.|n\.v\.|oy|as|a\/s|llc|inc\.?)\s*$/i.test(lineText)) {
+          name += " " + appended.join(" ");
+          break;
+        }
       }
     }
     const identity = [dateItem.page, Math.round(dateItem.y), name].join("|");
