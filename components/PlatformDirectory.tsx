@@ -26,7 +26,7 @@ const markets = [
   {key:"options",label:"期权市场",aliases:["期权","股票期权","指数期权","options"]},
   {key:"funds",label:"基金及ETF",aliases:["基金","共同基金","交易所交易基金","etf","funds"]},
 ];
-const verification:Record<string,string>={verified:"已验证",corroborated:"部分验证",partially_verified:"部分验证",under_review:"部分验证",unverified:"未验证",pending_staff_review:"未验证",pending:"未验证"};
+const verification:Record<string,string>={verified:"已验证",corroborated:"部分验证",partially_verified:"部分验证",under_review:"部分验证",unverified:"未验证",pending_staff_review:"待工作人员审核 / Pending staff review",pending:"未验证"};
 const fieldLabels:Record<string,string>={
   legal_name:"法律实体",entity_name:"法律实体",regulator:"监管机构",regulator_name:"监管机构",
   registration_number:"牌照/登记编号",firm_reference_number:"监管注册号",jurisdiction:"司法辖区",
@@ -61,6 +61,37 @@ const fieldLabels:Record<string,string>={
   licence_number:"牌照编号",company_number:"公司注册编号",
   important_distinction:"重要区分",not_confirmed_as_universal_products:"未确认适用于所有地区的产品"
 };
+const fieldLabelsEn:Record<string,string>={
+  legal_name:"Legal entity",entity_name:"Legal entity",regulator:"Regulator",regulator_name:"Regulator",
+  registration_number:"Licence / registration number",firm_reference_number:"Regulatory reference",jurisdiction:"Jurisdiction",
+  market:"Market",market_en:"Market (English)",market_categories:"Market categories",instrument:"Instrument",
+  product:"Product / contract",product_types:"Product types",asset_class:"Asset class",availability:"Availability",
+  fee_type:"Fee type",amount:"Amount",currency:"Currency",details:"Details",notes:"Notes",
+  source_url:"Source URL",official_source_url:"Official source",official_register_url:"Official register",
+  source_name:"Source",source:"Source",title:"Title",summary_zh:"Summary",verification_status:"Verification status",
+  device_type:"Device",label_zh:"Name",version_label:"Version",download_url:"Download URL",
+  verified_at:"Verified at",record_status:"Register status",authorization_scope:"Authorization scope",
+  licence_scope:"Licence scope",licence_type:"Licence type",checked_at:"Checked at",observed_at:"Observed at",
+  data_scope:"Data scope",pricing_records:"Pricing records",account_type:"Account type",account_types:"Account types",
+  volume_basis:"Volume basis",tiers:"Fee tiers",maker_percent:"Maker fee (%)",taker_percent:"Taker fee (%)",
+  maker_taker_fee_range_percent:"Maker / taker fee range (%)",commission:"Commission",
+  commission_timing:"Commission timing",commission_basis:"Commission basis",
+  commission_per_side_usd:"Commission per side (USD)",commission_usd_per_contract:"Commission per contract (USD)",
+  commission_usd_per_100000_notional:"Commission per USD 100,000 notional",
+  commission_from_usd:"Commission from (USD)",commission_from_usd_per_contract:"Commission from per contract (USD)",
+  minimum_spread_points:"Minimum spread (points)",minimum_spread_pips:"Minimum spread (pips)",
+  spreads_points:"Spreads (points)",spreads_pips:"Spreads (pips)",displayed_spreads:"Published spread quotes",
+  quote_unit:"Quote unit",other_costs:"Other costs",additional_fees:"Additional fees",
+  overnight_funding:"Overnight funding",overnight_swap:"Overnight swap",overnight_financing:"Overnight financing",
+  effective_date:"Effective date",sample_period:"Sample period",observation_date:"Observation date",
+  region_scope:"Regional scope",region_notes:"Regional notes",account:"Account",plans:"Plans",eligibility:"Eligibility",
+  threshold_monthly_turnover_eur:"Monthly turnover threshold (EUR)",minimum_commission_eur:"Minimum commission (EUR)",
+  commission_percent:"Commission (%)",additional_exchange_platform_data_fees_usd_per_side_range:"Additional exchange / platform / data fees per side (USD)",
+  retail_margin_percent:"Retail margin (%)",source_note:"Source note",finCEN_registration_number:"FinCEN registration number",
+  nmls_id:"NMLS ID",sec_number:"SEC number",sec_cik:"SEC CIK",finra_crd:"FINRA CRD",
+  licence_number:"Licence number",company_number:"Company number",important_distinction:"Important distinction",
+  not_confirmed_as_universal_products:"Products not confirmed for all regions"
+};
 function getMarkets(p:Platform) {
   const raw=(p.instruments as {market_categories?:MarketItem[]}|null)?.market_categories;
   if(Array.isArray(raw)&&raw.length) {
@@ -79,7 +110,7 @@ function detailText(value:unknown):string {
   const flatten=(v:any):string=>{
     if(v===null||v===undefined||v==="") return "";
     if(Array.isArray(v)) return v.map(flatten).filter(Boolean).join("；");
-    if(typeof v==="object") return Object.entries(v).map(([k,x])=>`${fieldLabels[k]??k.replaceAll("_"," ")}：${flatten(x)}`).filter(Boolean).join("；");
+    if(typeof v==="object") return Object.entries(v).map(([k,x])=>`${(fieldLabels[k]?fieldLabels[k]+" / "+(fieldLabelsEn[k]??k.replaceAll("_"," ")):k.replaceAll("_"," "))}：${flatten(x)}`).filter(Boolean).join("；");
     return String(v);
   };
   return flatten(data);
