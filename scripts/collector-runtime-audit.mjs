@@ -87,6 +87,7 @@ export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRu
     metrics: {
       researchRuns24h: researchRuns.length,
       researchFailed24h: failedResearch.length,
+      researchFailureCategories24h: researchFailureCategories.length,
       researchStaleRunning: researchRuns.filter(row => row.status === "running" && age(row.started_at) > RESEARCH_RUN_TIMEOUT_MS).length,
       researchAbandonedRuns: abandonedResearchRuns.length,
       regulatorySources: regulatorSources.length,
