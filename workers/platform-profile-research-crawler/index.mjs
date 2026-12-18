@@ -1418,9 +1418,7 @@ export async function parseAsicAfsLicenseeTsvAsync(input, sourceUrl) {
   const url = validateAsicDatasetUrl(sourceUrl);
   let rows = await parseTabDelimitedRecordsAsync(input);
   if (rows[0]?.length === 1 && String(rows[0][0] || "").includes(",")) rows = await parseTabDelimitedRecordsAsync(input, ",");
-  const candidates = parseAsicAfsRows(rows);
-  for (const candidate of candidates) candidate.evidence_url = url.href;
-  return candidates;
+  return parseAsicAfsRows(rows, url.href);
 }
 async function readBoundedText(response,maxBytes,label){
   if(!response.ok)throw new Error(label+" HTTP "+response.status);
