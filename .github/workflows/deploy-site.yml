@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  checks: read
 
 concurrency:
   group: deploy-main-site-api-fixes
@@ -529,6 +530,44 @@ jobs:
           test -s public/wickline/css/style.css
           test -s public/wickline/LICENSE
           echo "Wickline static app and MIT license are present."
+
+      - name: Wait for Cloudflare Workers Builds before the authoritative GitHub deployment
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs"
+          seen=0
+          completed=0
+          conclusion=""
+          # Cloudflare Workers Builds is also connected to this repository. It can
+          # publish after this workflow unless we wait for its production check first.
+          # GitHub Actions remains the authoritative deployment because it stages
+          # OpenNext/Wickline assets and runs the full production acceptance suite.
+          for attempt in $(seq 1 60); do
+            payload="$(gh api "$endpoint" 2>/dev/null || true)"
+            check="$(printf '%s' "$payload" | jq -c '[.check_runs[]? | select(.name == "Workers Builds: trading-aggregation-v2")] | first // empty' 2>/dev/null || true)"
+            if [ -n "$check" ] && [ "$check" != "null" ]; then
+              seen=1
+              status="$(printf '%s' "$check" | jq -r '.status // ""')"
+              conclusion="$(printf '%s' "$check" | jq -r '.conclusion // ""')"
+              if [ "$status" = "completed" ]; then
+                completed=1
+                echo "Cloudflare Workers Builds finished first (conclusion: ${conclusion:-none}); GitHub Actions will now publish the final production version."
+                break
+              fi
+            elif [ "$attempt" -ge 30 ]; then
+              echo "No Cloudflare Workers Builds check appeared for this commit; continuing with GitHub Actions as the only detected deployer."
+              completed=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$seen" -eq 1 ] && [ "$completed" -ne 1 ]; then
+            echo "::error::Cloudflare Workers Builds did not finish within 180 seconds. Refusing to race a second production deployment."
+            exit 1
+          fi
 
       - name: Deploy main site to Cloudflare Workers
         id: cloudflare_deploy
