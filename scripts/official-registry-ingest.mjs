@@ -376,7 +376,8 @@ export async function runOfficialRegistryIngestion(env = process.env) {
   const results = [];
   const jobs = [
     ["SE_FI_COMPANY_REGISTER", { regulator_name: "瑞典金融监管局", jurisdiction: "瑞典", lookup_method: "download", registry_url: "https://www.fi.se/en/our-registers/company-register/index?navigation=open" }, scanSwedenFi],
-    ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士", lookup_method: "download", registry_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/" }, scanFinma],\n    ["IE_CBI_REGISTERS", { regulator_name: "爱尔兰中央银行", jurisdiction: "爱尔兰", lookup_method: "cbi_mifid_pdf", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" }, scanCbi],
+    ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士", lookup_method: "download", registry_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/" }, scanFinma],
+    ["IE_CBI_REGISTERS", { regulator_name: "爱尔兰中央银行", jurisdiction: "爱尔兰", lookup_method: "cbi_mifid_pdf", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" }, scanCbi],
   ];
   for (const [sourceKey, source, scan] of jobs) {
     const startedAt = Date.now();
