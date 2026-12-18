@@ -335,32 +335,44 @@ async function upsertCandidates(baseUrl, key, rows) {
   }
   return { batches, attemptedRows: rows.length };
 }
-export function findObsoletePendingCandidateIds(existing, rows) {
-  const incomingNames = (rows || []).map(row => String(row.candidate_name || "").trim()).filter(Boolean);
-  return (existing || []).filter(row => {
+export function findPendingCbiCandidateRenames(existing, rows) {
+  const incomingNames = [...new Set((rows || []).map(row => String(row.candidate_name || "").trim()).filter(Boolean))];
+  const existingNames = new Set((existing || []).map(row => String(row?.candidate_name || "").trim()));
+  const renames = [];
+  for (const row of existing || []) {
     const oldName = String(row?.candidate_name || "").trim();
-    return row?.id && oldName && incomingNames.some(newName =>
-      newName.length > oldName.length && newName.startsWith(oldName + " "));
-  }).map(row => row.id);
+    if (!row?.id || !oldName) continue;
+    const matches = incomingNames.filter(newName => newName.length > oldName.length && newName.startsWith(oldName + " "));
+    if (matches.length === 1) renames.push({ id: row.id, oldName, newName: matches[0], alreadyExists: existingNames.has(matches[0]),
+      evidenceQuote: String(row.evidence_quote || "") });
+  }
+  return renames;
 }
 async function reconcileCbiPendingCandidates(baseUrl, key, rows) {
   const existing = await supabaseRequest(baseUrl, key,
-    "platform_regulatory_discovery_candidates?select=id,candidate_name&source_key=eq.IE_CBI_REGISTERS&candidate_status=eq.pending_review");
+    "platform_regulatory_discovery_candidates?select=id,candidate_name,evidence_quote&source_key=eq.IE_CBI_REGISTERS&candidate_status=eq.pending_review");
   if (!Array.isArray(existing)) throw new Error("CBI pending candidate reconciliation did not return a row list");
-  const obsoleteIds = findObsoletePendingCandidateIds(existing, rows);
-  for (let offset = 0; offset < obsoleteIds.length; offset += BATCH_SIZE) {
-    const ids = obsoleteIds.slice(offset, offset + BATCH_SIZE);
+  const renames = findPendingCbiCandidateRenames(existing, rows);
+  let renamedRows = 0, markedDuplicateRows = 0;
+  for (const item of renames) {
+    const patch = item.alreadyExists
+      ? { candidate_status: "duplicate", evidence_quote: [item.evidenceQuote, "Superseded by full legal name: " + item.newName].filter(Boolean).join(" | ") }
+      : { candidate_name: item.newName };
     await supabaseRequest(baseUrl, key,
-      "platform_regulatory_discovery_candidates?id=in.(" + ids.join(",") + ")&source_key=eq.IE_CBI_REGISTERS&candidate_status=eq.pending_review",
-      { method: "DELETE", headers: { Prefer: "return=minimal" } });
+      "platform_regulatory_discovery_candidates?id=eq." + encodeURIComponent(item.id) +
+      "&source_key=eq.IE_CBI_REGISTERS&candidate_status=eq.pending_review",
+      { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch) });
+    if (item.alreadyExists) markedDuplicateRows++; else renamedRows++;
   }
-  return obsoleteIds.length;
+  return { renamedRows, markedDuplicateRows };
 }
+
 async function ingestSource(baseUrl, key, sourceKey, candidates, source, startedAt, correlationId) {
   const rows = buildRegistryCandidateRows(candidates, sourceKey, source);
+  const reconciliation = sourceKey === "IE_CBI_REGISTERS"
+    ? await reconcileCbiPendingCandidates(baseUrl, key, rows) : { renamedRows: 0, markedDuplicateRows: 0 };
   const result = await upsertCandidates(baseUrl, key, rows);
-  const reconciledPendingRows = sourceKey === "IE_CBI_REGISTERS"
-    ? await reconcileCbiPendingCandidates(baseUrl, key, rows) : 0;
+  const reconciledPendingRows = reconciliation.renamedRows + reconciliation.markedDuplicateRows;
   await updateSource(baseUrl, key, sourceKey, { last_checked_at: new Date().toISOString(),
     last_scan_status: "success", last_scan_error: null, lookup_method: source.lookup_method, registry_url: source.registry_url });
   await writeAudit(baseUrl, key, {
