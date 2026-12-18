@@ -14,22 +14,27 @@ function storageKey(newsId: string) {
   return `trading-aggregation:news-editorial-draft:${newsId}`;
 }
 
-export function NewsEditorialPreview({ newsId }: { newsId: string }) {
+export function NewsEditorialPreview({ newsId, initialDraft = "", initialVersions = null }: { newsId: string; initialDraft?: string; initialVersions?: ServerVersions | null }) {
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [savedAt, setSavedAt] = useState("");
   const [ready, setReady] = useState(false);
-  const [serverVersions, setServerVersions] = useState<ServerVersions | null>(null);
+  const [serverVersions, setServerVersions] = useState<ServerVersions | null>(initialVersions);
   const [serverSaveWarning, setServerSaveWarning] = useState("");
   const [hasLocalEdits, setHasLocalEdits] = useState(false);
 
   useEffect(() => {
+    if (initialDraft) setDraft(initialDraft);
+    if (initialVersions) setServerVersions(initialVersions);
     try {
       const raw = window.localStorage.getItem(storageKey(newsId));
       if (raw) {
         const saved = JSON.parse(raw) as SavedDraft;
-        if (typeof saved.text === "string") setDraft(saved.text);
+        if (typeof saved.text === "string") {
+          setDraft(saved.text);
+          setHasLocalEdits(saved.text !== initialDraft);
+        }
         if (typeof saved.savedAt === "string") setSavedAt(saved.savedAt);
       }
     } catch {
@@ -37,7 +42,7 @@ export function NewsEditorialPreview({ newsId }: { newsId: string }) {
     } finally {
       setReady(true);
     }
-  }, [newsId]);
+  }, [newsId, initialDraft, initialVersions]);
 
   async function generate() {
     setLoading(true);
