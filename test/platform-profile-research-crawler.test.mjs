@@ -417,6 +417,16 @@ test("ESMA scan batch stays within a bounded subrequest budget", async () => {
 });
 
 
+test("regulator batch size processes two due authorities per run to prevent cursor starvation", async () => {
+ const {getRegulatorSourceBatchSize}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(getRegulatorSourceBatchSize(0),0);
+ assert.equal(getRegulatorSourceBatchSize(1),1);
+ assert.equal(getRegulatorSourceBatchSize(2),2);
+ assert.equal(getRegulatorSourceBatchSize(5),2);
+ assert.equal(getRegulatorSourceBatchSize(192,96,10),2);
+ assert.equal(getRegulatorSourceBatchSize(1920,96,10),10);
+});
+
 test("regulator source batch reserves a slot for first-time or retrying portals while resumable registers continue",async()=>{
  const {selectDueRegulatorSources,selectRegulatorSourceBatch}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const now=Date.parse("2026-12-11T12:00:00Z");
