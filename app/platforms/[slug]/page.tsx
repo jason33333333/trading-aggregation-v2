@@ -1,4 +1,5 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import VerificationStatusBadge from "@/components/VerificationStatusBadge";
 
@@ -90,8 +91,55 @@ function BrokerInfoTable({ rows }: { rows: { label: string; value: unknown; empt
   </section>;
 }
 
-export default async function PlatformDetail({params}:{params:Promise<{slug:string}>}) {
+async function submitPlatformReview(formData: FormData) {
+  "use server";
+  const db = await createClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) redirect("/login");
+
+  const platformId = String(formData.get("platform_id") || "").trim();
+  const rating = Number(formData.get("rating"));
+  const title = String(formData.get("title") || "").trim().slice(0, 120);
+  const body = String(formData.get("body") || "").trim().slice(0, 3000);
+  if (!platformId || !Number.isInteger(rating) || rating < 1 || rating > 5 ||
+      title.length < 5 || body.length < 20) {
+    redirect("/platforms?review=invalid");
+  }
+
+  const { data: platform } = await db.from("platforms")
+    .select("id,slug").eq("id", platformId).eq("published", true).maybeSingle();
+  if (!platform) redirect("/platforms");
+
+  const { data: profile } = await db.from("profiles")
+    .select("account_status").eq("id", user.id).maybeSingle();
+  if (!user.email_confirmed_at || profile?.account_status !== "active") {
+    redirect("/platforms/" + platform.slug + "?review=verification_required");
+  }
+
+  const { error } = await db.from("platform_reviews").insert({
+    platform_id: platform.id,
+    author_id: user.id,
+    rating,
+    title,
+    body,
+    status: "pending"
+  });
+  if (error?.code === "23505") {
+    redirect("/platforms/" + platform.slug + "?review=already_submitted");
+  }
+  if (error) {
+    console.error("[platform review] submit failed", { code: error.code });
+    redirect("/platforms/" + platform.slug + "?review=error");
+  }
+
+  revalidatePath("/platforms");
+  revalidatePath("/platforms/" + platform.slug);
+  redirect("/platforms/" + platform.slug + "?review=submitted");
+}
+
+export default async function PlatformDetail({params,searchParams}:{params:Promise<{slug:string}>;searchParams:Promise<{review?:string}>}) {
  const {slug}=await params;
+ const query=await searchParams;
  const supabase=await createClient();
  const {data:platform,error}=await supabase.from("platforms").select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,description_en,website_url,legal_entities,regulators,instruments,fees,execution_notes,execution_notes_en,risk_records,verification_status,last_verified_at,source_urls").eq("slug",slug).eq("published",true).maybeSingle();
  if(error||!platform) notFound();
@@ -117,6 +165,14 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  const regulatoryEvidence=(evidence??[]).filter((item:any)=>item.evidence_type==="regulation");
  const otherEvidence=(evidence??[]).filter((item:any)=>item.evidence_type!=="regulation");
  const {data:reviews}=await supabase.from("platform_reviews").select("id,rating,title,body,created_at").eq("platform_id",platform.id).eq("status","approved").order("created_at",{ascending:false}).limit(30);
+ const {data:{user}}=await supabase.auth.getUser();
+ let ownReview:any=null;
+ if(user){
+  const {data}=await supabase.from("platform_reviews").select("status,created_at").eq("platform_id",platform.id).eq("author_id",user.id).maybeSingle();
+  ownReview=data;
+ }
+ const {data:profile}=user?await supabase.from("profiles").select("account_status").eq("id",user.id).maybeSingle():{data:null};
+
  return <main className="container"><p><a href="/platforms">← 返回平台目录</a></p><h1>{platform.name}</h1>{platform.name_en&&<p className="muted">{platform.name_en}</p>}
  <div className="notice">核验状态： <VerificationStatusBadge status={platform.verification_status} />。资料仅供独立研究参考，不构成开户推荐。核验时间：{platform.last_verified_at?new Date(platform.last_verified_at).toLocaleString("zh-CN"):"尚未记录"}。</div>
  <section className="card"><h2>牌照与经营数据状态</h2>
@@ -152,6 +208,31 @@ export default async function PlatformDetail({params}:{params:Promise<{slug:stri
  <section className="card"><h2>执行与风险记录</h2><p>{platform.execution_notes||"暂无已核验的执行说明。"}</p><StructuredData value={Array.isArray(platform.risk_records)?platform.risk_records.filter((item:any)=>["verified","corroborated"].includes(String(item?.verification_status||"").toLowerCase())):[]} emptyText="暂无已完成核验并公开的风险记录。未核验线索不会在公开页面展示；没有公开记录不代表不存在风险。"/></section>
  <section className="card"><h2>监管证据与风险披露 / Regulatory Evidence</h2><p className="muted">交叉印证（corroborated）表示已找到可信来源支持实体或历史记录，不等于工作人员最终核准，也不自动证明当前牌照有效或所有产品均获许可。请分别核对开户实体、司法辖区、登记状态及具体权限。</p>{regulatoryEvidence.length===0?<p className="muted">暂无已公开的监管证据。</p>:<ul>{regulatoryEvidence.map(item=><li key={item.id}><strong>{item.title}</strong>（{item.verification_status==="verified"?"已核验":"交叉印证"}）<p>{item.summary_zh}</p><p className="muted">{item.source_name||"监管来源"} · {item.observed_at?new Date(item.observed_at).toLocaleDateString("zh-CN"):"日期未记录"} · <a href={item.source_url} target="_blank" rel="noreferrer">查看原始证据 ↗</a></p></li>)}</ul>}</section>
  <section className="card"><h2>其他资料来源与证据</h2>{otherEvidence.length===0&&<p className="muted">暂无其他已核验或交叉印证的公开证据。平台提交的待核验资料不会在此展示。</p>}<ul>{otherEvidence.map(item=><li key={item.id}><strong>{item.title}</strong>（{item.evidence_type} · {item.verification_status==="verified"?"已核验":"交叉印证"}）— {item.summary_zh} <a href={item.source_url} target="_blank" rel="noreferrer">来源 ↗</a></li>)}</ul></section>
- <section className="card"><h2>用户评价</h2>{(reviews??[]).length===0&&<p className="muted">目前没有审核通过的用户评价。</p>}{(reviews??[]).map(r=><article key={r.id}><strong>{r.title} · {r.rating}/5</strong><p>{r.body}</p></article>)}</section>
+ <section className="card">
+  <h2>用户评价 / User Reviews</h2>
+  <p className="muted">评价仅限已登录且完成邮箱验证的用户。提交后进入人工审核，审核通过后才会公开；每个账号对同一平台只能提交一条评价。</p>
+  {query.review==="submitted"&&<div className="notice" role="status">评价已提交，等待人工审核。 / Your review was submitted and is pending moderation.</div>}
+  {query.review==="verification_required"&&<div className="notice" role="status">请先完成邮箱验证并确保账号状态正常，再提交评价。 / Verify your email and ensure your account is active before submitting.</div>}
+  {query.review==="already_submitted"&&<div className="notice" role="status">该账号已经提交过此平台评价。 / This account has already reviewed this platform.</div>}
+  {query.review==="error"&&<div className="notice" role="alert">评价提交失败，请稍后重试。 / Review submission failed; please try again later.</div>}
+  {query.review==="invalid"&&<div className="notice" role="alert">评价内容不完整或评分无效。 / Please check the rating and review text.</div>}
+  {(reviews??[]).length===0&&<p className="muted">目前没有审核通过的用户评价。</p>}
+  {(reviews??[]).map(r=><article key={r.id}><strong>{r.title} · {r.rating}/5</strong><p>{r.body}</p></article>)}
+  {ownReview?<p className="notice">你已提交评价，当前状态：{({pending:"待审核",approved:"已公开",rejected:"未通过",hidden:"已隐藏"} as Record<string,string>)[ownReview.status]||ownReview.status}。</p>:
+    user&&profile?.account_status==="active"&&user.email_confirmed_at?
+      <form action={submitPlatformReview} className="form">
+        <input type="hidden" name="platform_id" value={platform.id}/>
+        <label>评分 / Rating
+          <select name="rating" defaultValue="5" required>
+            <option value="5">5 · 非常满意</option><option value="4">4 · 满意</option><option value="3">3 · 一般</option><option value="2">2 · 不满意</option><option value="1">1 · 非常不满意</option>
+          </select>
+        </label>
+        <label>标题 / Title<input name="title" minLength={5} maxLength={120} required placeholder="简要概括你的实际使用体验"/></label>
+        <label>使用体验 / Your experience<textarea name="body" minLength={20} maxLength={3000} rows={5} required placeholder="请描述实际使用地区、账户类型、交易产品和体验；不要发布未经证实的指控。"/></label>
+        <button className="btn" type="submit">提交评价（人工审核） / Submit for moderation</button>
+      </form>:
+      !user?<p><a href="/login">登录后提交评价 / Sign in to submit a review</a></p>:
+      <p className="muted">请先完成邮箱验证并确保账号正常。 / Email verification is required.</p>}
+</section>
  </main>;
 }
