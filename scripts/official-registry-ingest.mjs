@@ -85,7 +85,7 @@ function isFiNameHeader(value) {
 }
 function isFiRegistrationHeader(value) {
   const header = normalizeHeader(value);
-  return /corporate identification|corporate identity|organisation number|organization number|organisationsnummer|organisations nr|org number|org nr|registration number|company registration number/.test(header);
+  return /corporate identification|corporate identity|corporate id number|organisation number|organization number|organisationsnummer|organisations nr|org number|org nr|registration number|company registration number/.test(header);
 }
 export function parseFiCompanyCsv(csvText, sourceUrl = SOURCES.SE_FI_COMPANY_REGISTER.download_url) {
   const input = String(csvText || "").replace(/^\uFEFF/, "");
@@ -100,6 +100,8 @@ export function parseFiCompanyCsv(csvText, sourceUrl = SOURCES.SE_FI_COMPANY_REG
   const headers = rows[headerIndex];
   const nameIndex = headers.findIndex(isFiNameHeader);
   const idIndex = headers.findIndex(isFiRegistrationHeader);
+  const leiIndex = headers.findIndex(value => normalizeHeader(value) === "lei code");
+  const businessIndex = headers.findIndex(value => /^(main business|huvudverksamhet)$/.test(normalizeHeader(value)));
   let currentBusiness = "Not stated in official export";
   const candidates = [];
   for (const row of rows.slice(headerIndex + 1)) {
@@ -108,16 +110,20 @@ export function parseFiCompanyCsv(csvText, sourceUrl = SOURCES.SE_FI_COMPANY_REG
     if (section) { currentBusiness = section[1].trim(); continue; }
     const name = String(row[nameIndex] || "").trim();
     const registration = String(row[idIndex] || "").trim();
+    const rowBusiness = businessIndex >= 0 ? String(row[businessIndex] || "").trim() : "";
+    if (rowBusiness) currentBusiness = rowBusiness;
+    const leiCode = leiIndex >= 0 ? String(row[leiIndex] || "").trim() : "";
     if (!name || /^[-—]+$/.test(name) || normalizeHeader(name).startsWith("main business")) continue;
     if (registration && !/^[0-9A-Z][0-9A-Z -]{4,30}$/i.test(registration)) continue;
     const registrationEvidence = registration || "Not supplied in this official register row";
     candidates.push({
       candidate_name: name, legal_entity_name: name, registration_number: registration,
-      permitted_activities: "FI register main business group: " + currentBusiness +
+      permitted_activities: "FI register main business: " + currentBusiness +
         "; register search filter: Investment firm (category filter, not a claim that the entity is a retail broker)",
       evidence_quote: ["Finansinspektionen Company Register official export snapshot",
-        "Register search filter: category Investment firm", "Main business group: " + currentBusiness,
-        "Name: " + name, "Corporate identification number: " + registrationEvidence].join(" | "),
+        "Register search filter: category Investment firm", "Main business: " + currentBusiness,
+        "Name: " + name, "Corporate ID number: " + registrationEvidence,
+        ...(leiCode ? ["LEI code: " + leiCode] : [])].join(" | "),
       source_url: sourceUrl,
     });
   }
