@@ -126,9 +126,15 @@ async function reviewRegulatoryRecord(formData: FormData) {
   const recordId = String(formData.get("record_id") || "");
   const platformId = String(formData.get("platform_id") || "");
   const decision = String(formData.get("decision") || "");
-  if (!recordId || !platformId || !["verified","corroborated","unverified"].includes(decision)) redirect("/admin/platforms?result=invalid");
+  const recordStatus = String(formData.get("record_status") || "");
+  const reviewNote = String(formData.get("review_note") || "").trim().slice(0,1000);
+  const allowedStatuses = ["active","restricted","suspended","withdrawn","not_found","unknown"];
+  if (!recordId || !platformId || !["verified","corroborated","unverified"].includes(decision) || !allowedStatuses.includes(recordStatus)) {
+    redirect("/admin/platforms?result=invalid");
+  }
+  if (decision === "verified" && reviewNote.length < 8) redirect("/admin/platforms?result=license_record_incomplete");
   const { data: record, error: readError } = await db.from("platform_regulatory_records")
-    .select("id,entity_name,regulator_name,registration_number,register_url,authorization_scope,record_status")
+    .select("id,entity_name,regulator_name,registration_number,register_url,authorization_scope,record_status,notes")
     .eq("id",recordId).eq("platform_id",platformId).maybeSingle();
   if (readError || !record) redirect("/admin/platforms?result=license_record_error");
   if (decision === "verified") {
@@ -137,21 +143,29 @@ async function reviewRegulatoryRecord(formData: FormData) {
       const url = new URL(record.register_url || "");
       validOfficialRecord = url.protocol === "https:" && !!record.entity_name?.trim() &&
         !!record.regulator_name?.trim() && !!record.registration_number?.trim() &&
-        !!record.authorization_scope?.trim() && record.record_status === "active" &&
+        !!record.authorization_scope?.trim() && recordStatus === "active" &&
         isOfficialRegulatorSource(record.regulator_name, record.register_url);
     } catch {}
     if (!validOfficialRecord) redirect("/admin/platforms?result=license_record_incomplete");
   }
   const now = new Date().toISOString();
+  const notes = reviewNote
+    ? (String(record.notes || "") + "\nManual review: " + reviewNote).slice(0,2000)
+    : record.notes;
   const { error } = await db.from("platform_regulatory_records").update({
-    verification_status:decision, checked_at:now, source_checked_at:now,
-    reviewed_by:user.id, reviewed_at:now, updated_at:now
+    record_status:recordStatus, verification_status:decision, notes,
+    checked_at:now, source_checked_at:now, reviewed_by:user.id,
+    reviewed_at:now, updated_at:now
   }).eq("id",recordId).eq("platform_id",platformId);
   if (error) {
     console.error("[platform admin] regulatory review failed",{code:error.code,message:error.message});
     redirect("/admin/platforms?result=license_record_error");
   }
-  await db.from("admin_audit_logs").insert({actor_id:user.id,action:"platform_license_record_reviewed",target_type:"platform_regulatory_record",target_id:recordId,details:{platform_id:platformId,decision}});
+  await db.from("admin_audit_logs").insert({
+    actor_id:user.id,action:"platform_license_record_reviewed",
+    target_type:"platform_regulatory_record",target_id:recordId,
+    details:{platform_id:platformId,decision,record_status:recordStatus,review_note:reviewNote}
+  });
   revalidatePath("/admin/platforms"); revalidatePath("/platforms");
   redirect("/admin/platforms?result=license_record_reviewed");
 }
@@ -216,7 +230,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
     license_required:"不能按“官方牌照已核验”发布：请先核对并审核通过一条有效、官方来源的持牌法律实体记录。没有用户数或交易量不影响发布。",
     license_record_reviewed:"监管牌照记录审核状态已更新。",
     license_record_created:"政府监管牌照记录已登记，当前为待核验状态。",
-    license_record_incomplete:"不能标记为已核验：必须有有效状态、法律实体、监管机构、牌照编号、授权范围，并且来源域名必须与该监管机构匹配。",
+    license_record_incomplete:"不能标记为已核验：必须选择有效状态、填写人工核验备注，并具备法律实体、监管机构、牌照编号、授权范围及匹配的官方来源域名。",
     license_record_error:"监管牌照记录审核失败，请检查数据库权限和日志。"
   };
   const typeLabels:Record<string,string>={regulation:"监管注册",fees:"费用",spread:"点差",slippage:"滑点",withdrawal:"出入金",complaint:"投诉",news:"新闻",company:"公司实体",other:"其他"};
@@ -242,11 +256,18 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
           <strong>{record.entity_name}</strong>
           <p className="muted">{record.regulator_name} · {record.jurisdiction} · 牌照/登记编号：{record.registration_number||"缺失"} · 状态：{record.record_status} · 核验：{record.verification_status}</p>
           <p>{record.authorization_scope||"授权范围未说明"} · <a href={record.register_url} target="_blank" rel="noreferrer">打开监管机构登记来源 ↗</a></p>
-          <form action={reviewRegulatoryRecord} className="form"><input type="hidden" name="record_id" value={record.id}/><input type="hidden" name="platform_id" value={p.id}/><div className="actions">
-            <button className="btn" name="decision" value="verified">确认官方有效牌照</button>
-            <button className="btn secondary" name="decision" value="corroborated">交叉印证</button>
-            <button className="btn secondary" name="decision" value="unverified">重置待核验</button>
-          </div></form>
+          <form action={reviewRegulatoryRecord} className="form">
+            <input type="hidden" name="record_id" value={record.id}/><input type="hidden" name="platform_id" value={p.id}/>
+            <label>登记状态<select name="record_status" defaultValue={record.record_status}>
+              <option value="active">有效</option><option value="restricted">受限制</option><option value="suspended">暂停</option><option value="withdrawn">撤销</option><option value="not_found">未查到</option><option value="unknown">未知</option>
+            </select></label>
+            <label>人工核验备注<input name="review_note" maxLength={1000} placeholder="核验官方登记原文、许可范围及当前状态；确认有效时至少填写8个字符"/></label>
+            <div className="actions">
+              <button className="btn" name="decision" value="verified">确认官方有效牌照</button>
+              <button className="btn secondary" name="decision" value="corroborated">交叉印证</button>
+              <button className="btn secondary" name="decision" value="unverified">重置待核验</button>
+            </div>
+          </form>
         </div>)}
         <details><summary>登记政府监管牌照记录</summary><form action={createRegulatoryRecord} className="form">
           <input type="hidden" name="platform_id" value={p.id}/>
