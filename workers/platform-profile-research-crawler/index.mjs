@@ -1515,7 +1515,7 @@ async function scanMasFidDirectory(env, source) {
   let pageCount = Math.max(0, Number(source.adapter_total) || 0);
   if (pageCount > 0 && cursor >= pageCount) cursor = 0;
   const base = new URL(source.registry_url);
-  let pagesScanned = 0, candidatesSeen = 0, candidatesAdded = 0;
+  let pagesScanned = 0, candidatesSeen = 0, candidatesAdded = 0, recordsTotal = 0;
   const summaries = [];
   for (let i = 0; i < MAS_FID_PAGES_PER_RUN; i++) {
     const pageNumber = cursor + 1;
@@ -1526,6 +1526,7 @@ async function scanMasFidDirectory(env, source) {
     if (!parsed.total || !parsed.candidates.length) {
       throw new Error("MAS FID page " + pageNumber + " returned no parseable licensed securities-dealing institutions; refusing to advance the cursor");
     }
+    recordsTotal = parsed.total;
     pageCount = parsed.page_count || pageCount || Math.ceil(parsed.total / 10);
     const now = new Date().toISOString();
     const rows = parsed.candidates.map(item => ({
@@ -1572,7 +1573,8 @@ async function scanMasFidDirectory(env, source) {
     ok: true,
     adapter: "mas_fid_capital_markets_securities_html",
     pages_scanned: pagesScanned,
-    records_total: pageCount,
+    records_total: recordsTotal,
+    page_count: pageCount,
     records_processed: candidatesSeen,
     candidates_received: candidatesSeen,
     candidates_added: candidatesAdded,
