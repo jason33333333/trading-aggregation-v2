@@ -299,6 +299,31 @@ async function scanCbi() {
   return parseCbiInvestmentFirmItems(items, finalUrl, extractCbiSnapshotDate(items));
 }
 
+export function decodeSecActiveBrokerDealerBytes(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input || []);
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return { text: new TextDecoder("utf-16le").decode(bytes), encoding: "utf-16le" };
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return { text: new TextDecoder("utf-16be").decode(bytes), encoding: "utf-16be" };
+  }
+  const sample = bytes.subarray(0, Math.min(bytes.length, 8192));
+  const pairs = Math.floor(sample.length / 2);
+  let evenNulls = 0;
+  let oddNulls = 0;
+  for (let i = 0; i < pairs * 2; i += 2) {
+    if (sample[i] === 0) evenNulls++;
+    if (sample[i + 1] === 0) oddNulls++;
+  }
+  if (pairs >= 16 && oddNulls / pairs > 0.2) {
+    return { text: new TextDecoder("utf-16le").decode(bytes), encoding: "utf-16le-no-bom" };
+  }
+  if (pairs >= 16 && evenNulls / pairs > 0.2) {
+    return { text: new TextDecoder("utf-16be").decode(bytes), encoding: "utf-16be-no-bom" };
+  }
+  return { text: new TextDecoder("utf-8").decode(bytes), encoding: "utf-8" };
+}
+
 export function getDeclaredSecUserAgent(value) {
   const userAgent = String(value || "").trim();
   if (!userAgent || !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(userAgent)) {
@@ -486,7 +511,8 @@ async function scanSecActiveBrokerDealers(userAgent) {
   const url = assertOfficialUrl(downloadUrl, "www.sec.gov",
     /\/files\/data\/broker-dealers\/company-information-about-active-broker-dealers\/bd\d{6}\.txt$/i);
   const { bytes, finalUrl, contentType } = await fetchBytes(url.href, "text/plain,text/tab-separated-values,*/*", 3_000_000, declaredUserAgent);
-  const text = new TextDecoder("utf-8").decode(bytes);
+  const decoded = decodeSecActiveBrokerDealerBytes(bytes);
+  const text = decoded.text;
   try {
     return parseSecActiveBrokerDealerText(text, finalUrl, snapshotDate);
   } catch (error) {
@@ -495,6 +521,7 @@ async function scanSecActiveBrokerDealers(userAgent) {
     throw new Error(String(error?.message || error).slice(0, 500) +
       "; content_type=" + (contentType || "unknown") +
       "; download_bytes=" + bytes.byteLength +
+      "; text_encoding=" + decoded.encoding +
       "; first_line_prefix=" + JSON.stringify(preview));
   }
 }

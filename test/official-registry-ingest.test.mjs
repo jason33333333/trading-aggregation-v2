@@ -9,6 +9,7 @@ import {
   findPendingCbiCandidateRenames,
   extractCbiSnapshotDate,
   parseSecActiveBrokerDealerText,
+  decodeSecActiveBrokerDealerBytes,
   getDeclaredSecUserAgent,
   extractSecActiveBrokerDealerDownload,
 } from "../scripts/official-registry-ingest.mjs";
@@ -98,6 +99,29 @@ test("CBI official PDF source uses the database-supported download method", () =
   const source = { lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" };
   assert.equal(source.lookup_method, "download");
   assert.equal(source.registry_url.endsWith("/PreRenderedReports/32.pdf"), true);
+});
+
+test("SEC broker-dealer byte decoder detects UTF-16LE and preserves tab-delimited rows", () => {
+  const rows = Array.from({ length: 112 }, (_, index) => [
+    String(900000 + index).padStart(10, "0"),
+    "Encoded Broker Dealer " + index + " LLC",
+    "8-" + String(40000 + index),
+    "1 Finance Plaza", "", "Boston", "MA", "02108"
+  ]);
+  const source = "\uFEFF" + rows.map(row => row.join("\t")).join("\r\n");
+  const bytes = Buffer.from(source, "utf16le");
+  const decoded = decodeSecActiveBrokerDealerBytes(bytes);
+  assert.equal(decoded.encoding, "utf-16le");
+  const parsed = parseSecActiveBrokerDealerText(decoded.text, "https://www.sec.gov/files/bd120126.txt", "December 2026");
+  assert.equal(parsed.length, 112);
+  assert.equal(parsed[0].candidate_name, "Encoded Broker Dealer 0 LLC");
+});
+
+test("SEC broker-dealer byte decoder keeps UTF-8 text unchanged", () => {
+  const source = "0000001904\tABRAHAM SECURITIES CORPORATION";
+  const decoded = decodeSecActiveBrokerDealerBytes(Buffer.from(source, "utf8"));
+  assert.equal(decoded.encoding, "utf-8");
+  assert.equal(decoded.text, source);
 });
 
 test("SEC requests require a declared user agent with a monitored contact email", () => {
