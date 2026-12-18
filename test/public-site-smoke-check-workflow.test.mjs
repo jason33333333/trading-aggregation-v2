@@ -24,4 +24,5 @@ test("public smoke check runs only after deployment and checks the deployed revi
   assert.match(smokeScript, /Execution quality & slippage/);
   assert.match(smokeScript, /Pending staff review/);
   assert.match(smokeScript, /Founding \/ history/);
+  assert.match(smokeScript, /normalizedBody = body\.replace\(/);
 });
