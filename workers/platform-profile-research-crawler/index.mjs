@@ -554,7 +554,7 @@ async function publishUnverifiedDiscoveryPlatform(env,source,item){
     legal_entities:[{legal_name:entity,jurisdiction:source.jurisdiction,registration_number:registration,regulator:source.regulator_name,official_register_url:source.registry_url,evidence_quote:item.evidence_quote,verification_status:verificationStatus}],
     regulators:[sourceRecord],
     instruments:{market_categories:market.category==="other"?[]:[{market:market.market,market_en:market.market_en,availability:"待核验",verification_status:"unverified"}]},
-    fees:{},risk_records:[],source_urls:[source.registry_url],verification_status:"unverified",published:true
+    fees:{},risk_records:[],source_urls:[source.registry_url],verification_status:verificationStatus,published:true
   };
   await db(env,"platforms",{method:"POST",prefer:"return=minimal",body:platform});
   return {added:true,slug,category:market.category};
