@@ -6,6 +6,7 @@ import {
   parseFiCompanyCsv,
   parseFinmaWorkbook,
   parseCbiInvestmentFirmItems,
+  findObsoletePendingCandidateIds,
   extractCbiSnapshotDate,
 } from "../scripts/official-registry-ingest.mjs";
 
@@ -70,6 +71,19 @@ test("FINMA workbook parser retains licensing classes and discontinuation flags"
   assert.match(candidates[3].evidence_quote, /17\.12\.2026/);
 });
 
+test("CBI candidate reconciliation removes only obsolete pending names", () => {
+  const existing = [
+    { id: "old-1", candidate_name: "abrdn Investments Ireland" },
+    { id: "keep-1", candidate_name: "Acuvest Limited" },
+    { id: "old-2", candidate_name: "AFEX Markets Europe" },
+  ];
+  const incoming = [
+    { candidate_name: "abrdn Investments Ireland Limited" },
+    { candidate_name: "Acuvest Limited" },
+    { candidate_name: "AFEX Markets Europe Limited" },
+  ];
+  assert.deepEqual(findObsoletePendingCandidateIds(existing, incoming), ["old-1", "old-2"]);
+});
 test("CBI official PDF source uses the database-supported download method", () => {
   const source = { lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" };
   assert.equal(source.lookup_method, "download");
