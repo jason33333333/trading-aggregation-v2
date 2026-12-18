@@ -371,7 +371,7 @@ export function parseSecActiveBrokerDealerText(text, sourceUrl, snapshotDate = "
   const eightColumnRows = detected.eightColumnRows;
   const validCikRows = detected.validCikRows;
   for (const line of lines) {
-    const cells = line.split(delimiter).map(value => value.trim().replace(/^"|"$/g, ""));
+    const cells = splitSecActiveBrokerDealerCells(line, delimiter);
     if (cells.length !== 8) continue;
     const [cik, name, fileNumber, address1, address2, city, state, zip] = cells;
     if (!/^\d{1,10}$/.test(cik) || !name || name.length < 2 || name.length > 100) continue;
