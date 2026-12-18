@@ -1469,17 +1469,17 @@ const MAS_FID_RELEVANT_LICENCES = [
 
 export function parseMasFidDirectoryListing(html, pageUrl) {
   const page = new URL(pageUrl);
-  if (page.hostname !== "eservices.mas.gov.sg" || !/^\\/fid\\/institution\\/?$/i.test(page.pathname)) {
+  if (page.hostname !== "eservices.mas.gov.sg" || !/^\/fid\/institution\/?$/i.test(page.pathname)) {
     throw new Error("MAS FID parser requires the official Financial Institutions Directory listing");
   }
   const sourceText = decodeText(html);
-  const countMatch = sourceText.match(/([\\d,]+)\\s+result\\(s\\)/i);
+  const countMatch = sourceText.match(/([\d,]+)\s+result\(s\)/i);
   const total = countMatch ? Number(countMatch[1].replace(/,/g, "")) : 0;
-  const anchors = [...String(html || "").matchAll(/<a\\b[^>]*href\\s*=\\s*(["'])(.*?)\\1[^>]*>([\\s\\S]*?)<\\/a\\s*>/gi)];
+  const anchors = [...String(html || "").matchAll(/<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a\s*>/gi)];
   const institutionAnchors = anchors.map(match => {
     let url;
     try { url = new URL(match[2], pageUrl); } catch { return null; }
-    if (url.hostname !== "eservices.mas.gov.sg" || !/^\\/fid\\/institution\\/detail\\/\\d+-/i.test(url.pathname)) return null;
+    if (url.hostname !== "eservices.mas.gov.sg" || !/^\/fid\/institution\/detail\/\d+-/i.test(url.pathname)) return null;
     return { match, url };
   }).filter(Boolean);
   const candidates = [];
@@ -1494,7 +1494,7 @@ export function parseMasFidDirectoryListing(html, pageUrl) {
     const context = decodeText(String(html || "").slice(contextStart, contextEnd)).slice(0, 1800);
     const licences = MAS_FID_RELEVANT_LICENCES.filter(label => context.toLowerCase().includes(label.toLowerCase()));
     if (!licences.length) continue;
-    const id = current.url.pathname.match(/\\/detail\\/(\\d+)-/i)?.[1] || "";
+    const id = current.url.pathname.match(/\/detail\/(\d+)-/i)?.[1] || "";
     if (!id) continue;
     candidates.push({
       candidate_name: name,
@@ -1505,7 +1505,7 @@ export function parseMasFidDirectoryListing(html, pageUrl) {
       evidence_url: current.url.href
     });
   }
-  const pageNumbers = [...String(html || "").matchAll(/[?&]page=(\\d+)/gi)].map(match => Number(match[1])).filter(Number.isFinite);
+  const pageNumbers = [...String(html || "").matchAll(/[?&]page=(\d+)/gi)].map(match => Number(match[1])).filter(Number.isFinite);
   const pageCount = pageNumbers.length ? Math.max(...pageNumbers) : (total ? Math.ceil(total / 10) : 0);
   return { total, page_count: pageCount, candidates };
 }
