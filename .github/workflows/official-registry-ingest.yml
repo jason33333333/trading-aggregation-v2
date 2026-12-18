@@ -43,11 +43,14 @@ jobs:
         env:
           SB_URL: ${{ secrets.SUPABASE_URL }}
           SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          NEWS_USER_AGENT: ${{ secrets.NEWS_USER_AGENT }}
         run: |
           test -n "$SB_URL"
           test -n "$SB_KEY"
+          test -n "$NEWS_USER_AGENT"
       - name: Download and ingest official register snapshots
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          NEWS_USER_AGENT: ${{ secrets.NEWS_USER_AGENT }}
         run: node scripts/official-registry-ingest.mjs
