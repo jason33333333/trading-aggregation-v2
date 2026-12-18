@@ -58,7 +58,7 @@ const fieldLabels:Record<string,string>={
   retail_margin_percent:"零售客户保证金比例（%）",source_note:"来源说明",
   finCEN_registration_number:"FinCEN 注册编号",nmls_id:"NMLS 编号",
   sec_number:"SEC 编号",sec_cik:"SEC CIK",finra_crd:"FINRA CRD",
-  licence_number:"牌照编号",company_number:"公司注册编号",registration_number:"注册编号",
+  licence_number:"牌照编号",company_number:"公司注册编号",
   important_distinction:"重要区分",not_confirmed_as_universal_products:"未确认适用于所有地区的产品"
 };
 function getMarkets(p:Platform) {
