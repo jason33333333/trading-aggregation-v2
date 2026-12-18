@@ -64,6 +64,7 @@ test("FINMA workbook parser retains licensing classes and discontinuation flags"
   assert.equal(candidates.length, 5);
   assert.match(candidates[1].permitted_activities, /Securities firm/);
   assert.match(candidates[3].evidence_quote, /about to cease operations: X/);
+  assert.match(candidates[0].evidence_quote, /Registration number: not included in this FINMA list/);
   assert.match(candidates[3].evidence_quote, /17\.12\.2026/);
 });
 
