@@ -41,6 +41,39 @@ async function createPlatform(formData: FormData) {
   redirect("/admin/platforms?result=created");
 }
 
+async function updatePlatformDetails(formData: FormData) {
+  "use server";
+  const { db, user } = await requireStaff();
+  const id = String(formData.get("id") || "").trim();
+  const name = String(formData.get("name") || "").trim().slice(0,160);
+  const name_en = String(formData.get("name_en") || "").trim().slice(0,160);
+  const slug = String(formData.get("slug") || "").trim().toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"").slice(0,100);
+  const category = String(formData.get("category") || "");
+  const region = String(formData.get("region") || "").trim().slice(0,100);
+  const website_url = String(formData.get("website_url") || "").trim();
+  const description_zh = String(formData.get("description_zh") || "").trim().slice(0,4000);
+  const description_en = String(formData.get("description_en") || "").trim().slice(0,4000);
+  let validWebsite = !website_url;
+  try { if (website_url) validWebsite = new URL(website_url).protocol === "https:"; } catch {}
+  if (!id || !name || !slug || !["forex","gold","stocks","futures","crypto","other"].includes(category) || !validWebsite) {
+    redirect("/admin/platforms?result=invalid");
+  }
+  const { data, error } = await db.from("platforms").update({
+    name,name_en:name_en||null,slug,category,region:region||null,website_url:website_url||null,
+    description_zh,description_en,updated_by:user.id,updated_at:new Date().toISOString()
+  }).eq("id",id).select("id").maybeSingle();
+  if (error || !data) {
+    console.error("[platform admin] profile edit failed",{code:error?.code,message:error?.message});
+    redirect("/admin/platforms?result=save_error");
+  }
+  await db.from("admin_audit_logs").insert({
+    actor_id:user.id,action:"platform_profile_updated",target_type:"platform",target_id:id,
+    details:{fields_updated:["name","name_en","slug","category","region","website_url","description_zh","description_en"]}
+  });
+  revalidatePath("/admin/platforms");revalidatePath("/platforms");revalidatePath("/platforms/"+slug);
+  redirect("/admin/platforms?result=profile_updated");
+}
+
 async function createEvidence(formData: FormData) {
   "use server";
   const { db, user } = await requireStaff();
@@ -204,7 +237,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
   const {db}=await requireStaff();
   const {result}=await searchParams;
   const {data:platforms,error}=await db.from("platforms")
-    .select("id,name,name_en,slug,category,region,verification_status,published,last_verified_at,website_url,created_at")
+    .select("id,name,name_en,slug,category,region,verification_status,published,last_verified_at,website_url,description_zh,description_en,created_at")
     .order("updated_at",{ascending:false}).limit(200);
   const evidenceByPlatform = new Map<string, any[]>();
   const regulatoryByPlatform = new Map<string, any[]>();
@@ -219,7 +252,7 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
     regulatoryByPlatform.set(p.id,regulatoryData ?? []);
   }
   const messages:Record<string,string>={
-    created:"档案已创建，当前为未核验草稿。",updated:"档案状态已更新。",
+    created:"档案已创建，当前为未核验草稿。",profile_updated:"档案基本资料已保存；发布和核验状态未被自动更改。",updated:"档案状态已更新。",
     invalid:"提交内容无效，请检查字段。",save_error:"保存失败，可能是 slug 重复或数据库字段尚未迁移。",
     update_error:"状态更新失败，请检查数据库权限和日志。",
     evidence_invalid:"证据资料无效，请填写 HTTPS 来源链接和有效类型。",
@@ -250,6 +283,18 @@ export default async function AdminPlatforms({searchParams}:{searchParams:Promis
       const evidence=evidenceByPlatform.get(p.id)??[];
       return <article className="card" key={p.id}>
         <span className="tag">{p.category} · {p.region||"地区待补充"}</span><h3>{p.name}{p.name_en&&<small> / {p.name_en}</small>}</h3><p className="muted">/{p.slug} · {p.verification_status} · {p.published?"公开":"未公开"}</p>{p.website_url&&<p><a href={p.website_url} target="_blank" rel="noreferrer">官网来源 ↗</a></p>}
+        <details><summary>编辑档案基本资料</summary><form action={updatePlatformDetails} className="form">
+          <input type="hidden" name="id" value={p.id}/>
+          <label>平台/法律实体名称<input name="name" required maxLength={160} defaultValue={p.name}/></label>
+          <label>英文名称<input name="name_en" maxLength={160} defaultValue={p.name_en||""}/></label>
+          <label>唯一 slug<input name="slug" required maxLength={100} pattern="[a-zA-Z0-9-]+" defaultValue={p.slug}/></label>
+          <label>品类<select name="category" defaultValue={p.category}><option value="forex">外汇</option><option value="gold">黄金</option><option value="stocks">股票</option><option value="futures">期货</option><option value="crypto">加密货币</option><option value="other">其他/待分类</option></select></label>
+          <label>司法辖区/地区<input name="region" maxLength={100} defaultValue={p.region||""}/></label>
+          <label>官方网站 HTTPS<input name="website_url" type="url" defaultValue={p.website_url||""} placeholder="https://..."/></label>
+          <label>中文介绍<textarea name="description_zh" rows={3} maxLength={4000} defaultValue={p.description_zh||""}/></label>
+          <label>英文介绍<textarea name="description_en" rows={3} maxLength={4000} defaultValue={p.description_en||""}/></label>
+          <button className="btn" type="submit">保存基本资料</button>
+        </form></details>
         <h4>政府监管牌照记录（{(regulatoryByPlatform.get(p.id)??[]).length}）</h4>
         {!(regulatoryByPlatform.get(p.id)??[]).length&&<p className="muted">暂无结构化牌照记录。请先由官方监管来源采集并登记；不得仅凭品牌名称推定持牌。</p>}
         {(regulatoryByPlatform.get(p.id)??[]).map(record=><div className="notice" key={record.id}>
