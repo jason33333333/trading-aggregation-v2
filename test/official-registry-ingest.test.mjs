@@ -6,7 +6,7 @@ import {
   parseFiCompanyCsv,
   parseFinmaWorkbook,
   parseCbiInvestmentFirmItems,
-  findObsoletePendingCandidateIds,
+  findPendingCbiCandidateRenames,
   extractCbiSnapshotDate,
 } from "../scripts/official-registry-ingest.mjs";
 
@@ -71,19 +71,25 @@ test("FINMA workbook parser retains licensing classes and discontinuation flags"
   assert.match(candidates[3].evidence_quote, /17\.12\.2026/);
 });
 
-test("CBI candidate reconciliation removes only old truncated prefixes, not delisted candidates", () => {
+test("CBI candidate reconciliation renames only unique prefixes and marks already-imported matches duplicate", () => {
   const existing = [
-    { id: "old-1", candidate_name: "abrdn Investments Ireland" },
-    { id: "keep-1", candidate_name: "Acuvest Limited" },
-    { id: "old-2", candidate_name: "AFEX Markets Europe" },
-    { id: "retain-1", candidate_name: "Former Firm Limited" },
+    { id: "old-1", candidate_name: "abrdn Investments Ireland", evidence_quote: "old evidence" },
+    { id: "keep-1", candidate_name: "Acuvest Limited", evidence_quote: "evidence" },
+    { id: "old-2", candidate_name: "AFEX Markets Europe", evidence_quote: "old evidence" },
+    { id: "new-2", candidate_name: "AFEX Markets Europe Limited", evidence_quote: "new evidence" },
+    { id: "ambiguous", candidate_name: "KBI Global Investors", evidence_quote: "old evidence" },
   ];
   const incoming = [
     { candidate_name: "abrdn Investments Ireland Limited" },
     { candidate_name: "Acuvest Limited" },
     { candidate_name: "AFEX Markets Europe Limited" },
+    { candidate_name: "KBI Global Investors Ltd" },
+    { candidate_name: "KBI Global Investors (North America) Ltd" },
   ];
-  assert.deepEqual(findObsoletePendingCandidateIds(existing, incoming), ["old-1", "old-2"]);
+  assert.deepEqual(findPendingCbiCandidateRenames(existing, incoming), [
+    { id: "old-1", oldName: "abrdn Investments Ireland", newName: "abrdn Investments Ireland Limited", alreadyExists: false, evidenceQuote: "old evidence" },
+    { id: "old-2", oldName: "AFEX Markets Europe", newName: "AFEX Markets Europe Limited", alreadyExists: true, evidenceQuote: "old evidence" },
+  ]);
 });
 test("CBI official PDF source uses the database-supported download method", () => {
   const source = { lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" };
