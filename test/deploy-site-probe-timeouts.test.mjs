@@ -12,7 +12,7 @@ function section(source, startMarker, endMarker) {
 test("post-deploy edge and asset probes have bounded request and retry budgets", async () => {
   const workflow = await readFile(new URL("../.github/workflows/deploy-site.yml", import.meta.url), "utf8");
   const edge = section(workflow, "name: Wait for Cloudflare edge propagation", "- name: Install Playwright browser");
-  assert.match(edge, /seq 1 6/);
+  assert.match(edge, /seq 1 12/);
   assert.match(edge, /--connect-timeout 2 --max-time 4/);
   assert.doesNotMatch(edge, /--max-time 10|seq 1 18/);
 
