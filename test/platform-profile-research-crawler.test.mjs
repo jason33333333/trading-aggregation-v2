@@ -2,13 +2,29 @@ import test from "node:test";
 import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
-import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
+import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
 
 test("official register fetch timeouts are longer only for the exact CySEC official domain", () => {
   assert.equal(getOfficialPageTimeoutMs("https://www.cysec.gov.cy/en-GB/entities/investment-firms/"), 20_000);
   assert.equal(getOfficialPageTimeoutMs("https://support.cysec.gov.cy/register"), 20_000);
   assert.equal(getOfficialPageTimeoutMs("https://evilcysec.gov.cy/register"), 8_000);
   assert.equal(getOfficialPageTimeoutMs("https://example.com/register"), 8_000);
+});
+
+test("only active ESMA MiFID entries with explicit active investment permissions can publish as unclassified entities", () => {
+  const evidence = "Legal entity: Example Markets Ltd | Status: Active | Active authorised activities: Reception and transmission of orders; Execution of orders";
+  assert.equal(shouldPublishDiscoveredPlatform("Reception and transmission of orders; Execution of orders", {
+    sourceKey: "esma_solr_m2m", evidenceQuote: evidence
+  }), true);
+  assert.equal(shouldPublishDiscoveredPlatform("Reception and transmission of orders", {
+    sourceKey: "esma_solr_m2m", evidenceQuote: "Legal entity: Example Markets Ltd | Status: Suspended | Active authorised activities: Reception and transmission of orders"
+  }), false);
+  assert.equal(shouldPublishDiscoveredPlatform("Reception and transmission of orders", {
+    sourceKey: "manual_verification_required", evidenceQuote: evidence
+  }), false);
+  assert.equal(shouldPublishDiscoveredPlatform("General investment advice", {
+    sourceKey: "esma_solr_m2m", evidenceQuote: evidence
+  }), false);
 });
 
 test("official register requests accept HTML, PDF and JSON representations", () => {
