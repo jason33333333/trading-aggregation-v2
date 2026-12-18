@@ -301,7 +301,7 @@ async function scanCbi() {
 
 export function getDeclaredSecUserAgent(value) {
   const userAgent = String(value || "").trim();
-  if (!userAgent || !/[^\\s@]+@[^\\s@]+\\.[^\\s@]+/.test(userAgent)) {
+  if (!userAgent || !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(userAgent)) {
     throw new Error("SEC downloads require NEWS_USER_AGENT with a monitored contact email");
   }
   return userAgent.slice(0, 240);
@@ -474,7 +474,8 @@ export function extractSecActiveBrokerDealerDownload(html, pageUrl) {
   }
   throw new Error("SEC official page did not expose a dated active broker-dealer TXT download");
 }
-async function scanSecActiveBrokerDealers(userAgent) {\n  const declaredUserAgent = getDeclaredSecUserAgent(userAgent);
+async function scanSecActiveBrokerDealers(userAgent) {
+  const declaredUserAgent = getDeclaredSecUserAgent(userAgent);
   const pageUrl = "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers";
   const page = await fetch(pageUrl, { signal: AbortSignal.timeout(30_000),
     headers: { Accept: "text/html", "User-Agent": declaredUserAgent } });
@@ -489,8 +490,8 @@ async function scanSecActiveBrokerDealers(userAgent) {\n  const declaredUserAgen
   try {
     return parseSecActiveBrokerDealerText(text, finalUrl, snapshotDate);
   } catch (error) {
-    const firstLine = text.split(/\\r\\n|\\n|\\r/).find(line => line.trim()) || "";
-    const preview = firstLine.slice(0, 160).replace(/[^\\x20-\\x7E]/g, ".");
+    const firstLine = text.split(/\r\n|\n|\r/).find(line => line.trim()) || "";
+    const preview = firstLine.slice(0, 160).replace(/[^\x20-\x7E]/g, ".");
     throw new Error(String(error?.message || error).slice(0, 500) +
       "; content_type=" + (contentType || "unknown") +
       "; download_bytes=" + bytes.byteLength +
