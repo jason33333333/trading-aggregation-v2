@@ -71,11 +71,12 @@ test("FINMA workbook parser retains licensing classes and discontinuation flags"
   assert.match(candidates[3].evidence_quote, /17\.12\.2026/);
 });
 
-test("CBI candidate reconciliation removes only obsolete pending names", () => {
+test("CBI candidate reconciliation removes only old truncated prefixes, not delisted candidates", () => {
   const existing = [
     { id: "old-1", candidate_name: "abrdn Investments Ireland" },
     { id: "keep-1", candidate_name: "Acuvest Limited" },
     { id: "old-2", candidate_name: "AFEX Markets Europe" },
+    { id: "retain-1", candidate_name: "Former Firm Limited" },
   ];
   const incoming = [
     { candidate_name: "abrdn Investments Ireland Limited" },

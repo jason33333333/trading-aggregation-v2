@@ -336,16 +336,17 @@ async function upsertCandidates(baseUrl, key, rows) {
   return { batches, attemptedRows: rows.length };
 }
 export function findObsoletePendingCandidateIds(existing, rows) {
-  const incomingNames = new Set((rows || []).map(row => String(row.candidate_name || "").trim()));
-  return (existing || []).filter(row => row?.id && !incomingNames.has(String(row.candidate_name || "").trim()))
-    .map(row => row.id);
+  const incomingNames = (rows || []).map(row => String(row.candidate_name || "").trim()).filter(Boolean);
+  return (existing || []).filter(row => {
+    const oldName = String(row?.candidate_name || "").trim();
+    return row?.id && oldName && incomingNames.some(newName =>
+      newName.length > oldName.length && newName.startsWith(oldName + " "));
+  }).map(row => row.id);
 }
 async function reconcileCbiPendingCandidates(baseUrl, key, rows) {
   const existing = await supabaseRequest(baseUrl, key,
     "platform_regulatory_discovery_candidates?select=id,candidate_name&source_key=eq.IE_CBI_REGISTERS&candidate_status=eq.pending_review");
   if (!Array.isArray(existing)) throw new Error("CBI pending candidate reconciliation did not return a row list");
-  if (existing.length && rows.length < Math.ceil(existing.length * 0.9))
-    throw new Error("CBI candidate count dropped by more than 10%; refusing to remove old pending candidates");
   const obsoleteIds = findObsoletePendingCandidateIds(existing, rows);
   for (let offset = 0; offset < obsoleteIds.length; offset += BATCH_SIZE) {
     const ids = obsoleteIds.slice(offset, offset + BATCH_SIZE);
