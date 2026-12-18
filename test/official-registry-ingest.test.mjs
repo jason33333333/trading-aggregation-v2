@@ -4,7 +4,8 @@ import XLSX from "xlsx";
 import {
   buildRegistryCandidateRows,
   parseFiCompanyCsv,
-  parseFinmaWorkbook,\n  parseCbiInvestmentFirmItems,
+  parseFinmaWorkbook,
+  parseCbiInvestmentFirmItems,
 } from "../scripts/official-registry-ingest.mjs";
 
 test("Swedish FI CSV parser handles BOM, quoted semicolons, sections and corporate IDs", () => {
