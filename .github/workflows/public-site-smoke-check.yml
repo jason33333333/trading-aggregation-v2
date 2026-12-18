@@ -1,11 +1,8 @@
 name: Scheduled public site smoke check
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/public-site-smoke-check.mjs"
-      - ".github/workflows/public-site-smoke-check.yml"
+  # Never race a live deployment by checking the previous production revision on push.
+  # The workflow_run event below performs the immediate check after a successful deploy.
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
