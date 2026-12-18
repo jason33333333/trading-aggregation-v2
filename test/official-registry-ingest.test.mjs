@@ -16,6 +16,19 @@ test("Swedish FI CSV parser handles BOM, quoted semicolons, sections and corpora
   assert.match(candidates[0].evidence_quote, /556123-4567/);
 });
 
+test("Swedish FI parser accepts Swedish headings, HTML tables and missing foreign registration numbers", () => {
+  const dataRows = Array.from({ length: 11 }, (_, index) =>
+    "<tr><td>Example FI Entity " + index + " AB</td><td>" + (index === 2 ? "" : "556123-" + String(4560 + index)) + "</td></tr>"
+  ).join("");
+  const html = "<html><table><tr><th>Namn</th><th>Organisationsnummer</th></tr>" +
+    "<tr><td>Main businesss: Investment firm</td><td></td></tr>" + dataRows + "</table></html>";
+  const candidates = parseFiCompanyCsv(html, "https://www.fi.se/en/our-registers/company-register/index?format=csv");
+  assert.equal(candidates.length, 11);
+  assert.equal(candidates[2].registration_number, "");
+  assert.match(candidates[2].evidence_quote, /Not supplied in this official register row/);
+  assert.match(candidates[0].permitted_activities, /Investment firm/);
+});
+
 test("FINMA workbook parser retains licensing classes and discontinuation flags", () => {
   const matrix = [
     ["Name", "City", "Licensing", "foreign control", "no activity as securities firm", "non-account-holding securities firms", "about to cease operations", "Category"],
