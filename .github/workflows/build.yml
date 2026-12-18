@@ -35,6 +35,10 @@ jobs:
         run: node --check workers/platform-download-crawler/index.mjs
       - name: Check platform profile research crawler syntax
         run: node --check workers/platform-profile-research-crawler/index.mjs
+      - name: Check ASIC GitHub Actions ingestion script syntax
+        run: node --check scripts/asic-registry-ingest.mjs
+      - name: Test ASIC ingestion review-only payload contract
+        run: node --test test/asic-registry-ingest.test.mjs
       - name: Test platform profile research crawler
         run: node --test test/platform-profile-research-crawler.test.mjs
       - name: Test official download URL discovery
