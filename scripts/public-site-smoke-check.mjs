@@ -60,7 +60,8 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
         if (!response.ok) lastError = `HTTP ${response.status}`;
         else if (body.length < 100) lastError = `response body unexpectedly small (${body.length} bytes)`;
         else {
-          const missing = detailMarkers.filter((marker) => !body.includes(marker));
+          const normalizedBody = body.replace(/&amp;/gi, "&");
+          const missing = detailMarkers.filter((marker) => !normalizedBody.includes(marker));
           if (missing.length) lastError = `missing detail markers: ${missing.join(", ")}`;
           else {
             console.log(`PASS ${path} -> HTTP ${response.status}; fee, execution and review-state markers present`);
