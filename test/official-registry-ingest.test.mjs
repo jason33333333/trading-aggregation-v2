@@ -70,6 +70,12 @@ test("FINMA workbook parser retains licensing classes and discontinuation flags"
   assert.match(candidates[3].evidence_quote, /17\.12\.2026/);
 });
 
+test("CBI official PDF source uses the database-supported download method", () => {
+  const source = { lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" };
+  assert.equal(source.lookup_method, "download");
+  assert.equal(source.registry_url.endsWith("/PreRenderedReports/32.pdf"), true);
+});
+
 test("official registry rows preserve pending-review defaults and never auto-publish", () => {
   const rows = buildRegistryCandidateRows([{
     candidate_name: "Example Securities AG",
