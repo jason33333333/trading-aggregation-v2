@@ -163,7 +163,8 @@ export function parseFinmaWorkbook(buffer, sourceUrl, snapshotDate = "date not s
     }).map(item => item.header + ": " + String(row[item.index]).trim());
     const evidence = ["FINMA official authorised banks and securities firms register snapshot",
       "Snapshot date: " + snapshotDate, "Name: " + name, "City: " + city,
-      "Licensing: " + licensing, "Category: " + category, ...flags].filter(Boolean).join(" | ");
+      "Licensing: " + licensing, "Category: " + category,
+      "Registration number: not included in this FINMA list", ...flags].filter(Boolean).join(" | ");
     candidates.push({
       candidate_name: name, legal_entity_name: name, registration_number: "",
       permitted_activities: "FINMA licensing class: " + licensing + (flags.length ? "; register flags: " + flags.join("; ") : ""),
