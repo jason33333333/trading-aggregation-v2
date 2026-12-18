@@ -300,13 +300,20 @@ async function scanCbi() {
 }
 
 export function parseSecActiveBrokerDealerText(text, sourceUrl, snapshotDate = "date not stated") {
-  const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/).filter(line => line.trim());
+  // SEC ASCII exports may use CRLF, LF, or legacy CR-only record separators.
+  // Split all three explicitly; a CR-only file otherwise appears as one malformed row.
+  const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r\n|\n|\r/).filter(line => line.trim());
   const rows = [];
+  let eightColumnRows = 0;
+  let validCikRows = 0;
   for (const line of lines) {
     const cells = line.split("\t").map(value => value.trim().replace(/^"|"$/g, ""));
     if (cells.length !== 8) continue;
+    eightColumnRows++;
     const [cik, name, fileNumber, address1, address2, city, state, zip] = cells;
-    if (!/^\d{1,10}$/.test(cik) || !name || name.length < 2 || name.length > 100) continue;
+    if (!/^\d{1,10}$/.test(cik)) continue;
+    validCikRows++;
+    if (!name || name.length < 2 || name.length > 100) continue;
     if (fileNumber && fileNumber.length > 25) continue;
     if (state && state.length > 2) continue;
     rows.push({
@@ -325,7 +332,7 @@ export function parseSecActiveBrokerDealerText(text, sourceUrl, snapshotDate = "
       source_url: sourceUrl,
     });
   }
-  if (rows.length < 100) throw new Error("SEC active broker-dealer file yielded fewer than 100 valid records; refusing ingestion");
+  if (rows.length < 100) throw new Error("SEC active broker-dealer file yielded fewer than 100 valid records; refusing ingestion (nonempty_lines=" + lines.length + ", eight_column_rows=" + eightColumnRows + ", valid_cik_rows=" + validCikRows + ")");
   return rows;
 }
 

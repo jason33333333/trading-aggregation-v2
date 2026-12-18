@@ -135,6 +135,21 @@ test("SEC active broker-dealer tab file maps CIK, SEC file number and address wi
   assert.match(parsed[0].permitted_activities, /verify detailed registrations/);
 });
 
+test("SEC active broker-dealer parser accepts legacy CR-only record separators", () => {
+  const rows = Array.from({ length: 112 }, (_, index) => [
+    String(800000 + index).padStart(10, "0"),
+    "Legacy Broker Dealer " + index + " LLC",
+    "8-" + String(30000 + index),
+    "1 Finance Plaza", "", "Boston", "MA", "02108"
+  ]);
+  const file = rows.map(row => row.join("\t")).join("\r");
+  const parsed = parseSecActiveBrokerDealerText(file,
+    "https://www.sec.gov/files/data/broker-dealers/company-information-about-active-broker-dealers/bd120126.txt",
+    "December 2026");
+  assert.equal(parsed.length, 112);
+  assert.equal(parsed[0].candidate_name, "Legacy Broker Dealer 0 LLC");
+});
+
 test("official registry rows preserve pending-review defaults and never auto-publish", () => {
   const rows = buildRegistryCandidateRows([{
     candidate_name: "Example Securities AG",
