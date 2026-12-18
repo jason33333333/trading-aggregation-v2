@@ -3,7 +3,7 @@ ALTER TABLE public.platform_regulatory_discovery_candidates
   ADD COLUMN IF NOT EXISTS linked_platform_id uuid
   REFERENCES public.platforms(id) ON DELETE SET NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS platform_regulatory_discovery_candidates_linked_platform_uidx
+CREATE INDEX IF NOT EXISTS platform_regulatory_discovery_candidates_linked_platform_idx
   ON public.platform_regulatory_discovery_candidates(linked_platform_id)
   WHERE linked_platform_id IS NOT NULL;
 
@@ -17,6 +17,7 @@ DECLARE
   v_actor_id uuid := auth.uid();
   v_candidate public.platform_regulatory_discovery_candidates%ROWTYPE;
   v_platform_id uuid;
+  v_existing_platform_id uuid;
   v_slug_base text;
   v_slug text;
   v_name text;
@@ -49,6 +50,26 @@ BEGIN
 
   IF coalesce(v_candidate.source_url,'') !~ '^https://' THEN
     RAISE EXCEPTION USING errcode='22023', message='Candidate must have an HTTPS official source URL';
+  END IF;
+
+  IF nullif(btrim(v_candidate.registration_number),'') IS NOT NULL THEN
+    SELECT r.platform_id INTO v_existing_platform_id
+    FROM public.platform_regulatory_records r
+    WHERE lower(btrim(r.entity_name)) = lower(btrim(coalesce(v_candidate.legal_entity_name,v_candidate.candidate_name)))
+      AND lower(btrim(r.jurisdiction)) = lower(btrim(v_candidate.jurisdiction))
+      AND btrim(r.registration_number) = btrim(v_candidate.registration_number)
+    ORDER BY r.created_at DESC
+    LIMIT 1;
+    IF v_existing_platform_id IS NOT NULL THEN
+      UPDATE public.platform_regulatory_discovery_candidates
+      SET candidate_status='accepted',linked_platform_id=v_existing_platform_id,updated_at=now()
+      WHERE id=v_candidate.id;
+      RETURN jsonb_build_object(
+        'created',false,'linked_existing',true,
+        'candidate_id',v_candidate.id,'platform_id',v_existing_platform_id,
+        'candidate_status','accepted'
+      );
+    END IF;
   END IF;
 
   v_name := left(coalesce(nullif(btrim(v_candidate.platform_name),''),nullif(btrim(v_candidate.legal_entity_name),''),v_candidate.candidate_name),240);
