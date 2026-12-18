@@ -332,6 +332,13 @@ export function getDeclaredSecUserAgent(value) {
   return userAgent.slice(0, 240);
 }
 
+export function splitSecActiveBrokerDealerCells(line, delimiter) {
+  const cells = String(line || "").split(delimiter).map(value => value.trim().replace(/^"|"$/g, ""));
+  // The SEC export has eight documented fields but emits a final tab for an empty ninth cell.
+  if (cells.length === 9 && cells[8] === "") cells.pop();
+  return cells;
+}
+
 export function detectSecActiveBrokerDealerDelimiter(lines = []) {
   const sample = lines.slice(0, Math.min(lines.length, 200));
   const candidates = new Set(["\t"]);
@@ -345,7 +352,7 @@ export function detectSecActiveBrokerDealerDelimiter(lines = []) {
     let eightColumnRows = 0;
     let validCikRows = 0;
     for (const line of lines) {
-      const cells = line.split(delimiter).map(value => value.trim().replace(/^"|"$/g, ""));
+      const cells = splitSecActiveBrokerDealerCells(line, delimiter);
       if (cells.length !== 8) continue;
       eightColumnRows++;
       if (/^\d{1,10}$/.test(cells[0]) && cells[1].length >= 2) validCikRows++;
@@ -364,7 +371,7 @@ export function parseSecActiveBrokerDealerText(text, sourceUrl, snapshotDate = "
   const eightColumnRows = detected.eightColumnRows;
   const validCikRows = detected.validCikRows;
   for (const line of lines) {
-    const cells = line.split(delimiter).map(value => value.trim().replace(/^"|"$/g, ""));
+    const cells = splitSecActiveBrokerDealerCells(line, delimiter);
     if (cells.length !== 8) continue;
     const [cik, name, fileNumber, address1, address2, city, state, zip] = cells;
     if (!/^\d{1,10}$/.test(cik) || !name || name.length < 2 || name.length > 100) continue;

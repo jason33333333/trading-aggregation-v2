@@ -102,6 +102,20 @@ test("CBI official PDF source uses the database-supported download method", () =
   assert.equal(source.registry_url.endsWith("/PreRenderedReports/32.pdf"), true);
 });
 
+test("SEC parser strips one empty trailing ninth column while preserving the blank second address field", () => {
+  const rows = Array.from({ length: 112 }, (_, index) => [
+    String(930000 + index).padStart(10, "0"),
+    "Trailing Column Broker Dealer " + index + " LLC",
+    "8-" + String(43000 + index),
+    "1 Finance Plaza", "", "Boston", "MA", "02108"
+  ]);
+  const source = rows.map(row => row.join("\t") + "\t").join("\r\n");
+  const parsed = parseSecActiveBrokerDealerText(source, "https://www.sec.gov/files/bd120126.txt", "December 2026");
+  assert.equal(parsed.length, 112);
+  assert.equal(parsed[0].candidate_name, "Trailing Column Broker Dealer 0 LLC");
+  assert.match(parsed[0].evidence_quote, /Business address: 1 Finance Plaza, Boston, MA, 02108/);
+});
+
 test("SEC parser detects a printable period field separator when validated rows confirm it", () => {
   const rows = Array.from({ length: 112 }, (_, index) => [
     String(920000 + index).padStart(10, "0"),
