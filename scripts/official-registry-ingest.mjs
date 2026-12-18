@@ -231,14 +231,22 @@ export function parseCbiInvestmentFirmItems(items, sourceUrl, snapshotDate = "da
     const nameStartX = left[0]?.x ?? 0;
     const hasLegalSuffix = /(?:limited|ltd\.?|dac|plc|p\.l\.c\.|s\.a\.|ag|se|gmbh|b\.v\.|n\.v\.|oy|as|a\/s|llc|inc\.?)\s*$/i.test(name);
     if (!hasLegalSuffix) {
-      const continuation = normalized.filter(item => item.page === dateItem.page &&
-        item.y < dateItem.y && item.y > Math.max(nextDateY, dateItem.y - 22) &&
-        Math.abs(item.x - nameStartX) < 12 &&
-        /(?:limited|ltd\.?|dac|plc|p\.l\.c\.|s\.a\.|ag|se|gmbh|b\.v\.|n\.v\.|oy|as|a\/s|llc|inc\.?)\s*$/i.test(item.text) &&
-        !/^(?:t\s*\/\s*a|trading as|formerly)/i.test(item.text));
-      if (continuation.length) {
-        continuation.sort((a, b) => b.y - a.y);
-        name += " " + continuation.map(item => item.text).join(" ");
+      const continuationLines = new Map();
+      for (const item of normalized.filter(item => item.page === dateItem.page &&
+        item.y < dateItem.y && item.y > Math.max(nextDateY, dateItem.y - 30) &&
+        Math.abs(item.x - nameStartX) < 12)) {
+        const key = Math.round(item.y / 2) * 2;
+        continuationLines.set(key, [...(continuationLines.get(key) || []), item]);
+      }
+      const appended = [];
+      for (const [lineY, lineItems] of [...continuationLines.entries()].sort((a, b) => b[0] - a[0])) {
+        const lineText = lineItems.sort((a, b) => a.x - b.x).map(item => item.text).join(" ").replace(/\s+/g, " ").trim();
+        if (/^(?:t\s*\/\s*a|trading as|formerly|po box|p\.o\. box|unit \d+|level \d+|floor \d+|suite \d+|\d+\s|dublin\b|cork\b|galway\b|limerick\b)/i.test(lineText)) break;
+        appended.push(lineText);
+        if (/(?:limited|ltd\.?|dac|plc|p\.l\.c\.|s\.a\.|ag|se|gmbh|b\.v\.|n\.v\.|oy|as|a\/s|llc|inc\.?)\s*$/i.test(lineText)) {
+          name += " " + appended.join(" ");
+          break;
+        }
       }
     }
     const identity = [dateItem.page, Math.round(dateItem.y), name].join("|");
@@ -302,6 +310,7 @@ async function supabaseRequest(baseUrl, key, path, init = {}) {
   const raw = await response.text();
   if (!response.ok) throw new Error("Supabase " + (init.method || "GET") + " " + path.split("?")[0] +
     " failed HTTP " + response.status + ": " + raw.slice(0, 500));
+  return raw ? JSON.parse(raw) : null;
 }
 async function writeAudit(baseUrl, key, event) {
   try { await supabaseRequest(baseUrl, key, "audit_events", { method: "POST",
@@ -326,9 +335,31 @@ async function upsertCandidates(baseUrl, key, rows) {
   }
   return { batches, attemptedRows: rows.length };
 }
+export function findObsoletePendingCandidateIds(existing, rows) {
+  const incomingNames = new Set((rows || []).map(row => String(row.candidate_name || "").trim()));
+  return (existing || []).filter(row => row?.id && !incomingNames.has(String(row.candidate_name || "").trim()))
+    .map(row => row.id);
+}
+async function reconcileCbiPendingCandidates(baseUrl, key, rows) {
+  const existing = await supabaseRequest(baseUrl, key,
+    "platform_regulatory_discovery_candidates?select=id,candidate_name&source_key=eq.IE_CBI_REGISTERS&candidate_status=eq.pending_review");
+  if (!Array.isArray(existing)) throw new Error("CBI pending candidate reconciliation did not return a row list");
+  if (existing.length && rows.length < Math.ceil(existing.length * 0.9))
+    throw new Error("CBI candidate count dropped by more than 10%; refusing to remove old pending candidates");
+  const obsoleteIds = findObsoletePendingCandidateIds(existing, rows);
+  for (let offset = 0; offset < obsoleteIds.length; offset += BATCH_SIZE) {
+    const ids = obsoleteIds.slice(offset, offset + BATCH_SIZE);
+    await supabaseRequest(baseUrl, key,
+      "platform_regulatory_discovery_candidates?id=in.(" + ids.join(",") + ")&source_key=eq.IE_CBI_REGISTERS&candidate_status=eq.pending_review",
+      { method: "DELETE", headers: { Prefer: "return=minimal" } });
+  }
+  return obsoleteIds.length;
+}
 async function ingestSource(baseUrl, key, sourceKey, candidates, source, startedAt, correlationId) {
   const rows = buildRegistryCandidateRows(candidates, sourceKey, source);
   const result = await upsertCandidates(baseUrl, key, rows);
+  const reconciledPendingRows = sourceKey === "IE_CBI_REGISTERS"
+    ? await reconcileCbiPendingCandidates(baseUrl, key, rows) : 0;
   await updateSource(baseUrl, key, sourceKey, { last_checked_at: new Date().toISOString(),
     last_scan_status: "success", last_scan_error: null, lookup_method: source.lookup_method, registry_url: source.registry_url });
   await writeAudit(baseUrl, key, {
@@ -337,10 +368,10 @@ async function ingestSource(baseUrl, key, sourceKey, candidates, source, started
     event_type: "task.platform_profile_research_crawler.success", status: "success",
     duration_ms: Date.now() - startedAt, error_code: null,
     metadata: { source_key: sourceKey, parsed_candidates: rows.length, upserted_rows: result.attemptedRows,
-      batches: result.batches, auto_published: 0 },
+      batches: result.batches, reconciled_pending_rows: reconciledPendingRows, auto_published: 0 },
   });
   return { source_key: sourceKey, candidates: rows.length, upserted_rows: result.attemptedRows,
-    batches: result.batches, auto_published: 0 };
+    batches: result.batches, reconciled_pending_rows: reconciledPendingRows, auto_published: 0 };
 }
 async function scanSwedenFi() {
   const url = assertOfficialUrl(SOURCES.SE_FI_COMPANY_REGISTER.download_url, "www.fi.se",

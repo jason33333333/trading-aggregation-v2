@@ -6,6 +6,7 @@ import {
   parseFiCompanyCsv,
   parseFinmaWorkbook,
   parseCbiInvestmentFirmItems,
+  findObsoletePendingCandidateIds,
   extractCbiSnapshotDate,
 } from "../scripts/official-registry-ingest.mjs";
 
@@ -70,6 +71,19 @@ test("FINMA workbook parser retains licensing classes and discontinuation flags"
   assert.match(candidates[3].evidence_quote, /17\.12\.2026/);
 });
 
+test("CBI candidate reconciliation removes only obsolete pending names", () => {
+  const existing = [
+    { id: "old-1", candidate_name: "abrdn Investments Ireland" },
+    { id: "keep-1", candidate_name: "Acuvest Limited" },
+    { id: "old-2", candidate_name: "AFEX Markets Europe" },
+  ];
+  const incoming = [
+    { candidate_name: "abrdn Investments Ireland Limited" },
+    { candidate_name: "Acuvest Limited" },
+    { candidate_name: "AFEX Markets Europe Limited" },
+  ];
+  assert.deepEqual(findObsoletePendingCandidateIds(existing, incoming), ["old-1", "old-2"]);
+});
 test("CBI official PDF source uses the database-supported download method", () => {
   const source = { lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" };
   assert.equal(source.lookup_method, "download");
@@ -98,9 +112,10 @@ test("CBI MiFID parser joins wrapped legal-name suffix lines but ignores trading
     { str: "Run Date: 20 November 2026", transform: [1,0,0,1,40,740], pageNumber: 1 },
     { str: "Wrapped Asset", transform: [1,0,0,1,40,675], pageNumber: 1 },
     { str: "19 Dec 2018", transform: [1,0,0,1,310,675], pageNumber: 1 },
-    { str: "Management Ireland Limited", transform: [1,0,0,1,40,663], pageNumber: 1 },
-    { str: "t/a Example Brand Limited", transform: [1,0,0,1,40,651], pageNumber: 1 },
-    { str: "1 Main Street", transform: [1,0,0,1,40,639], pageNumber: 1 },
+    { str: "Management Ireland", transform: [1,0,0,1,40,663], pageNumber: 1 },
+    { str: "Limited", transform: [1,0,0,1,40,651], pageNumber: 1 },
+    { str: "t/a Example Brand Limited", transform: [1,0,0,1,40,639], pageNumber: 1 },
+    { str: "1 Main Street", transform: [1,0,0,1,40,627], pageNumber: 1 },
     { str: "Second Firm Limited", transform: [1,0,0,1,40,610], pageNumber: 1 },
     { str: "01 Jan 2020", transform: [1,0,0,1,310,610], pageNumber: 1 },
     { str: "Third Firm Limited", transform: [1,0,0,1,40,580], pageNumber: 1 },
