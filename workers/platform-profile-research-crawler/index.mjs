@@ -1042,7 +1042,7 @@ export function parseCysecApprovedDomainCandidates(html, pageUrl) {
     const domainCell = cells.length >= 3 ? cells[2] : "";
     const domains = decodeText(domainCell).replace(/\s+/g, " ").trim().slice(0, 500);
     const key = name.toLowerCase();
-    if (seen.has(key)) { yield null; continue; }
+    if (seen.has(key)) continue;
     seen.add(key);
     const quote = (domains ? name + " — " + domains : name + " — listed in CySEC approved domains register").slice(0, 900);
     rows.push({
