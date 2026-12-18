@@ -197,7 +197,7 @@ async function reviewRegulatoryRecord(formData: FormData) {
   await db.from("admin_audit_logs").insert({
     actor_id:user.id,action:"platform_license_record_reviewed",
     target_type:"platform_regulatory_record",target_id:recordId,
-    details:{platform_id:platformId,decision,record_status:recordStatus,review_note:reviewNote}
+    details:{platform_id:platformId,decision,record_status:recordStatus,review_note_present:!!reviewNote}
   });
   revalidatePath("/admin/platforms"); revalidatePath("/platforms");
   redirect("/admin/platforms?result=license_record_reviewed");
