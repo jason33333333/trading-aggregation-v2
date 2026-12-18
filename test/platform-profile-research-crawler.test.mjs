@@ -2,7 +2,14 @@ import test from "node:test";
 import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
-import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
+import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
+
+test("official register fetch timeouts are longer only for the exact CySEC official domain", () => {
+  assert.equal(getOfficialPageTimeoutMs("https://www.cysec.gov.cy/en-GB/entities/investment-firms/"), 20_000);
+  assert.equal(getOfficialPageTimeoutMs("https://support.cysec.gov.cy/register"), 20_000);
+  assert.equal(getOfficialPageTimeoutMs("https://evilcysec.gov.cy/register"), 8_000);
+  assert.equal(getOfficialPageTimeoutMs("https://example.com/register"), 8_000);
+});
 
 test("official register requests accept HTML, PDF and JSON representations", () => {
   assert.match(OFFICIAL_HTML_ACCEPT_HEADER, /text\/html/);
