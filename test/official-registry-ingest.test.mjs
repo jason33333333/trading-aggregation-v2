@@ -8,7 +8,8 @@ import {
   parseCbiInvestmentFirmItems,
   findPendingCbiCandidateRenames,
   extractCbiSnapshotDate,
-  parseSecActiveBrokerDealerText,\n  getDeclaredSecUserAgent,
+  parseSecActiveBrokerDealerText,
+  getDeclaredSecUserAgent,
   extractSecActiveBrokerDealerDownload,
 } from "../scripts/official-registry-ingest.mjs";
 
