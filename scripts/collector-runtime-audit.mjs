@@ -47,7 +47,7 @@ export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRu
     severity: "warning", area: "平台资料研究",
     message: `过去 24 小时出现 ${failedResearch.length} 次失败，归并为 ${allResearchFailureCategories.length} 类错误摘要；以下列出主要原因，需结合 Worker 原始日志确认根因。`,
     evidence: researchFailureCategories.map(item => `次数 ${item.count}: ${item.reason}`).join("\n") +
-      (researchFailureCategories.length === 5 ? "\n（仅展示前 5 类）" : "")
+      (allResearchFailureCategories.length > 5 ? "\n（仅展示前 5 类）" : "")
   });
 
   const staleRegulators = regulatorSources.filter(row =>
