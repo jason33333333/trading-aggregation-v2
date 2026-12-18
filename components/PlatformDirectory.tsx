@@ -121,20 +121,20 @@ function DetailContent({value,emptyText}:{value:unknown;emptyText:string}) {
   const render=(v:any,path:string):any=>{
     if(v===null||v===undefined||v==="") return <span className="muted">暂无</span>;
     if(typeof v==="string"){
-      const statusLabels:Record<string,string>={pending_staff_review:"待工作人员审核",pending_independent_review:"待独立核验",unverified:"尚未核验",partially_verified:"部分核验",verified:"已核验",corroborated:"来源交叉印证"};
+      const statusLabels:Record<string,string>={pending_staff_review:"待工作人员审核 / Pending staff review",pending_independent_review:"待独立核验 / Pending independent review",unverified:"尚未核验 / Unverified",partially_verified:"部分核验 / Partially verified",verified:"已核验 / Verified",corroborated:"来源交叉印证 / Corroborated"};
       if(statusLabels[v]) return statusLabels[v];
     }
     if(Array.isArray(v)) return <ul style={{margin:".25rem 0",paddingLeft:"1.25rem"}}>{v.map((x,i)=><li key={path+i}>{render(x,path+i)}</li>)}</ul>;
-    if(typeof v==="object") return <dl style={{margin:".25rem 0"}}>{Object.entries(v).map(([k,x])=><div key={path+k} style={{marginBottom:".4rem"}}><dt style={{fontWeight:650}}>{fieldLabels[k]??k.replaceAll("_"," ")}</dt><dd style={{margin:0,overflowWrap:"anywhere"}}>{render(x,path+k)}</dd></div>)}</dl>;
+    if(typeof v==="object") return <dl style={{margin:".25rem 0"}}>{Object.entries(v).map(([k,x])=><div key={path+k} style={{marginBottom:".4rem"}}><dt style={{fontWeight:650}}>{fieldLabels[k]?fieldLabels[k]+" / "+(fieldLabelsEn[k]??k.replaceAll("_"," ")):k.replaceAll("_"," ")}</dt><dd style={{margin:0,overflowWrap:"anywhere"}}>{render(x,path+k)}</dd></div>)}</dl>;
     if(typeof v==="string"&&/^https?:\/\//i.test(v)) return <a href={v} target="_blank" rel="noreferrer">打开来源 ↗</a>;
     return String(v);
   };
   return <div style={{overflowWrap:"anywhere"}}>{render(data,"root")}</div>;
 }
 function platformStatusTone(status:string) {
-  if(status==="verified") return {background:"#dcfce7",border:"#86efac",color:"#166534",label:"已验证"};
-  if(["corroborated","partially_verified","under_review"].includes(status)) return {background:"#fef3c7",border:"#fcd34d",color:"#92400e",label:"部分验证"};
-  return {background:"#fee2e2",border:"#fca5a5",color:"#991b1b",label:"未验证"};
+  if(status==="verified") return {background:"#dcfce7",border:"#86efac",color:"#166534",label:"已核验 / Verified"};
+  if(["corroborated","partially_verified","under_review"].includes(status)) return {background:"#fef3c7",border:"#fcd34d",color:"#92400e",label:"部分核验 / Partially verified"};
+  return {background:"#fee2e2",border:"#fca5a5",color:"#991b1b",label:"尚未核验 / Unverified"};
 }
 function platformInitials(name:string) {
   const words=name.trim().split(/\s+/).filter(Boolean);
