@@ -114,6 +114,11 @@ export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIV
     return Date.parse(at)-Date.parse(bt)||a.name.localeCompare(b.name);
   }).slice(0,limit);
 }
+export function shouldScanRegulatorSourceInWorker(source) {
+  // The ASIC AFS snapshot is a multi-megabyte dataset. Parse it on the
+  // GitHub Actions runner, not inside the account's CPU-limited Cron Worker.
+  return source?.lookup_method !== "asic_afs_licensee_tsv";
+}
 export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=DAILY_SCAN_AGE_MS) {
   return [...(sources||[])].filter(source=>{
     if(source.lookup_method==="manual_verification_required")return false;
@@ -1980,7 +1985,7 @@ async function run(env, progress = async () => false){
     if (allRegulatorSources.length) await progress("load_regulator_sources","success");
     else await progress("load_regulator_sources","partial");
     const runNow=Date.now();
-    const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources,runNow,DAILY_SCAN_AGE_MS);
+    const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources.filter(shouldScanRegulatorSourceInWorker),runNow,DAILY_SCAN_AGE_MS);
     // Process at least two due sources when available so resumable large registers
     // cannot monopolize the queue and starve other official authorities.
     const regulatorSourceBatchSize=getRegulatorSourceBatchSize(dueRegulatorSources.length);
