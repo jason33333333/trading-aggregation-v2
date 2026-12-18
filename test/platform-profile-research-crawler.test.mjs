@@ -26,7 +26,7 @@ test("MAS FID parser extracts only official capital-markets securities licensee 
   assert.equal(parsed.candidates[0].registration_number, "MAS FID ID: 2032");
   assert.match(parsed.candidates[0].permitted_activities, /Securities/);
   assert.equal(parsed.candidates[1].candidate_name, "ABN AMRO Clearing Singapore Pte Ltd");
-  assert.match(parsed.candidates[1].evidence_url, /eservices\\.mas\\.gov\\.sg\\/fid\\/institution\\/detail\\//);
+  assert.ok(parsed.candidates[1].evidence_url.includes("https://eservices.mas.gov.sg/fid/institution/detail/"));
   assert.throws(() => parseMasFidDirectoryListing(html, "https://evil.example/fid/institution"), /official Financial Institutions Directory/);
 });
 
