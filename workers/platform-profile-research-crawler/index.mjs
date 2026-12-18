@@ -18,7 +18,7 @@ const MAX_HTML_BYTES = 2_000_000;
 const PAGE_TIMEOUT_MS = 8_000;
 const CYSEC_PAGE_TIMEOUT_MS = 20_000;
 const DB_REQUEST_TIMEOUT_MS = 20_000;
-const REGULATOR_SOURCE_TIMEOUT_MS = 150_000;
+const REGULATOR_SOURCE_TIMEOUT_MS = 270_000;
 const PLATFORM_SCAN_TIMEOUT_MS = 90_000;
 const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const MAX_AI_CONTEXT_CHARS = 20_000;
@@ -1390,7 +1390,9 @@ export function getAsicOfficialDownloadCandidates(value){
   if(!candidates.includes(alternate.href))candidates.push(alternate.href);
   return candidates;
 }
-async function fetchAsicAfsDatasetWork(controller){
+async function fetchAsicAfsDatasetWork(controller,progress=async()=>{}){
+  const report=async(stage,status)=>{try{await progress(stage,status);}catch(error){console.warn("ASIC progress audit unavailable",stage,String(error?.message||error).slice(0,120));}};
+  await report("metadata_lookup","started");
   const metadataUrls=[
     "https://www.data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID,
     "https://data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID
@@ -1402,11 +1404,14 @@ async function fetchAsicAfsDatasetWork(controller){
       const metadataText=await readBoundedText(metadataResponse,2_000_000,"ASIC data.gov.au metadata");
       let metadata;try{metadata=JSON.parse(metadataText);}catch{throw new Error("CKAN metadata was not valid JSON");}
       if(metadata?.success===true&&Array.isArray(metadata?.result?.resources)){
-        resources=metadata.result.resources;metadataTitle=metadata.result.title||metadataTitle;break;
+        resources=metadata.result.resources;metadataTitle=metadata.result.title||metadataTitle;
+        await report("metadata_lookup","success");
+        break;
       }
       throw new Error("CKAN metadata did not contain a valid resource list");
     }catch(error){if(controller.signal.aborted)throw error;metadataError=String(error?.message||error).slice(0,180);}
   }
+  if(!resources.length)await report("metadata_lookup","partial");
   const resource=resources.find(item=>/\.tsv(?:$|\?)/i.test(String(item.url||""))||String(item.format||"").toUpperCase()==="TSV")
     ||resources.find(item=>/\.csv(?:$|\?)/i.test(String(item.url||""))||String(item.format||"").toUpperCase()==="CSV");
   // data.gov.au's December 2026 AFS snapshot resource is a fallback only when
@@ -1416,6 +1421,7 @@ async function fetchAsicAfsDatasetWork(controller){
   const downloadCandidate=resource?.url||fallbackUrl;
   const downloadCandidates=getAsicOfficialDownloadCandidates(downloadCandidate);
   const downloadErrors=[];
+  await report("download_file","started");
   for(const candidateUrl of downloadCandidates){
     try{
       const fileResponse=await fetch(candidateUrl,{headers:{Accept:"text/tab-separated-values,text/csv,application/octet-stream,*/*","User-Agent":"Mozilla/5.0 (compatible; TradingAggregationResearchBot/1.0)"},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(ASIC_DOWNLOAD_TIMEOUT_MS)])});
@@ -1423,6 +1429,7 @@ async function fetchAsicAfsDatasetWork(controller){
       if(!isOfficialHost(new URL(finalUrl).hostname,"data.gov.au"))throw new Error("ASIC dataset download redirected outside data.gov.au");
       const content=await readBoundedText(fileResponse,15_000_000,"ASIC AFS dataset");
       const downloadUrl=new URL(candidateUrl);
+      await report("download_file","success");
       return {content,url:finalUrl,content_type:fileResponse.headers.get("content-type")||"",resource_name:resource?.name||downloadUrl.pathname.split("/").pop()||"",
         last_modified:resource?.last_modified||resource?.metadata_modified||"",dataset_title:metadataTitle,
         metadata_fallback_used:!resource};
@@ -1431,11 +1438,12 @@ async function fetchAsicAfsDatasetWork(controller){
       downloadErrors.push(new URL(candidateUrl).hostname+": "+String(error?.message||error).slice(0,180));
     }
   }
+  await report("download_file","failure");
   throw new Error("ASIC dataset download failed after official-host retries; CKAN metadata: "+(metadataError||"unavailable")+"; file requests: "+downloadErrors.join(" | "));
 }
-async function fetchAsicAfsDataset(){
+async function fetchAsicAfsDataset(progress=async()=>{}){
   const controller=new AbortController();
-  const work=fetchAsicAfsDatasetWork(controller);
+  const work=fetchAsicAfsDatasetWork(controller,progress);
   try{
     return await withTimeout(work,ASIC_TOTAL_FETCH_TIMEOUT_MS,"ASIC AFS dataset total fetch");
   }catch(error){
@@ -1452,17 +1460,24 @@ export function chunkArray(values, size = 100) {
   return batches;
 }
 
-async function scanAsicAfsLicenseeDataset(env,source){
-  const dataset=await fetchAsicAfsDataset();
+async function scanAsicAfsLicenseeDataset(env,source,progress=async()=>{}){
+  const report=async(stage,status)=>{try{await progress(stage,status);}catch(error){console.warn("ASIC progress audit unavailable",stage,String(error?.message||error).slice(0,120));}};
+  await report("fetch_dataset","started");
+  const dataset=await fetchAsicAfsDataset(report);
+  await report("fetch_dataset","success");
+  await report("parse_dataset","started");
   let candidates;
   try{candidates=parseAsicAfsLicenseeTsv(dataset.content,dataset.url);}
   catch(error){throw new Error(String(error?.message||error).slice(0,1100)+"; downloaded content-type: "+dataset.content_type+"; resource: "+dataset.url);}
+  await report("parse_dataset","success");
   if(!candidates.length)throw new Error("ASIC official AFS dataset downloaded but no corporate trading/intermediary candidates passed activity validation; refusing to mark scan complete");
+  await report("upsert_candidates","started");
   let added=0;
   const candidateBatches=chunkArray(candidates,100);
   const maxConcurrentUpserts=6;
   for(let offset=0;offset<candidateBatches.length;offset+=maxConcurrentUpserts){
     const group=candidateBatches.slice(offset,offset+maxConcurrentUpserts);
+    await report("upsert_group_"+String(Math.floor(offset/maxConcurrentUpserts)+1),"started");
     const outcomes=await Promise.allSettled(group.map(batch=>{
       const body=batch.map(item=>({
         source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
@@ -1479,7 +1494,9 @@ async function scanAsicAfsLicenseeDataset(env,source){
     const failed=outcomes.find(outcome=>outcome.status==="rejected");
     if(failed)throw new Error("ASIC candidate batch upsert failed: "+String(failed.reason?.message||failed.reason).slice(0,300));
     added+=outcomes.reduce((total,outcome)=>total+(outcome.status==="fulfilled"?outcome.value:0),0);
+    await report("upsert_group_"+String(Math.floor(offset/maxConcurrentUpserts)+1),"success");
   }
+  await report("upsert_candidates","success");
   await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
     method:"PATCH",prefer:"return=minimal",
     body:{last_checked_at:new Date().toISOString(),last_scan_status:"success",last_scan_error:null,
@@ -1748,9 +1765,9 @@ async function scanAfmInvestmentFirmsXml(env, source) {
   };
 }
 
-async function scanOfficialRegulatorSource(env,source){
+async function scanOfficialRegulatorSource(env,source,progress=async()=>{}){
   if (source.lookup_method === "afm_investment_firms_xml") return scanAfmInvestmentFirmsXml(env, source);
-  if(source.lookup_method==="asic_afs_licensee_tsv")return scanAsicAfsLicenseeDataset(env,source);
+  if(source.lookup_method==="asic_afs_licensee_tsv")return scanAsicAfsLicenseeDataset(env,source,progress);
   if (source.lookup_method === "sfc_vatp_official_list_html") return scanSfcVatpLicensedList(env,source);
   if (source.lookup_method === "cysec_approved_domains_html") return scanCysecApprovedDomainsRegister(env, source);
   if (source.lookup_method === "cysec_investment_firms_html") return scanCysecInvestmentFirmRegister(env, source);
@@ -1814,7 +1831,8 @@ async function scanOfficialRegulatorSources(env,sources,progress=async()=>false)
       const phase="regulator_"+String(source.source_key||"unknown").toLowerCase().replace(/[^a-z0-9_-]/g,"_").slice(0,48);
       await progress(phase,"started");
       try{
-        results[index]=await withTimeout(scanOfficialRegulatorSource(env,source),REGULATOR_SOURCE_TIMEOUT_MS,"Regulator source "+source.source_key);
+        const sourceProgress=(stage,status)=>progress(phase+"_"+String(stage||"stage").slice(0,32),status);
+        results[index]=await withTimeout(scanOfficialRegulatorSource(env,source,sourceProgress),REGULATOR_SOURCE_TIMEOUT_MS,"Regulator source "+source.source_key);
         await progress(phase,results[index]?.ok===false?"partial":"success");
       }
       catch(error){
