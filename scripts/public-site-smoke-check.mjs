@@ -37,10 +37,12 @@ for (const path of paths) {
   }
 }
 
-// The regulatory candidate queue is staff-only. Anonymous visitors must be
-// redirected to login; never accept a public 200 response for the private queue.
-{
-  const path = "/admin/platform-regulatory-candidates";
+// Administrative workspaces must reject anonymous access. Check every staff-only route.
+const protectedPaths = [
+  "/admin/platform-regulatory-candidates",
+  "/admin/platform-reviews"
+];
+for (const path of protectedPaths) {
   const url = baseUrl + path;
   try {
     const response = await fetch(url, {
@@ -63,6 +65,6 @@ for (const path of paths) {
   }
 }
 
-const totalChecks = paths.length + 1; // Public routes plus the private admin-route access guard.
+const totalChecks = paths.length + protectedPaths.length;
 console.log(`Public smoke check finished: ${totalChecks - failures}/${totalChecks} checks passed.`);
 if (failures > 0) process.exitCode = 1;
