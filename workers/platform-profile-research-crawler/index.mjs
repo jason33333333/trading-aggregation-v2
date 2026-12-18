@@ -115,9 +115,14 @@ export function selectPlatformsForBatch(platforms,states=[],limit=Number.POSITIV
   }).slice(0,limit);
 }
 export function shouldScanRegulatorSourceInWorker(source) {
-  // The ASIC AFS snapshot is a multi-megabyte dataset. Parse it on the
-  // GitHub Actions runner, not inside the account's CPU-limited Cron Worker.
-  return source?.lookup_method !== "asic_afs_licensee_tsv";
+  // Bulk regulator snapshots are ingested on GitHub Actions runners, not the
+  // account CPU-limited Cron Worker. These adapters use CSV/XLSX bulk downloads.
+  const githubActionsOnly = new Set([
+    "asic_afs_licensee_tsv",
+    "fi_company_register_csv",
+    "finma_authorised_institutions_xlsx",
+  ]);
+  return !githubActionsOnly.has(source?.lookup_method);
 }
 export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=DAILY_SCAN_AGE_MS) {
   return [...(sources||[])].filter(source=>{
