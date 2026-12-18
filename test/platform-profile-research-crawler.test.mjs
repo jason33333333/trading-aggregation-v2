@@ -826,8 +826,10 @@ test("AFM parser rejects non-official or non-investment-firms export URLs", () =
 });
 
 
-test("large ASIC AFS dataset is excluded from the CPU-limited scheduled Worker", () => {
+test("bulk ASIC, FI CSV and FINMA XLSX snapshots are excluded from the CPU-limited scheduled Worker", () => {
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "asic_afs_licensee_tsv" }), false);
+  assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "fi_company_register_csv" }), false);
+  assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "finma_authorised_institutions_xlsx" }), false);
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "esma_solr_m2m" }), true);
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "bafin_company_database" }), true);
   assert.equal(shouldScanRegulatorSourceInWorker({}), true);
