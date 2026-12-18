@@ -1365,6 +1365,15 @@ async function fetchAsicAfsDataset(){
     throw error;
   }
 }
+export function chunkArray(values, size = 100) {
+  const batchSize = Math.max(1, Math.floor(Number(size) || 1));
+  const batches = [];
+  for (let index = 0; index < (values || []).length; index += batchSize) {
+    batches.push(values.slice(index, index + batchSize));
+  }
+  return batches;
+}
+
 async function scanAsicAfsLicenseeDataset(env,source){
   const dataset=await fetchAsicAfsDataset();
   let candidates;
@@ -1372,19 +1381,26 @@ async function scanAsicAfsLicenseeDataset(env,source){
   catch(error){throw new Error(String(error?.message||error).slice(0,1100)+"; downloaded content-type: "+dataset.content_type+"; resource: "+dataset.url);}
   if(!candidates.length)throw new Error("ASIC official AFS dataset downloaded but no corporate trading/intermediary candidates passed activity validation; refusing to mark scan complete");
   let added=0;
-  for(let i=0;i<candidates.length;i+=100){
-    const body=candidates.slice(i,i+100).map(item=>({
-      source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
-      candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,
-      registration_number:item.registration_number,licence_date:item.licence_date,
-      platform_name:item.platform_name,permitted_activities:item.permitted_activities,
-      evidence_quote:item.evidence_quote,source_url:item.evidence_url,
-      last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()
+  const candidateBatches=chunkArray(candidates,100);
+  const maxConcurrentUpserts=6;
+  for(let offset=0;offset<candidateBatches.length;offset+=maxConcurrentUpserts){
+    const group=candidateBatches.slice(offset,offset+maxConcurrentUpserts);
+    const outcomes=await Promise.allSettled(group.map(batch=>{
+      const body=batch.map(item=>({
+        source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
+        candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,
+        registration_number:item.registration_number,licence_date:item.licence_date,
+        platform_name:item.platform_name,permitted_activities:item.permitted_activities,
+        evidence_quote:item.evidence_quote,source_url:item.evidence_url,
+        last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()
+      }));
+      return db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
+        method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body
+      }).then(()=>body.length);
     }));
-    await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
-      method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body
-    });
-    added+=body.length;
+    const failed=outcomes.find(outcome=>outcome.status==="rejected");
+    if(failed)throw new Error("ASIC candidate batch upsert failed: "+String(failed.reason?.message||failed.reason).slice(0,300));
+    added+=outcomes.reduce((total,outcome)=>total+(outcome.status==="fulfilled"?outcome.value:0),0);
   }
   await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
     method:"PATCH",prefer:"return=minimal",
