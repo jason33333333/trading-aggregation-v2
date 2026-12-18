@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { allowedHost, classify, extractLinks, isPublicHttpsUrl, isEligibleDownloadPlatform, isEligibleEvidenceMonitoringItem } from "../workers/platform-download-crawler/index.mjs";
+import worker, { allowedHost, classify, extractLinks, isPublicHttpsUrl, isEligibleDownloadPlatform, isEligibleEvidenceMonitoringItem } from "../workers/platform-download-crawler/index.mjs";
 
 test("accepts official domain and its subdomains only", () => {
   assert.equal(allowedHost("downloads.example.com", "www.example.com"), true);
@@ -87,4 +87,24 @@ test("evidence monitoring follows published directory status, not dossier comple
   assert.equal(isEligibleEvidenceMonitoringItem({ verification_status: "corroborated", platform: { published: true, verification_status: "unverified" } }), true);
   assert.equal(isEligibleEvidenceMonitoringItem({ verification_status: "unverified", platform: { published: true, verification_status: "verified" } }), false);
   assert.equal(isEligibleEvidenceMonitoringItem({ verification_status: "verified", platform: { published: false, verification_status: "verified" } }), false);
+});
+
+test("health endpoint reports not-ready until required Supabase secrets exist", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/health"), {});
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.ok, false);
+  assert.equal(body.configured, false);
+  assert.equal(body.worker, "platform-download-link-crawler");
+});
+
+test("health endpoint reports ready when required Supabase secrets exist", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/health"), {
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY: "test-secret"
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.configured, true);
 });
