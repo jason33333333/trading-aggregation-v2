@@ -8,9 +8,9 @@ type RankingMetric = { platform_id:string; source_category?:string; metric_type:
 type ReviewCount = { platform_id:string; total:number; positive:number; negative:number };
 type Platform = {
   id:string; name:string; name_en:string|null; slug:string; category:string;
-  region:string|null; founded_info?:string|null; founded_info_en?:string|null; description_zh:string|null; verification_status:string;
+  region:string|null; founded_info?:string|null; founded_info_en?:string|null; description_zh:string|null; description_en?:string|null; verification_status:string;
   last_verified_at:string|null; website_url:string|null; instruments:unknown;
-  legal_entities?:unknown; regulators?:unknown; fees?:unknown; execution_notes?:unknown;
+  legal_entities?:unknown; regulators?:unknown; fees?:unknown; execution_notes?:unknown; execution_notes_en?:string|null;
   risk_records?:unknown; downloads?:unknown[]; evidence?:unknown[]; logo_url?:string|null;
   regulatory_records?:{entity_name:string;jurisdiction:string;regulator_name:string;registration_number:string|null;authorization_scope:string|null;record_status:string;verification_status:string;register_url:string;checked_at:string|null}[];
 };
@@ -26,9 +26,9 @@ const markets = [
   {key:"options",label:"期权市场",aliases:["期权","股票期权","指数期权","options"]},
   {key:"funds",label:"基金及ETF",aliases:["基金","共同基金","交易所交易基金","etf","funds"]},
 ];
-const verification:Record<string,string>={verified:"已验证",corroborated:"部分验证",partially_verified:"部分验证",under_review:"部分验证",unverified:"未验证",pending_staff_review:"未验证",pending:"未验证"};
+const verification:Record<string,string>={verified:"已核验 / Verified",corroborated:"来源交叉印证 / Corroborated",partially_verified:"部分核验 / Partially verified",under_review:"审核中 / Under review",unverified:"尚未核验 / Unverified",pending_staff_review:"待工作人员审核 / Pending staff review",pending:"待审核 / Pending"};
 const fieldLabels:Record<string,string>={
-  legal_name:"法律实体",entity_name:"法律实体",regulator:"监管机构",regulator_name:"监管机构",
+  zh:"中文",en:"英文",legal_name:"法律实体",entity_name:"法律实体",regulator:"监管机构",regulator_name:"监管机构",
   registration_number:"牌照/登记编号",firm_reference_number:"监管注册号",jurisdiction:"司法辖区",
   market:"市场",market_en:"英文市场",market_categories:"市场类别",instrument:"交易品种",
   product:"产品/合约",product_types:"产品类型",asset_class:"资产类别",availability:"适用范围",
@@ -61,6 +61,37 @@ const fieldLabels:Record<string,string>={
   licence_number:"牌照编号",company_number:"公司注册编号",
   important_distinction:"重要区分",not_confirmed_as_universal_products:"未确认适用于所有地区的产品"
 };
+const fieldLabelsEn:Record<string,string>={
+  zh:"Chinese",en:"English",legal_name:"Legal entity",entity_name:"Legal entity",regulator:"Regulator",regulator_name:"Regulator",
+  registration_number:"Licence / registration number",firm_reference_number:"Regulatory reference",jurisdiction:"Jurisdiction",
+  market:"Market",market_en:"Market (English)",market_categories:"Market categories",instrument:"Instrument",
+  product:"Product / contract",product_types:"Product types",asset_class:"Asset class",availability:"Availability",
+  fee_type:"Fee type",amount:"Amount",currency:"Currency",details:"Details",notes:"Notes",
+  source_url:"Source URL",official_source_url:"Official source",official_register_url:"Official register",
+  source_name:"Source",source:"Source",title:"Title",summary_zh:"Summary",verification_status:"Verification status",
+  device_type:"Device",label_zh:"Name",version_label:"Version",download_url:"Download URL",
+  verified_at:"Verified at",record_status:"Register status",authorization_scope:"Authorization scope",
+  licence_scope:"Licence scope",licence_type:"Licence type",checked_at:"Checked at",observed_at:"Observed at",
+  data_scope:"Data scope",pricing_records:"Pricing records",account_type:"Account type",account_types:"Account types",
+  volume_basis:"Volume basis",tiers:"Fee tiers",maker_percent:"Maker fee (%)",taker_percent:"Taker fee (%)",
+  maker_taker_fee_range_percent:"Maker / taker fee range (%)",commission:"Commission",
+  commission_timing:"Commission timing",commission_basis:"Commission basis",
+  commission_per_side_usd:"Commission per side (USD)",commission_usd_per_contract:"Commission per contract (USD)",
+  commission_usd_per_100000_notional:"Commission per USD 100,000 notional",
+  commission_from_usd:"Commission from (USD)",commission_from_usd_per_contract:"Commission from per contract (USD)",
+  minimum_spread_points:"Minimum spread (points)",minimum_spread_pips:"Minimum spread (pips)",
+  spreads_points:"Spreads (points)",spreads_pips:"Spreads (pips)",displayed_spreads:"Published spread quotes",
+  quote_unit:"Quote unit",other_costs:"Other costs",additional_fees:"Additional fees",
+  overnight_funding:"Overnight funding",overnight_swap:"Overnight swap",overnight_financing:"Overnight financing",
+  effective_date:"Effective date",sample_period:"Sample period",observation_date:"Observation date",
+  region_scope:"Regional scope",region_notes:"Regional notes",account:"Account",plans:"Plans",eligibility:"Eligibility",
+  threshold_monthly_turnover_eur:"Monthly turnover threshold (EUR)",minimum_commission_eur:"Minimum commission (EUR)",
+  commission_percent:"Commission (%)",additional_exchange_platform_data_fees_usd_per_side_range:"Additional exchange / platform / data fees per side (USD)",
+  retail_margin_percent:"Retail margin (%)",source_note:"Source note",finCEN_registration_number:"FinCEN registration number",
+  nmls_id:"NMLS ID",sec_number:"SEC number",sec_cik:"SEC CIK",finra_crd:"FINRA CRD",
+  licence_number:"Licence number",company_number:"Company number",important_distinction:"Important distinction",
+  not_confirmed_as_universal_products:"Products not confirmed for all regions"
+};
 function getMarkets(p:Platform) {
   const raw=(p.instruments as {market_categories?:MarketItem[]}|null)?.market_categories;
   if(Array.isArray(raw)&&raw.length) {
@@ -79,7 +110,7 @@ function detailText(value:unknown):string {
   const flatten=(v:any):string=>{
     if(v===null||v===undefined||v==="") return "";
     if(Array.isArray(v)) return v.map(flatten).filter(Boolean).join("；");
-    if(typeof v==="object") return Object.entries(v).map(([k,x])=>`${fieldLabels[k]??k.replaceAll("_"," ")}：${flatten(x)}`).filter(Boolean).join("；");
+    if(typeof v==="object") return Object.entries(v).map(([k,x])=>`${(fieldLabels[k]?fieldLabels[k]+" / "+(fieldLabelsEn[k]??k.replaceAll("_"," ")):k.replaceAll("_"," "))}：${flatten(x)}`).filter(Boolean).join("；");
     return String(v);
   };
   return flatten(data);
@@ -90,20 +121,20 @@ function DetailContent({value,emptyText}:{value:unknown;emptyText:string}) {
   const render=(v:any,path:string):any=>{
     if(v===null||v===undefined||v==="") return <span className="muted">暂无</span>;
     if(typeof v==="string"){
-      const statusLabels:Record<string,string>={pending_staff_review:"待工作人员审核",pending_independent_review:"待独立核验",unverified:"尚未核验",partially_verified:"部分核验",verified:"已核验",corroborated:"来源交叉印证"};
+      const statusLabels:Record<string,string>={pending_staff_review:"待工作人员审核 / Pending staff review",pending_independent_review:"待独立核验 / Pending independent review",unverified:"尚未核验 / Unverified",partially_verified:"部分核验 / Partially verified",verified:"已核验 / Verified",corroborated:"来源交叉印证 / Corroborated"};
       if(statusLabels[v]) return statusLabels[v];
     }
     if(Array.isArray(v)) return <ul style={{margin:".25rem 0",paddingLeft:"1.25rem"}}>{v.map((x,i)=><li key={path+i}>{render(x,path+i)}</li>)}</ul>;
-    if(typeof v==="object") return <dl style={{margin:".25rem 0"}}>{Object.entries(v).map(([k,x])=><div key={path+k} style={{marginBottom:".4rem"}}><dt style={{fontWeight:650}}>{fieldLabels[k]??k.replaceAll("_"," ")}</dt><dd style={{margin:0,overflowWrap:"anywhere"}}>{render(x,path+k)}</dd></div>)}</dl>;
+    if(typeof v==="object") return <dl style={{margin:".25rem 0"}}>{Object.entries(v).map(([k,x])=><div key={path+k} style={{marginBottom:".4rem"}}><dt style={{fontWeight:650}}>{fieldLabels[k]?fieldLabels[k]+" / "+(fieldLabelsEn[k]??k.replaceAll("_"," ")):k.replaceAll("_"," ")}</dt><dd style={{margin:0,overflowWrap:"anywhere"}}>{render(x,path+k)}</dd></div>)}</dl>;
     if(typeof v==="string"&&/^https?:\/\//i.test(v)) return <a href={v} target="_blank" rel="noreferrer">打开来源 ↗</a>;
     return String(v);
   };
   return <div style={{overflowWrap:"anywhere"}}>{render(data,"root")}</div>;
 }
 function platformStatusTone(status:string) {
-  if(status==="verified") return {background:"#dcfce7",border:"#86efac",color:"#166534",label:"已验证"};
-  if(["corroborated","partially_verified","under_review"].includes(status)) return {background:"#fef3c7",border:"#fcd34d",color:"#92400e",label:"部分验证"};
-  return {background:"#fee2e2",border:"#fca5a5",color:"#991b1b",label:"未验证"};
+  if(status==="verified") return {background:"#dcfce7",border:"#86efac",color:"#166534",label:"已核验 / Verified"};
+  if(["corroborated","partially_verified","under_review"].includes(status)) return {background:"#fef3c7",border:"#fcd34d",color:"#92400e",label:"部分核验 / Partially verified"};
+  return {background:"#fee2e2",border:"#fca5a5",color:"#991b1b",label:"尚未核验 / Unverified"};
 }
 function platformInitials(name:string) {
   const words=name.trim().split(/\s+/).filter(Boolean);
@@ -208,25 +239,26 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
     observed_at:metric.observed_at
   }));
   const rows:DetailRow[]=[
-    {key:"country",label:"国家 / 地区",value:platform.region,emptyText:"国家或地区资料待补充"},
-    {key:"founded",label:"成立时间",value:platform.founded_info,emptyText:"成立时间待补充"},
-    {key:"headquarters",label:"总部及法律实体",value:platform.legal_entities,emptyText:"总部及法律实体资料待补充"},
-    {key:"regulation",label:"监管机构与牌照",value:platform.regulators,emptyText:"监管登记资料待补充"},
-    {key:"official_licenses",label:"政府监管机构官方登记",value:(platform.regulatory_records??[]).map(record=>({
+    {key:"description",label:"平台介绍 / Overview",value:{zh:platform.description_zh,en:platform.description_en},emptyText:"平台介绍待补充 / Platform overview pending"},
+    {key:"country",label:"国家 / 地区 / Country / region",value:platform.region,emptyText:"国家或地区资料待补充 / Country or region pending"},
+    {key:"founded",label:"成立时间 / Founding history",value:{zh:platform.founded_info,en:platform.founded_info_en},emptyText:"成立时间待补充 / Founding history pending"},
+    {key:"headquarters",label:"总部及法律实体 / Legal entities",value:platform.legal_entities,emptyText:"总部及法律实体资料待补充 / Legal entities pending"},
+    {key:"regulation",label:"监管机构与牌照 / Regulators & licences",value:platform.regulators,emptyText:"监管登记资料待补充 / Regulatory information pending"},
+    {key:"official_licenses",label:"政府监管机构官方登记 / Official regulatory register",value:(platform.regulatory_records??[]).map(record=>({
       legal_entity:record.entity_name,jurisdiction:record.jurisdiction,regulator:record.regulator_name,
       registration_number:record.registration_number,authorization_scope:record.authorization_scope,
       register_status:record.record_status,
-      site_review_status:record.verification_status==="verified"?"本站已最终核验":"官方来源已匹配，本站最终审核待完成",
+      site_review_status:record.verification_status==="verified"?"本站已最终核验 / Finally verified by site":"官方来源已匹配，本站最终审核待完成 / Official source matched; final site review pending",
       checked_at:record.checked_at,official_register_url:record.register_url
-    })),emptyText:"暂无符合公开条件的政府监管机构官方有效登记记录"},
-    {key:"markets",label:"交易市场与品种",value:platform.instruments,emptyText:"交易市场及品种待补充"},
-    {key:"fees",label:"点差、佣金与费用",value:platform.fees,emptyText:"费用资料待补充；空白不代表免费"},
-    {key:"volume",label:"交易量及成交统计",value:metricDetails("trading_volume"),emptyText:"暂无可核验的公开交易额、成交量或成交笔数数据"},
-    {key:"users",label:"用户数量",value:metricDetails("user_count"),emptyText:"暂无可核验的公开用户数量"},
-    {key:"execution",label:"执行质量与滑点",value:platform.execution_notes,emptyText:"暂无已核验的执行与滑点说明"},
-    {key:"risk",label:"风险记录",value:platform.risk_records,emptyText:"暂无已完成核验并公开的风险记录"},
-    {key:"downloads",label:"官方软件下载",value:platform.downloads,emptyText:"暂无已核验的官方软件下载入口"},
-    {key:"evidence",label:"官方证据与来源",value:platform.evidence,emptyText:"暂无已公开的官方证据"}
+    })),emptyText:"暂无符合公开条件的政府监管机构官方有效登记记录 / No eligible official register record"},
+    {key:"markets",label:"交易市场与品种 / Markets & instruments",value:platform.instruments,emptyText:"交易市场及品种待补充 / Markets and instruments pending"},
+    {key:"fees",label:"点差、佣金与费用 / Spreads, commissions & fees",value:platform.fees,emptyText:"费用资料待补充；空白不代表免费 / Fee data pending; blank does not mean free"},
+    {key:"volume",label:"交易量及成交统计 / Trading volume & activity",value:metricDetails("trading_volume"),emptyText:"暂无可核验的公开交易额、成交量或成交笔数数据 / No verifiable public trading-volume data"},
+    {key:"users",label:"用户数量 / User count",value:metricDetails("user_count"),emptyText:"暂无可核验的公开用户数量 / No verifiable public user count"},
+    {key:"execution",label:"执行质量与滑点 / Execution quality & slippage",value:{zh:platform.execution_notes,en:platform.execution_notes_en},emptyText:"暂无已核验的执行与滑点说明 / No verified execution or slippage disclosure"},
+    {key:"risk",label:"风险记录 / Risk records",value:platform.risk_records,emptyText:"暂无已完成核验并公开的风险记录 / No verified public risk record"},
+    {key:"downloads",label:"官方软件下载 / Official software downloads",value:platform.downloads,emptyText:"暂无已核验的官方软件下载入口 / No verified official software download"},
+    {key:"evidence",label:"官方证据与来源 / Official evidence & sources",value:platform.evidence,emptyText:"暂无已公开的官方证据 / No public verified evidence"}
   ];
   const selected=rows.find(r=>r.key===(pinnedRow??activeRow));
   const preview=(row:DetailRow)=> {
