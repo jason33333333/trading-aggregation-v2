@@ -8,10 +8,35 @@ const fieldLabels: Record<string,string> = {
   nfa_id:"NFA 编号", regulator:"监管机构", legal_name:"法律实体名称", jurisdiction:"司法辖区",
   company_number:"公司注册号", firm_reference_number:"监管注册号", afsl_number:"AFSL 编号",
   company_registration_number:"公司注册号", source_url:"官方来源", verification_status:"核验状态",
-  instrument:"交易品种", market:"市场", product:"产品", asset_class:"资产类别",
-  fee_type:"费用类型", amount:"费用金额", currency:"币种", details:"费用说明", notes:"备注",
+  instrument:"交易品种", market:"市场", product:"产品/合约", asset_class:"资产类别",
+  fee_type:"费用类型", amount:"费用金额", currency:"币种", details:"费用说明",
   name:"名称", type:"类型", status:"状态", country:"国家/地区", region:"适用地区",
-  url:"来源链接", observed_at:"记录时间"
+  url:"来源链接", observed_at:"采集时间", data_scope:"资料适用范围",
+  official_source_url:"官方来源", official_register_url:"监管机构登记链接", licence_scope:"许可业务范围",
+  licence_type:"牌照类型", record_status:"登记状态", authorization_scope:"授权范围",
+  market_categories:"市场类别", market_en:"英文市场", product_types:"产品类型",
+  availability:"适用范围", important_distinction:"重要区分",
+  not_confirmed_as_universal_products:"未确认适用于所有地区的产品",
+  pricing_records:"价格与费用记录", account_type:"账户类型", account_types:"账户类型",
+  volume_basis:"成交量统计口径", tiers:"费率阶梯", maker_percent:"挂单费率（%）",
+  taker_percent:"吃单费率（%）", maker_taker_fee_range_percent:"挂单/吃单费率范围（%）",
+  commission:"佣金", commission_timing:"佣金收取时点", commission_basis:"佣金计算方式",
+  commission_per_side_usd:"每边佣金（美元）", commission_usd_per_contract:"每合约佣金（美元）",
+  commission_usd_per_100000_notional:"每10万美元名义金额佣金（美元）",
+  commission_from_usd:"起始佣金（美元）", commission_from_usd_per_contract:"每合约起始佣金（美元）",
+  minimum_spread_points:"最低点差（点）", minimum_spread_pips:"最低点差（pip）",
+  spreads_points:"点差（点）", spreads_pips:"点差（pip）", displayed_spreads:"官方页面展示点差",
+  quote_unit:"报价单位", other_costs:"其他费用", additional_fees:"额外费用",
+  overnight_funding:"隔夜融资费用", overnight_swap:"隔夜掉期费用", overnight_financing:"隔夜融资费用",
+  effective_date:"数据生效日期", sample_period:"数据采样周期", observation_date:"观察日期",
+  region_scope:"地区范围", region_notes:"地区说明", account:"账户", plans:"收费方案",
+  eligibility:"适用资格", threshold_monthly_turnover_eur:"月成交额门槛（欧元）",
+  minimum_commission_eur:"最低佣金（欧元）", commission_percent:"佣金比例（%）",
+  additional_exchange_platform_data_fees_usd_per_side_range:"每边交易所/平台/数据费用范围（美元）",
+  retail_margin_percent:"零售客户保证金比例（%）", notes:"说明", source_note:"来源说明",
+  finCEN_registration_number:"FinCEN 注册编号", nmls_id:"NMLS 编号",
+  sec_number:"SEC 编号", sec_cik:"SEC CIK", finra_crd:"FINRA CRD",
+  licence_number:"牌照编号", registration_number:"注册编号",
 };
 function StructuredData({value,emptyText}:{value:unknown;emptyText:string}) {
   let data=value;
@@ -19,6 +44,10 @@ function StructuredData({value,emptyText}:{value:unknown;emptyText:string}) {
   if(data===null||data===undefined||data===""||(Array.isArray(data)&&data.length===0)||(typeof data==="object"&&!Array.isArray(data)&&Object.keys(data as object).length===0)) return <p className="muted">{emptyText}</p>;
   const render=(v:any,path:string):any=>{
     if(v===null||v===undefined||v==="") return <span className="muted">暂无</span>;
+    if(typeof v==="string"){
+      const statusLabels:Record<string,string>={pending_staff_review:"待工作人员审核",pending_independent_review:"待独立核验",unverified:"尚未核验",partially_verified:"部分核验",verified:"已核验",corroborated:"来源交叉印证"};
+      if(statusLabels[v]) return statusLabels[v];
+    }
     if(Array.isArray(v)) return v.length?<ul>{v.map((item,i)=><li key={path+"-"+i}>{render(item,path+"-"+i)}</li>)}</ul>:<span className="muted">暂无记录</span>;
     if(typeof v==="object") return <dl>{Object.entries(v).map(([k,val])=><div key={path+"-"+k} style={{marginBottom:".55rem"}}><dt style={{fontWeight:600}}>{fieldLabels[k]??k.replaceAll("_"," ")}</dt><dd style={{marginInlineStart:"0",overflowWrap:"anywhere"}}>{render(val,path+"-"+k)}</dd></div>)}</dl>;
     if(typeof v==="string"&&/^https?:\/\//i.test(v)) return <a href={v} target="_blank" rel="noreferrer">打开来源 ↗</a>;
