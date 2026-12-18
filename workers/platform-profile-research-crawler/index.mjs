@@ -1,4 +1,4 @@
-import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
+import { fetchTextWithTimeout, runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 
 const PLATFORM_SCAN_CONCURRENCY = 2;
 const PLATFORM_RUNS_PER_DAY = 96;
@@ -313,11 +313,11 @@ async function db(env,path,options={}) {
   if(base.protocol!=="https:")throw new Error("Supabase URL must use HTTPS");
   const url=new URL("/rest/v1/"+path,base);
   const key=env.SUPABASE_SERVICE_ROLE_KEY;
-  const res=await fetch(url,{method:options.method||"GET",headers:{
+  const {response:res,raw}=await fetchTextWithTimeout(url,{method:options.method||"GET",headers:{
     apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json",
     ...(options.prefer?{Prefer:options.prefer}:{})
-  },body:options.body===undefined?undefined:JSON.stringify(options.body),signal:AbortSignal.timeout(DB_REQUEST_TIMEOUT_MS)});
-  const raw=await res.text();if(!res.ok)throw new Error("Supabase "+res.status+": "+raw.slice(0,180));
+  },body:options.body===undefined?undefined:JSON.stringify(options.body)},DB_REQUEST_TIMEOUT_MS,"Supabase profile-research REST request");
+  if(!res.ok)throw new Error("Supabase "+res.status+": "+raw.slice(0,180));
   return raw?JSON.parse(raw):null;
 }
 function meta(html,pattern){const m=html.match(pattern);return m?decodeText(m[1]).slice(0,500):"";}
