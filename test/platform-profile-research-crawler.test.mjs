@@ -638,6 +638,21 @@ test("first-time SFC licensed VATP register is prioritized alongside resumable C
 });
 
 
+test("ASIC async TSV parser yields during large datasets and avoids reparsing for counts", async () => {
+  const { parseAsicAfsLicenseeTsvAsync } = await import("../workers/platform-profile-research-crawler/index.mjs");
+  const source = "https://data.gov.au/data/dataset/ab7eddce-84df-4098-bc8f-500d0d9776d1/resource/abc/download/afs_lic_current.tsv";
+  const header = ["REGISTER_NAME","AFS_LIC_NUM","AFS_LIC_NAME","AFS_LIC_ABN_ACN","AFS_LIC_START_DT","AFS_LIC_PRE_FSR","AFS_LIC_ADD_LOCAL","AFS_LIC_ADD_STATE","AFS_LIC_ADD_PCODE","AFS_LIC_ADD_COUNTRY","AFS_LIC_CONDITION"].join("\t");
+  const rows = Array.from({ length: 5001 }, (_, i) => [
+    "AFS Licence", String(100000 + i), "TRADING " + i + " MARKETS PTY LTD", "12345678901",
+    "01/01/2012", "SecDlr 12345", "SYDNEY", "NSW", "2000", "Australia", "securities and derivatives"
+  ].join("\t"));
+  const parsed = await parseAsicAfsLicenseeTsvAsync(header + "\n" + rows.join("\n"), source);
+  assert.equal(parsed.length, 5001);
+  assert.equal(parsed.recordsParsed, 5001);
+  assert.equal(parsed[0].evidence_url, source);
+  assert.equal(parsed[5000].registration_number, "105000");
+});
+
 test("ASIC AFS TSV parser handles quoted tabs, multiline conditions and preserves licence identifiers",()=>{
  const source="https://data.gov.au/data/dataset/ab7eddce-84df-4098-bc8f-500d0d9776d1/resource/abc/download/afs_lic_current.tsv";
  const header=["REGISTER_NAME","AFS_LIC_NUM","AFS_LIC_NAME","AFS_LIC_ABN_ACN","AFS_LIC_START_DT","AFS_LIC_PRE_FSR","AFS_LIC_ADD_LOCAL","AFS_LIC_ADD_STATE","AFS_LIC_ADD_PCODE","AFS_LIC_ADD_COUNTRY","AFS_LIC_CONDITION"].join("\t");
