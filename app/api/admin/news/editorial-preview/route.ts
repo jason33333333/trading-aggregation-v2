@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
 
     const { env } = await getCloudflareContext({ async: true });
     const ai = (env as unknown as {
-      AI?: { run: (model: string, input: Record<string, unknown>) => Promise<{ response?: string }> }
+      AI?: { run: (model: string, input: Record<string, unknown>) => Promise<{ response?: unknown }> }
     }).AI;
     if (!ai) return NextResponse.json({ error: "Cloudflare AI 尚未绑定。" }, { status: 503 });
 
