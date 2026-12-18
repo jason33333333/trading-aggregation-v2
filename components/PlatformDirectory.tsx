@@ -26,9 +26,9 @@ const markets = [
   {key:"options",label:"期权市场",aliases:["期权","股票期权","指数期权","options"]},
   {key:"funds",label:"基金及ETF",aliases:["基金","共同基金","交易所交易基金","etf","funds"]},
 ];
-const verification:Record<string,string>={verified:"已验证",corroborated:"部分验证",partially_verified:"部分验证",under_review:"部分验证",unverified:"未验证",pending_staff_review:"待工作人员审核 / Pending staff review",pending:"未验证"};
+const verification:Record<string,string>={verified:"已核验 / Verified",corroborated:"来源交叉印证 / Corroborated",partially_verified:"部分核验 / Partially verified",under_review:"审核中 / Under review",unverified:"尚未核验 / Unverified",pending_staff_review:"待工作人员审核 / Pending staff review",pending:"待审核 / Pending"};
 const fieldLabels:Record<string,string>={
-  zh:"中文",en:"English",legal_name:"法律实体",entity_name:"法律实体",regulator:"监管机构",regulator_name:"监管机构",
+  zh:"中文",en:"英文",legal_name:"法律实体",entity_name:"法律实体",regulator:"监管机构",regulator_name:"监管机构",
   registration_number:"牌照/登记编号",firm_reference_number:"监管注册号",jurisdiction:"司法辖区",
   market:"市场",market_en:"英文市场",market_categories:"市场类别",instrument:"交易品种",
   product:"产品/合约",product_types:"产品类型",asset_class:"资产类别",availability:"适用范围",
