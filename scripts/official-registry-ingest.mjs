@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import XLSX from "xlsx";
+import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const SOURCES = {
   SE_FI_COMPANY_REGISTER: {
@@ -189,7 +190,77 @@ function extractFinmaSnapshotDate(html) {
   const match = text.match(/Updated:\s*(\d{2}\.\d{2}\.\d{4})/i);
   return match ? match[1] : "date not stated on listing page";
 }
-export function buildRegistryCandidateRows(candidates, sourceKey, source, timestamp = new Date().toISOString()) {
+export 
+const isPdfDate = value => /^(?:\d{1,2}\s+[A-Za-z]{3}\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{4})$/.test(String(value || "").trim());
+export function parseCbiInvestmentFirmItems(items, sourceUrl, snapshotDate = "date not stated") {
+  const normalized = (items || []).filter(item => item && typeof item.str === "string" && item.str.trim())
+    .map(item => ({ text: item.str.trim(), x: Number(item.transform?.[4] || 0), y: Number(item.transform?.[5] || 0) }));
+  const headerName = normalized.find(item => /name and address/i.test(item.text));
+  const headerAuth = normalized.find(item => /^auth(?:orisation)? date$/i.test(item.text));
+  if (!headerName || !headerAuth || headerAuth.x <= headerName.x)
+    throw new Error("CBI MiFID PDF table columns were not recognized");
+  const firstColumnEnd = (headerName.x + headerAuth.x) / 2;
+  const lines = [];
+  for (const item of normalized.sort((a, b) => b.y - a.y || a.x - b.x)) {
+    let line = lines.find(candidate => Math.abs(candidate.y - item.y) < 2.2);
+    if (!line) { line = { y: item.y, cells: [] }; lines.push(line); }
+    line.cells.push(item);
+  }
+  lines.sort((a, b) => b.y - a.y);
+  const records = [];
+  let current = null;
+  for (const line of lines) {
+    const left = line.cells.filter(item => item.x < firstColumnEnd).sort((a, b) => a.x - b.x).map(item => item.text).join(" ").trim();
+    const right = line.cells.filter(item => item.x >= firstColumnEnd).sort((a, b) => a.x - b.x).map(item => item.text).join(" ").trim();
+    if (/^register of tied agents/i.test(left) || /^tied agent register/i.test(left)) break;
+    if (isPdfDate(right)) {
+      if (current) records.push(current);
+      current = { name: left, authDate: right, detailLines: [] };
+    } else if (current && left && !/^(?:name and address|register of investment firms)/i.test(left)) {
+      current.detailLines.push(left);
+    }
+  }
+  if (current) records.push(current);
+  const candidates = records.filter(row => row.name && !/^(?:register|central bank|page \d+)/i.test(row.name))
+    .map(row => ({
+      candidate_name: row.name, legal_entity_name: row.name, registration_number: "",
+      permitted_activities: "Central Bank of Ireland MiFID Investment Firm register; authorised/deemed authorised under SI No. 375/2017; this does not by itself establish retail forex/CFD permissions",
+      evidence_quote: ["CBI official Register of Investment Firms (MiFID)", "Snapshot date: " + snapshotDate,
+        "Name and Address: " + row.name, "Authorisation date: " + row.authDate,
+        ...(row.detailLines.length ? ["Additional first-column text: " + row.detailLines.slice(0, 3).join(" | ")] : []),
+        "Registration number: not provided in this PDF register"].join(" | "),
+      source_url: sourceUrl,
+    }));
+  if (candidates.length < 5) throw new Error("CBI MiFID PDF yielded fewer than 5 dated firm rows; refusing ingestion");
+  return candidates;
+}
+async function extractPdfTextItems(bytes) {
+  const loadingTask = pdfjsLib.getDocument({ data: bytes, useSystemFonts: true, isEvalSupported: false });
+  const document = await loadingTask.promise;
+  const allItems = [];
+  try {
+    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+      const page = await document.getPage(pageNumber);
+      const content = await page.getTextContent();
+      allItems.push(...content.items.filter(item => typeof item.str === "string").map(item => ({
+        str: item.str, transform: item.transform,
+      })));
+    }
+  } finally {
+    await document.destroy();
+  }
+  return allItems;
+}
+async function scanCbi() {
+  const url = assertOfficialUrl(SOURCES.IE_CBI_REGISTERS.download_url, "registers.centralbank.ie", /\/PreRenderedReports\/32\.pdf$/i);
+  const { bytes, finalUrl } = await fetchBytes(url.href, "application/pdf", 20_000_000);
+  if (bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46)
+    throw new Error("CBI official register response is not a PDF");
+  const items = await extractPdfTextItems(bytes);
+  return parseCbiInvestmentFirmItems(items, finalUrl, "20 November 2026 (official PDF Run Date)");
+}
+
+function buildRegistryCandidateRows(candidates, sourceKey, source, timestamp = new Date().toISOString()) {
   return candidates.map(item => ({
     source_key: sourceKey, regulator_name: source.regulator_name, jurisdiction: source.jurisdiction,
     candidate_name: item.candidate_name, legal_entity_name: item.legal_entity_name,
@@ -270,7 +341,7 @@ export async function runOfficialRegistryIngestion(env = process.env) {
   const results = [];
   const jobs = [
     ["SE_FI_COMPANY_REGISTER", { regulator_name: "瑞典金融监管局", jurisdiction: "瑞典", lookup_method: "download", registry_url: "https://www.fi.se/en/our-registers/company-register/index?navigation=open" }, scanSwedenFi],
-    ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士", lookup_method: "download", registry_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/" }, scanFinma],
+    ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士", lookup_method: "download", registry_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/" }, scanFinma],\n    ["IE_CBI_REGISTERS", { regulator_name: "爱尔兰中央银行", jurisdiction: "爱尔兰", lookup_method: "cbi_mifid_pdf", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" }, scanCbi],
   ];
   for (const [sourceKey, source, scan] of jobs) {
     const startedAt = Date.now();
