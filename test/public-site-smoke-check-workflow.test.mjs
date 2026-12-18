@@ -20,6 +20,7 @@ test("public smoke check runs after deployment and checks the deployed revision"
   assert.match(smokeScript, /待工作人员审核/);
   assert.match(smokeScript, /Pricing records/);
   assert.match(smokeScript, /Execution quality & slippage/);
+  assert.match(smokeScript, /body\.replace\(\/&amp;\/gi, "&"\)/);
   assert.match(smokeScript, /Pending staff review/);
   assert.match(smokeScript, /Founding \/ history/);
 
