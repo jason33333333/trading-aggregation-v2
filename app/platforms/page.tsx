@@ -1,25 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { PlatformDirectory } from "@/components/PlatformDirectory";
-
-const GOVERNMENT_REGISTER_DOMAINS = [
-  "fca.org.uk", "cysec.gov.cy", "mas.gov.sg", "finanstilsynet.dk",
-  "securities-administrators.ca", "bafin.de", "esma.europa.eu", "regafi.fr",
-  "knf.gov.pl", "centralbank.ie", "fi.se", "finma.ch", "sec.gov", "afm.nl",
-  "cnmv.es", "sfc.hk", "mfsa.mt", "asic.gov.au", "dfsa.ae",
-  "finanssivalvonta.fi", "data.gov.au", "cftc.gov"
-];
-function isOfficialGovernmentRegisterUrl(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  try {
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase();
-    return url.protocol === "https:" && !url.username && !url.password && !url.port &&
-      GOVERNMENT_REGISTER_DOMAINS.some(domain => host === domain || host.endsWith("." + domain));
-  } catch {
-    return false;
-  }
-}
-
+import { getEsmaSnapshotRecord, isOfficialGovernmentRegisterUrl } from "@/lib/platform-regulatory-snapshot.mjs";
 
 async function fetchAllRows<T>(buildQuery:()=>any):Promise<T[]> {
   const all:T[]=[];
@@ -59,18 +40,27 @@ export default async function Platforms() {
     // FINRA and other non-government industry bodies remain useful evidence but do not
     // satisfy the government-issued-licence publication rule.
     const publicEligibleLicenses=(eligibleLicenses??[]).filter((record:any)=>isOfficialGovernmentRegisterUrl(record.register_url));
-    const eligiblePlatformIds=[...new Set(publicEligibleLicenses.map((record:any)=>record.platform_id).filter(Boolean))];
     const licenseMap=new Map<string,any[]>();
     for(const record of publicEligibleLicenses) {
       const list=licenseMap.get(record.platform_id)??[];
       list.push(record);
       licenseMap.set(record.platform_id,list);
     }
-    rows=eligiblePlatformIds.length
-      ? await fetchAllRows<any>(()=>db.from("platforms")
-          .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
-          .eq("published",true).in("id",eligiblePlatformIds).order("name"))
-      : [];
+    // ESMA MiFID entities are intentionally published as unclassified, partially
+    // verified legal-entity entries when the official snapshot explicitly states
+    // Active plus a relevant active investment-services permission. They may not
+    // yet have a separately entered national-register row, so include only this
+    // narrowly validated official snapshot fallback in the public directory.
+    const publishedRows=await fetchAllRows<any>(()=>db.from("platforms")
+      .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
+      .eq("published",true).order("name"));
+    for(const platform of publishedRows) {
+      if(licenseMap.has(platform.id)) continue;
+      const esmaSnapshot=getEsmaSnapshotRecord(platform);
+      if(esmaSnapshot) licenseMap.set(platform.id,[esmaSnapshot]);
+    }
+    const eligiblePlatformIds=new Set(licenseMap.keys());
+    rows=publishedRows.filter((platform:any)=>eligiblePlatformIds.has(platform.id));
     if(rows.length) {
       const idGroups=chunks(rows.map((platform:any)=>platform.id),200);
       const related=await Promise.all(idGroups.map(async ids=>{

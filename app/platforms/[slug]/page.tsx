@@ -2,26 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import VerificationStatusBadge from "@/components/VerificationStatusBadge";
-
-const GOVERNMENT_REGISTER_DOMAINS = [
-  "fca.org.uk", "cysec.gov.cy", "mas.gov.sg", "finanstilsynet.dk",
-  "securities-administrators.ca", "bafin.de", "esma.europa.eu", "regafi.fr",
-  "knf.gov.pl", "centralbank.ie", "fi.se", "finma.ch", "sec.gov", "afm.nl",
-  "cnmv.es", "sfc.hk", "mfsa.mt", "asic.gov.au", "dfsa.ae",
-  "finanssivalvonta.fi", "data.gov.au", "cftc.gov"
-];
-function isOfficialGovernmentRegisterUrl(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  try {
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase();
-    return url.protocol === "https:" && !url.username && !url.password && !url.port &&
-      GOVERNMENT_REGISTER_DOMAINS.some(domain => host === domain || host.endsWith("." + domain));
-  } catch {
-    return false;
-  }
-}
-
+import { getEsmaSnapshotRecord, isOfficialGovernmentRegisterUrl } from "@/lib/platform-regulatory-snapshot.mjs";
 
 const fieldLabels: Record<string,string> = {
   nfa_id:"NFA 编号", regulator:"监管机构", legal_name:"法律实体名称", jurisdiction:"司法辖区",
@@ -147,8 +128,15 @@ export default async function PlatformDetail({params,searchParams}:{params:Promi
   .select("id,entity_name,jurisdiction,regulator_name,registration_number,register_url,authorization_scope,record_status,verification_status,checked_at,notes")
   .eq("platform_id",platform.id).eq("record_status","active")
   .in("verification_status",["verified","corroborated"]).order("checked_at",{ascending:false});
- const regulatoryRecords=(regulatoryRecordsRaw??[]).filter((record:any)=>isOfficialGovernmentRegisterUrl(record.register_url));
- if(regulatoryError||regulatoryRecords.length===0) notFound();
+ const reviewedRegulatoryRecords=(regulatoryRecordsRaw??[]).filter((record:any)=>isOfficialGovernmentRegisterUrl(record.register_url));
+ // Some ESMA MiFID entities are intentionally published as unclassified, partially
+ // verified official-register entries before a separate national-register record is
+ // manually entered. Keep their public detail pages available, but only derive a
+ // clearly labelled corroborated snapshot when the stored official evidence itself
+ // states Active plus a relevant active investment-services permission.
+ const esmaSnapshotRecord=getEsmaSnapshotRecord(platform);
+ const regulatoryRecords=reviewedRegulatoryRecords.length?reviewedRegulatoryRecords:(esmaSnapshotRecord?[esmaSnapshotRecord]:[]);
+ if((regulatoryError&&regulatoryRecords.length===0)||regulatoryRecords.length===0) notFound();
  // Only independently reviewed evidence is public. Unverified submissions stay in the staff workspace.
  const {data:evidence}=await supabase.from("platform_evidence").select("id,evidence_type,title,title_en,source_name,source_url,observed_at,summary_zh,summary_en,verification_status").eq("platform_id",platform.id).in("verification_status",["corroborated","verified"]).order("observed_at",{ascending:false});
 
