@@ -204,7 +204,7 @@ export function extractCandidatePages(html,pageUrl,officialHost) {
     if(seen.has(u.href))continue;
     seen.add(u.href);
     const priority=REGULATORY_PRIORITY.test(candidateText)?0:/fee|pricing|spread|commission|swap/i.test(candidateText)?1:/about|company|history/i.test(candidateText)?2:3;
-    yield {url:u.href,label,priority,order:order++});
+    result.push({url:u.href,label,priority,order:order++});
   }
   return result.sort((a,b)=>a.priority-b.priority||a.order-b.order).slice(0,MAX_PAGES-1).map(({url,label})=>({url,label}));
 }
