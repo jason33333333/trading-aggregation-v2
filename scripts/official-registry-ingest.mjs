@@ -209,7 +209,7 @@ export function parseCbiInvestmentFirmItems(items, sourceUrl, snapshotDate = "da
     "client money", "business services", "financial instruments", "other jurisdictions", "tied agents"]
     .map(label => normalized.find(item => normalizeHeader(item.text) === label));
   if (headers.some(item => !item)) {
-    const preview = normalized.slice(0, 100).map(item => JSON.stringify({ text: item.text, x: item.x, y: item.y, page: item.page })).join(" | ");
+    const preview = normalized.filter(item => /name|auth|revocation|client money|business services|financial instruments|jurisdictions|tied agent/i.test(item.text)).slice(0, 100).map(item => JSON.stringify({ text: item.text, x: item.x, y: item.y, page: item.page })).join(" | ");
     throw new Error("CBI MiFID PDF table columns were not recognized; text item preview: " + preview.slice(0, 1800));
   }
   const boundaries = [-Infinity, ...headers.slice(0, -1).map((item, index) =>
