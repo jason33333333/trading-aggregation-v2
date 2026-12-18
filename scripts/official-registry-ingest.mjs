@@ -16,6 +16,10 @@ const SOURCES = {
     regulator_name: "爱尔兰中央银行", jurisdiction: "爱尔兰",
     download_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf",
   },
+  US_SEC_ACTIVE_BROKER_DEALERS: {
+    regulator_name: "美国证券交易委员会", jurisdiction: "美国",
+    download_url: "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers",
+  },
 };
 const BATCH_SIZE = 100;
 const MAX_DOWNLOAD_BYTES = 5_000_000;
@@ -295,6 +299,36 @@ async function scanCbi() {
   return parseCbiInvestmentFirmItems(items, finalUrl, extractCbiSnapshotDate(items));
 }
 
+export function parseSecActiveBrokerDealerText(text, sourceUrl, snapshotDate = "date not stated") {
+  const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/).filter(line => line.trim());
+  const rows = [];
+  for (const line of lines) {
+    const cells = line.split("\t").map(value => value.trim().replace(/^"|"$/g, ""));
+    if (cells.length !== 8) continue;
+    const [cik, name, fileNumber, address1, address2, city, state, zip] = cells;
+    if (!/^\d{1,10}$/.test(cik) || !name || name.length < 2 || name.length > 100) continue;
+    if (fileNumber && fileNumber.length > 25) continue;
+    if (state && state.length > 2) continue;
+    rows.push({
+      candidate_name: name,
+      legal_entity_name: name,
+      registration_number: fileNumber,
+      permitted_activities: "SEC monthly active broker-dealer list; the SEC file identifies firms as active broker-dealers registered with the SEC; verify detailed registrations, memberships and permissions in FINRA BrokerCheck and current SEC records",
+      evidence_quote: [
+        "SEC Company Information About Active Broker-Dealers",
+        "Snapshot: " + snapshotDate,
+        "CIK: " + cik,
+        "SEC reporting file number: " + (fileNumber || "not supplied"),
+        "Business address: " + [address1, address2, city, state, zip].filter(Boolean).join(", "),
+        "SEC data note: compiled through an automated process and not independently reviewed by SEC staff"
+      ].join(" | "),
+      source_url: sourceUrl,
+    });
+  }
+  if (rows.length < 100) throw new Error("SEC active broker-dealer file yielded fewer than 100 valid records; refusing ingestion");
+  return rows;
+}
+
 export function buildRegistryCandidateRows(candidates, sourceKey, source, timestamp = new Date().toISOString()) {
   return candidates.map(item => ({
     source_key: sourceKey, regulator_name: source.regulator_name, jurisdiction: source.jurisdiction,
@@ -405,6 +439,41 @@ async function scanFinma() {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream");
   return parseFinmaWorkbook(Buffer.from(bytes), finalUrl, extractFinmaSnapshotDate(html));
 }
+export function extractSecActiveBrokerDealerDownload(html, pageUrl) {
+  const links = [...String(html).matchAll(/<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi)];
+  for (const match of links) {
+    const href = match[2].replace(/&amp;/g, "&");
+    let url;
+    try { url = new URL(href, pageUrl); } catch { continue; }
+    if (url.hostname.toLowerCase() !== "www.sec.gov" ||
+      !/\/files\/data\/broker-dealers\/company-information-about-active-broker-dealers\/bd(\d{6})\.txt$/i.test(url.pathname)) continue;
+    const dateToken = url.pathname.match(/bd(\d{6})\.txt$/i)?.[1];
+    const month = Number(dateToken?.slice(0, 2));
+    const day = Number(dateToken?.slice(2, 4));
+    const year = Number("20" + dateToken?.slice(4, 6));
+    if (month < 1 || month > 12 || day < 1 || day > 31) continue;
+    const snapshotDate = new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", {
+      timeZone: "UTC", month: "long", day: "numeric", year: "numeric",
+    });
+    return { downloadUrl: url.href, snapshotDate };
+  }
+  throw new Error("SEC official page did not expose a dated active broker-dealer TXT download");
+}
+async function scanSecActiveBrokerDealers() {
+  const pageUrl = "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers";
+  const page = await fetch(pageUrl, { signal: AbortSignal.timeout(30_000),
+    headers: { Accept: "text/html", "User-Agent": "TradingAggregationOfficialRegistryIngest/1.0" } });
+  if (!page.ok) throw new Error("SEC active broker-dealer listing page HTTP " + page.status);
+  const html = await page.text();
+  if (html.length > 2_000_000) throw new Error("SEC active broker-dealer listing page exceeded safety limit");
+  const { downloadUrl, snapshotDate } = extractSecActiveBrokerDealerDownload(html, pageUrl);
+  const url = assertOfficialUrl(downloadUrl, "www.sec.gov",
+    /\/files\/data\/broker-dealers\/company-information-about-active-broker-dealers\/bd\d{6}\.txt$/i);
+  const { bytes, finalUrl } = await fetchBytes(url.href, "text/plain,text/tab-separated-values,*/*", 3_000_000);
+  const text = new TextDecoder("utf-8").decode(bytes);
+  return parseSecActiveBrokerDealerText(text, finalUrl, snapshotDate);
+}
+
 export async function runOfficialRegistryIngestion(env = process.env) {
   const baseUrl = requiredEnv("SUPABASE_URL", env);
   const key = requiredEnv("SUPABASE_SERVICE_ROLE_KEY", env);
@@ -414,6 +483,7 @@ export async function runOfficialRegistryIngestion(env = process.env) {
     ["SE_FI_COMPANY_REGISTER", { regulator_name: "瑞典金融监管局", jurisdiction: "瑞典", lookup_method: "download", registry_url: "https://www.fi.se/en/our-registers/company-register/index?navigation=open" }, scanSwedenFi],
     ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士", lookup_method: "download", registry_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/" }, scanFinma],
     ["IE_CBI_REGISTERS", { regulator_name: "爱尔兰中央银行", jurisdiction: "爱尔兰", lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" }, scanCbi],
+    ["US_SEC_ACTIVE_BROKER_DEALERS", { regulator_name: "美国证券交易委员会", jurisdiction: "美国", lookup_method: "download", registry_url: "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers" }, scanSecActiveBrokerDealers],
   ];
   for (const [sourceKey, source, scan] of jobs) {
     const startedAt = Date.now();
