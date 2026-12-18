@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { allowedHost, classify, extractLinks, isPublicHttpsUrl } from "../workers/platform-download-crawler/index.mjs";
+import { allowedHost, classify, extractLinks, isPublicHttpsUrl, isEligibleDownloadPlatform, isEligibleEvidenceMonitoringItem } from "../workers/platform-download-crawler/index.mjs";
 
 test("accepts official domain and its subdomains only", () => {
   assert.equal(allowedHost("downloads.example.com", "www.example.com"), true);
@@ -72,4 +72,19 @@ test("summarizes changed text and bounds excerpts", async () => {
   assert.ok(long.previousExcerpt.length <= 100);
   assert.ok(long.currentExcerpt.length <= 100);
   assert.equal(long.truncated, true);
+});
+
+test("download discovery includes published directory platforms with incomplete dossier verification", () => {
+  assert.equal(isEligibleDownloadPlatform({ published: true, verification_status: "partially_verified", website_url: "https://broker.example/" }), true);
+  assert.equal(isEligibleDownloadPlatform({ published: true, verification_status: "unverified", website_url: "https://broker.example/" }), true);
+  assert.equal(isEligibleDownloadPlatform({ published: false, verification_status: "verified", website_url: "https://broker.example/" }), false);
+  assert.equal(isEligibleDownloadPlatform({ published: true, verification_status: "verified", website_url: "http://broker.example/" }), false);
+  assert.equal(isEligibleDownloadPlatform({ published: true, verification_status: "verified", website_url: null }), false);
+});
+
+test("evidence monitoring follows published directory status, not dossier completeness", () => {
+  assert.equal(isEligibleEvidenceMonitoringItem({ verification_status: "verified", platform: { published: true, verification_status: "partially_verified" } }), true);
+  assert.equal(isEligibleEvidenceMonitoringItem({ verification_status: "corroborated", platform: { published: true, verification_status: "unverified" } }), true);
+  assert.equal(isEligibleEvidenceMonitoringItem({ verification_status: "unverified", platform: { published: true, verification_status: "verified" } }), false);
+  assert.equal(isEligibleEvidenceMonitoringItem({ verification_status: "verified", platform: { published: false, verification_status: "verified" } }), false);
 });
