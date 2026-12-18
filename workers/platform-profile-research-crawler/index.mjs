@@ -1334,7 +1334,7 @@ async function parseTabDelimitedRecordsAsync(input, delimiter = "\t", yieldEvery
   return rows;
 }
 
-function parseAsicAfsRows(rows) {
+function parseAsicAfsRows(rows, sourceUrl) {
   if (rows.length < 2) throw new Error("ASIC AFS dataset contains no data rows");
   const headers = rows[0].map(value => String(value || "").replace(/^"+|"+$/g, "").trim().toUpperCase());
   const index = new Map(headers.map((name, i) => [name, i]));
@@ -1400,25 +1400,18 @@ function parseAsicAfsRows(rows) {
       candidate_name: name.slice(0, 240), legal_entity_name: name.slice(0, 240),
       registration_number: licence, licence_date: date || null, platform_name: null,
       permitted_activities: [...activityLabels, activities].filter(Boolean).join("; ").slice(0, 4000),
-      evidence_quote: evidence, evidence_url: validateAsicDatasetUrlForEvidence(rows, licence), abn_acn: abnAcn || null
+      evidence_quote: evidence, evidence_url: sourceUrl, abn_acn: abnAcn || null
     });
   }
   Object.defineProperty(result, "recordsParsed", { value: rows.length - 1, enumerable: false });
   return result;
 }
 
-function validateAsicDatasetUrlForEvidence(rows, licence) {
-  // The caller attaches the already-validated source URL after parsing.
-  return "";
-}
-
 export function parseAsicAfsLicenseeTsv(input, sourceUrl) {
   const url = validateAsicDatasetUrl(sourceUrl);
   let rows = parseTabDelimitedRecords(input);
   if (rows[0]?.length === 1 && String(rows[0][0] || "").includes(",")) rows = parseTabDelimitedRecords(input, ",");
-  const candidates = parseAsicAfsRows(rows);
-  for (const candidate of candidates) candidate.evidence_url = url.href;
-  return candidates;
+  return parseAsicAfsRows(rows, url.href);
 }
 
 export async function parseAsicAfsLicenseeTsvAsync(input, sourceUrl) {
