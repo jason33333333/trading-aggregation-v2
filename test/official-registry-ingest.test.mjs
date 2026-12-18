@@ -29,6 +29,24 @@ test("Swedish FI parser accepts Swedish headings, HTML tables and missing foreig
   assert.match(candidates[0].permitted_activities, /Investment firm/);
 });
 
+test("Swedish FI actual export fields map Corporate ID number, LEI and per-row Main business", () => {
+  const rows = [
+    ["Name", "Corporate ID number", "LEI code", "Main business"],
+    ["Example Bank AB", "556123-4567", "549300Q65OLJQDCR6033", "Bank"],
+    ["Example Investment AB", "556234-5678", "549300OP685FG13PA922", "Investment firm"],
+    ["Foreign Firm Ltd", "", "549300W0BCSF52G3L624", "Investment firm"],
+    ...Array.from({ length: 9 }, (_, index) =>
+      ["Example Entity " + index + " AB", "556345-" + String(6780 + index), "", "Investment firm"])
+  ];
+  const csv = rows.map(row => row.join(";")).join("\r\n");
+  const candidates = parseFiCompanyCsv(csv, "https://www.fi.se/en/our-registers/company-register/index?format=csv");
+  assert.equal(candidates.length, 12);
+  assert.equal(candidates[0].permitted_activities.includes("Bank"), true);
+  assert.match(candidates[1].evidence_quote, /LEI code: 549300OP685FG13PA922/);
+  assert.equal(candidates[2].registration_number, "");
+  assert.match(candidates[2].permitted_activities, /Investment firm/);
+});
+
 test("FINMA workbook parser retains licensing classes and discontinuation flags", () => {
   const matrix = [
     ["Name", "City", "Licensing", "foreign control", "no activity as securities firm", "non-account-holding securities firms", "about to cease operations", "Category"],
