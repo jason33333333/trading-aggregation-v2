@@ -98,17 +98,17 @@ async function submitPlatformReview(formData: FormData) {
   if (!user) redirect("/login");
 
   const platformId = String(formData.get("platform_id") || "").trim();
-  const rating = Number(formData.get("rating"));
-  const title = String(formData.get("title") || "").trim().slice(0, 120);
-  const body = String(formData.get("body") || "").trim().slice(0, 3000);
-  if (!platformId || !Number.isInteger(rating) || rating < 1 || rating > 5 ||
-      title.length < 5 || body.length < 20) {
-    redirect("/platforms?review=invalid");
-  }
-
   const { data: platform } = await db.from("platforms")
     .select("id,slug").eq("id", platformId).eq("published", true).maybeSingle();
   if (!platform) redirect("/platforms");
+
+  const rating = Number(formData.get("rating"));
+  const title = String(formData.get("title") || "").trim().slice(0, 120);
+  const body = String(formData.get("body") || "").trim().slice(0, 3000);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5 ||
+      title.length < 5 || body.length < 20) {
+    redirect("/platforms/" + platform.slug + "?review=invalid");
+  }
 
   const { data: profile } = await db.from("profiles")
     .select("account_status").eq("id", user.id).maybeSingle();
@@ -187,7 +187,8 @@ export default async function PlatformDetail({params,searchParams}:{params:Promi
    </li>)}</ul>}</li>)}</ul>
   <p className="muted">账户总数、活跃客户、交易笔数、CFD 手数和名义成交额是不同指标，统计周期也可能不同，不能直接混合排名；只有单位和周期一致的数据才参与横向排名。经营数据缺失不影响符合官方有效牌照条件的平台收录；未公开不等于数值为零。</p>
  </section>
- <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>\n <BrokerInfoTable rows={[
+ <section className="card"><h2>基本资料</h2><p>{platform.description_zh}</p><p>{platform.founded_info||"成立信息待核验"}</p><p>地区：{platform.region||"待补充"}</p>{platform.website_url&&<p><a href={platform.website_url} target="_blank" rel="noreferrer">官方网站 ↗</a></p>}</section>
+ <BrokerInfoTable rows={[
   {label:"法律实体",value:platform.legal_entities,emptyText:"法律实体资料待补充。"},
   {label:"监管机构与牌照",value:platform.regulators,emptyText:"监管登记资料待补充。"},
   {label:"交易市场与品种",value:platform.instruments,emptyText:"尚未录入有来源依据的交易品种。"},
