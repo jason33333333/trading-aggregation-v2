@@ -146,6 +146,16 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     return at-bt||a.source_key.localeCompare(b.source_key);
   });
 }
+export function getRegulatorSourceBatchSize(dueCount,runsPerDay=PLATFORM_RUNS_PER_DAY,maxBatch=MAX_REGULATOR_SOURCE_BATCH) {
+  const due=Math.max(0,Math.floor(Number(dueCount)||0));
+  if(!due)return 0;
+  const runs=Math.max(1,Math.floor(Number(runsPerDay)||1));
+  const cap=Math.max(1,Math.floor(Number(maxBatch)||1));
+  // Two sources per run prevents a long-running resumable cursor from starving
+  // other due official registers. The 15-minute schedule has ample daily capacity.
+  return Math.min(cap,Math.max(due>1?2:1,Math.ceil(due/runs)));
+}
+
 export function selectRegulatorSourceBatch(sources,limit) {
   const ordered=[...(sources||[])];
   const isResumable=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
@@ -1562,11 +1572,9 @@ async function run(env, progress = async () => false){
     else await progress("load_regulator_sources","partial");
     const runNow=Date.now();
     const dueRegulatorSources=selectDueRegulatorSources(allRegulatorSources,runNow,DAILY_SCAN_AGE_MS);
-    // One official register per 15-minute run is sufficient for the daily
-    // capacity and keeps slow external registries from monopolizing execution.
-    const regulatorSourceBatchSize=dueRegulatorSources.length
-      ?Math.min(MAX_REGULATOR_SOURCE_BATCH,Math.max(1,Math.ceil(dueRegulatorSources.length/PLATFORM_RUNS_PER_DAY)))
-      :0;
+    // Process at least two due sources when available so resumable large registers
+    // cannot monopolize the queue and starve other official authorities.
+    const regulatorSourceBatchSize=getRegulatorSourceBatchSize(dueRegulatorSources.length);
     const regulatorSources=selectRegulatorSourceBatch(dueRegulatorSources,regulatorSourceBatchSize);
     let regulatorSourceResults=[];
     await progress("load_scan_state","started");
