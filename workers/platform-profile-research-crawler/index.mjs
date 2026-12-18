@@ -1290,81 +1290,154 @@ export function parseAfmInvestmentFirmsXml(xml, sourceUrl = AFM_INVESTMENT_FIRMS
   return { candidates, recordsParsed, inactiveSkipped };
 }
 
-export function parseAsicAfsLicenseeTsv(input,sourceUrl){
-  let url;try{url=new URL(sourceUrl);}catch{throw new Error("ASIC parser requires a valid official dataset URL");}
-  if(url.protocol!=="https:"||!isOfficialHost(url.hostname,"data.gov.au")||
-    !url.pathname.includes("/resource/")||!url.pathname.includes("/download/"))
+function validateAsicDatasetUrl(sourceUrl) {
+  let url;
+  try { url = new URL(sourceUrl); } catch { throw new Error("ASIC parser requires a valid official dataset URL"); }
+  if (url.protocol !== "https:" || !isOfficialHost(url.hostname, "data.gov.au") ||
+      !url.pathname.includes("/resource/") || !url.pathname.includes("/download/")) {
     throw new Error("ASIC parser requires an official data.gov.au resource download URL");
-  let rows=parseTabDelimitedRecords(input);
-  // ASIC's help file documents tab-delimited CSV, but tolerate a standard
-  // comma-delimited export if the resource format changes.
-  if(rows[0]?.length===1&&String(rows[0][0]||"").includes(","))rows=parseTabDelimitedRecords(input,",");
-  if(rows.length<2)throw new Error("ASIC AFS dataset contains no data rows");
-  const headers=rows[0].map(value=>String(value||"").replace(/^"+|"+$/g,"").trim().toUpperCase());
-  const index=new Map(headers.map((name,i)=>[name,i]));
-  const aliases={
-    REGISTER_NAME:["REGISTER_NAME","REGISTER NAME"],
-    AFS_LIC_NUM:["AFS_LIC_NUM","AFS_LICENCE_NUM","AFS_LICENCE_NUMBER"],
-    AFS_LIC_NAME:["AFS_LIC_NAME","AFS_LICENCE_NAME","AFS_LIC_NAME"],
-    AFS_LIC_START_DT:["AFS_LIC_START_DT","AFS_LIC_START_DATE"],
-    AFS_LIC_CONDITION:["AFS_LIC_CONDITION","AFS_LIC_CONDITIONS"]
+  }
+  return url;
+}
+
+async function parseTabDelimitedRecordsAsync(input, delimiter = "\t", yieldEveryRows = 5000) {
+  const text = String(input || "").replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [], field = "", quoted = false, completedRows = 0;
+  const yieldEvery = Math.max(100, Math.floor(Number(yieldEveryRows) || 5000));
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (quoted && text[i + 1] === '"') { field += '"'; i++; }
+      else if (quoted) quoted = false;
+      else if (field.length === 0) quoted = true;
+      else field += '"';
+    } else if (ch === delimiter && !quoted) {
+      row.push(field); field = "";
+    } else if ((ch === "\n" || ch === "\r") && !quoted) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field); field = "";
+      if (row.some(value => String(value).trim() !== "")) {
+        rows.push(row);
+        completedRows++;
+        if (completedRows % yieldEvery === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length || row.length) {
+    row.push(field);
+    if (row.some(value => String(value).trim() !== "")) rows.push(row);
+  }
+  return rows;
+}
+
+function* iterateAsicAfsRows(rows, sourceUrl) {
+  if (rows.length < 2) throw new Error("ASIC AFS dataset contains no data rows");
+  const headers = rows[0].map(value => String(value || "").replace(/^"+|"+$/g, "").trim().toUpperCase());
+  const index = new Map(headers.map((name, i) => [name, i]));
+  const aliases = {
+    REGISTER_NAME: ["REGISTER_NAME", "REGISTER NAME"],
+    AFS_LIC_NUM: ["AFS_LIC_NUM", "AFS_LICENCE_NUM", "AFS_LICENCE_NUMBER"],
+    AFS_LIC_NAME: ["AFS_LIC_NAME", "AFS_LICENCE_NAME", "AFS_LIC_NAME"],
+    AFS_LIC_START_DT: ["AFS_LIC_START_DT", "AFS_LIC_START_DATE"],
+    AFS_LIC_CONDITION: ["AFS_LIC_CONDITION", "AFS_LIC_CONDITIONS"]
   };
-  const fieldIndex=name=>(aliases[name]||[name]).map(alias=>index.get(alias)).find(value=>value!==undefined);
-  const required=["REGISTER_NAME","AFS_LIC_NUM","AFS_LIC_NAME","AFS_LIC_START_DT","AFS_LIC_CONDITION"];
-  const missing=required.filter(name=>fieldIndex(name)===undefined);
-  if(missing.length)throw new Error("ASIC AFS dataset schema mismatch; missing fields: "+missing.join(", ")+
-    "; header preview: "+headers.slice(0,20).join(" | ")+
-    "; first bytes: "+String(input||"").slice(0,240).replace(/\s+/g," "));
-  const get=(record,...names)=>{
-    for(const name of names){const i=fieldIndex(name)||index.get(name);if(i!==undefined)return String(record[i]??"").trim();}
+  const fieldIndex = name => (aliases[name] || [name]).map(alias => index.get(alias)).find(value => value !== undefined);
+  const required = ["REGISTER_NAME", "AFS_LIC_NUM", "AFS_LIC_NAME", "AFS_LIC_START_DT", "AFS_LIC_CONDITION"];
+  const missing = required.filter(name => fieldIndex(name) === undefined);
+  if (missing.length) throw new Error("ASIC AFS dataset schema mismatch; missing fields: " + missing.join(", ") +
+    "; header preview: " + headers.slice(0, 20).join(" | "));
+  const get = (record, ...names) => {
+    for (const name of names) {
+      const i = fieldIndex(name) ?? index.get(name);
+      if (i !== undefined) return String(record[i] ?? "").trim();
+    }
     return "";
   };
-  const result=[],seen=new Set();
-  for(const record of rows.slice(1)){
-    const register=get(record,"REGISTER_NAME");
-    if(!/^AFS\s+Licence$/i.test(register))continue;
-    const licence=get(record,"AFS_LIC_NUM");
-    const name=get(record,"AFS_LIC_NAME");
-    const preFsr=get(record,"AFS_LIC_PRE_FSR");
-    const condition=get(record,"AFS_LIC_CONDITION");
-    if(!/^\d{6,9}$/.test(licence)||name.length<4||!condition)continue;
-    const hasBrokerLegacy=/(?:^|~)\s*(?:FutBro|FutAdv|SecDlr)\b/i.test(preFsr);
-    const hasTradingAuthority=/(?:foreign exchange|currency contracts?|derivatives?|futures?|securities)/i.test(condition);
-    if(!hasBrokerLegacy&&!hasTradingAuthority)continue;
+  const seen = new Set();
+  for (const record of rows.slice(1)) {
+    const register = get(record, "REGISTER_NAME");
+    if (!/^AFS\s+Licence$/i.test(register)) { yield null; continue; }
+    const licence = get(record, "AFS_LIC_NUM");
+    const name = get(record, "AFS_LIC_NAME");
+    const preFsr = get(record, "AFS_LIC_PRE_FSR");
+    const condition = get(record, "AFS_LIC_CONDITION");
+    if (!/^\d{6,9}$/.test(licence) || name.length < 4 || !condition) { yield null; continue; }
+    const hasBrokerLegacy = /(?:^|~)\s*(?:FutBro|FutAdv|SecDlr)\b/i.test(preFsr);
+    const hasTradingAuthority = /(?:foreign exchange|currency contracts?|derivatives?|futures?|securities)/i.test(condition);
+    if (!hasBrokerLegacy && !hasTradingAuthority) { yield null; continue; }
     // ASIC also lists natural persons. Keep corporate legal entities only as discovery leads.
-    if(!/\b(?:PTY|PTE|LTD|LIMITED|LLC|LLP|PLC|INC|CORP(?:ORATION)?|GMBH|AG|B\.?V\.?|S\.?A\.?|SDN|BERHAD|COMPANY)\b/i.test(name))continue;
-    const key=licence+"|"+name.toUpperCase();if(seen.has(key))continue;seen.add(key);
-    const date=get(record,"AFS_LIC_START_DT");
-    const abnAcn=get(record,"AFS_LIC_ABN_ACN");
-    const locality=get(record,"AFS_LIC_ADD_LOCAL");
-    const state=get(record,"AFS_LIC_ADD_STATE");
-    const country=get(record,"AFS_LIC_ADD_COUNTRY","AFS_LIC_COUNTRY");
-    const oldRoles=preFsr.split("~").map(x=>x.trim()).filter(Boolean).join("; ");
-    const activities=condition.split("~").map(x=>x.replace(/^"+|"+$/g,"").trim()).filter(Boolean).join("; ");
-    const activityLabels=[];
-    if(/\bFutBro\b/i.test(preFsr))activityLabels.push("historical register role: Futures broker");
-    if(/\bFutAdv\b/i.test(preFsr))activityLabels.push("historical register role: Futures adviser");
-    if(/\bSecDlr\b/i.test(preFsr))activityLabels.push("historical register role: Securities dealer");
-    const evidence=[
+    if (!/\b(?:PTY|PTE|LTD|LIMITED|LLC|LLP|PLC|INC|CORP(?:ORATION)?|GMBH|AG|B\.?V\.?|S\.?A\.?|SDN|BERHAD|COMPANY)\b/i.test(name)) { yield null; continue; }
+    const key = licence + "|" + name.toUpperCase();
+    if (seen.has(key)) { yield null; continue; }
+    seen.add(key);
+    const date = get(record, "AFS_LIC_START_DT");
+    const abnAcn = get(record, "AFS_LIC_ABN_ACN");
+    const locality = get(record, "AFS_LIC_ADD_LOCAL");
+    const state = get(record, "AFS_LIC_ADD_STATE");
+    const country = get(record, "AFS_LIC_ADD_COUNTRY", "AFS_LIC_COUNTRY");
+    const oldRoles = preFsr.split("~").map(x => x.trim()).filter(Boolean).join("; ");
+    const activities = condition.split("~").map(x => x.replace(/^"+|"+$/g, "").trim()).filter(Boolean).join("; ");
+    const activityLabels = [];
+    if (/\bFutBro\b/i.test(preFsr)) activityLabels.push("historical register role: Futures broker");
+    if (/\bFutAdv\b/i.test(preFsr)) activityLabels.push("historical register role: Futures adviser");
+    if (/\bSecDlr\b/i.test(preFsr)) activityLabels.push("historical register role: Securities dealer");
+    const evidence = [
       "ASIC AFS Licence Register snapshot",
-      "AFS licence number: "+licence,
-      "Licensee name: "+name,
-      date?"Licence start date: "+date:"",
-      abnAcn?"ABN/ACN: "+abnAcn:"",
-      oldRoles?"Pre-FSR register roles: "+oldRoles:"",
-      activities?"Licence conditions: "+activities:"",
-      [locality,state,country].filter(Boolean).join(", ")?"Principal business location: "+[locality,state,country].filter(Boolean).join(", "):"",
+      "AFS licence number: " + licence,
+      "Licensee name: " + name,
+      date ? "Licence start date: " + date : "",
+      abnAcn ? "ABN/ACN: " + abnAcn : "",
+      oldRoles ? "Pre-FSR register roles: " + oldRoles : "",
+      activities ? "Licence conditions: " + activities : "",
+      [locality, state, country].filter(Boolean).join(", ") ? "Principal business location: " + [locality, state, country].filter(Boolean).join(", ") : "",
       "Dataset-level note: ASIC states the snapshot includes approved and suspended licensees; this file does not provide a row-specific status field. Verify current status in ASIC's live register."
-    ].filter(Boolean).join(" | ").slice(0,1800);
-    result.push({
-      candidate_name:name.slice(0,240),legal_entity_name:name.slice(0,240),
-      registration_number:licence,licence_date:date||null,platform_name:null,
-      permitted_activities:[...activityLabels,activities].filter(Boolean).join("; ").slice(0,4000),
-      evidence_quote:evidence,evidence_url:url.href,abn_acn:abnAcn||null
-    });
+    ].filter(Boolean).join(" | ").slice(0, 1800);
+    yield {
+      candidate_name: name.slice(0, 240), legal_entity_name: name.slice(0, 240),
+      registration_number: licence, licence_date: date || null, platform_name: null,
+      permitted_activities: [...activityLabels, activities].filter(Boolean).join("; ").slice(0, 4000),
+      evidence_quote: evidence, evidence_url: sourceUrl, abn_acn: abnAcn || null
+    };
   }
+}
+
+function parseAsicAfsRows(rows, sourceUrl) {
+  const result = [];
+  for (const candidate of iterateAsicAfsRows(rows, sourceUrl)) if (candidate) result.push(candidate);
+  Object.defineProperty(result, "recordsParsed", { value: rows.length - 1, enumerable: false });
   return result;
 }
+
+async function parseAsicAfsRowsAsync(rows, sourceUrl) {
+  const result = [];
+  let rowsProcessed = 0;
+  for (const candidate of iterateAsicAfsRows(rows, sourceUrl)) {
+    if (candidate) result.push(candidate);
+    rowsProcessed++;
+    if (rowsProcessed % 5000 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  Object.defineProperty(result, "recordsParsed", { value: rows.length - 1, enumerable: false });
+  return result;
+}
+
+export function parseAsicAfsLicenseeTsv(input, sourceUrl) {
+  const url = validateAsicDatasetUrl(sourceUrl);
+  let rows = parseTabDelimitedRecords(input);
+  if (rows[0]?.length === 1 && String(rows[0][0] || "").includes(",")) rows = parseTabDelimitedRecords(input, ",");
+  return parseAsicAfsRows(rows, url.href);
+}
+
+export async function parseAsicAfsLicenseeTsvAsync(input, sourceUrl) {
+  const url = validateAsicDatasetUrl(sourceUrl);
+  let rows = await parseTabDelimitedRecordsAsync(input);
+  if (rows[0]?.length === 1 && String(rows[0][0] || "").includes(",")) rows = await parseTabDelimitedRecordsAsync(input, ",");
+  return await parseAsicAfsRowsAsync(rows, url.href);
+}
+
 async function readBoundedText(response,maxBytes,label){
   if(!response.ok)throw new Error(label+" HTTP "+response.status);
   const reader=response.body?.getReader();if(!reader)throw new Error(label+" returned an empty body");
@@ -1467,7 +1540,7 @@ async function scanAsicAfsLicenseeDataset(env,source,progress=async()=>{}){
   await report("fetch_dataset","success");
   await report("parse_dataset","started");
   let candidates;
-  try{candidates=parseAsicAfsLicenseeTsv(dataset.content,dataset.url);}
+  try{candidates=await parseAsicAfsLicenseeTsvAsync(dataset.content,dataset.url);}
   catch(error){throw new Error(String(error?.message||error).slice(0,1100)+"; downloaded content-type: "+dataset.content_type+"; resource: "+dataset.url);}
   await report("parse_dataset","success");
   if(!candidates.length)throw new Error("ASIC official AFS dataset downloaded but no corporate trading/intermediary candidates passed activity validation; refusing to mark scan complete");
@@ -1505,7 +1578,7 @@ async function scanAsicAfsLicenseeDataset(env,source,progress=async()=>{}){
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
     ok:true,adapter:"asic_official_afs_licensee_dataset",dataset_title:dataset.dataset_title,
     dataset_snapshot:dataset.resource_name||dataset.last_modified||null,
-    records_parsed:parseTabDelimitedRecords(dataset.content).length-1,
+    records_parsed:candidates.recordsParsed,
     candidates_received:candidates.length,candidates_added:added,public_platforms_added:0,
     status_note:"The dataset includes approved and suspended licensees but does not provide row-specific status; candidates require live-register status verification."};
 }
