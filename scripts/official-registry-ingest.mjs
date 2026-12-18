@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import XLSX from "xlsx";
+import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const SOURCES = {
   SE_FI_COMPANY_REGISTER: {
@@ -189,6 +190,111 @@ function extractFinmaSnapshotDate(html) {
   const match = text.match(/Updated:\s*(\d{2}\.\d{2}\.\d{4})/i);
   return match ? match[1] : "date not stated on listing page";
 }
+export 
+const isPdfDate = value => /^(?:\d{1,2}\s+[A-Za-z]{3}\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{4})$/.test(String(value || "").trim());
+export function extractCbiSnapshotDate(items) {
+  const text = (items || []).map(item => item?.str || "").join(" ").replace(/\s+/g, " ");
+  const match = text.match(/Run Date:\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i);
+  return match ? match[1] : "date not stated in PDF";
+}
+export function parseCbiInvestmentFirmItems(items, sourceUrl, snapshotDate = "date not stated") {
+  const normalized = (items || []).filter(item => item && typeof item.str === "string" && item.str.trim())
+    .map(item => ({ text: item.str.trim(), x: Number(item.transform?.[4] || 0),
+      y: Number(item.transform?.[5] || 0), page: Number(item.pageNumber || 1) }));
+  const headers = ["name and address", "auth date", "revocation date", "revocation reason",
+    "client money", "business services", "financial instruments", "other jurisdictions", "tied agents"]
+    .map(label => normalized.find(item => normalizeHeader(item.text) === label));
+  if (headers.some(item => !item)) throw new Error("CBI MiFID PDF table columns were not recognized");
+  const boundaries = [-Infinity, ...headers.slice(0, -1).map((item, index) =>
+    (item.x + headers[index + 1].x) / 2), Infinity];
+  const pageMap = new Map();
+  for (const item of normalized) {
+    if (!pageMap.has(item.page)) pageMap.set(item.page, []);
+    pageMap.get(item.page).push(item);
+  }
+  const records = [];
+  let current = null;
+  let reachedTiedAgents = false;
+  const finish = () => { if (current?.name) records.push(current); current = null; };
+  for (const [pageNumber, pageItems] of [...pageMap.entries()].sort((a, b) => a[0] - b[0])) {
+    const lines = [];
+    for (const item of pageItems.sort((a, b) => b.y - a.y || a.x - b.x)) {
+      let line = lines.find(candidate => Math.abs(candidate.y - item.y) < 2.2);
+      if (!line) { line = { y: item.y, cells: Array(headers.length).fill("") }; lines.push(line); }
+      const col = boundaries.findIndex((edge, index) => item.x >= edge && item.x < boundaries[index + 1]);
+      if (col >= 0) line.cells[col] += (line.cells[col] ? " " : "") + item.text;
+    }
+    lines.sort((a, b) => b.y - a.y);
+    for (const line of lines) {
+      const [name, authDate, revocationDate, revocationReason, clientMoney, businessServices, financialInstruments] = line.cells;
+      if (/^(?:register of tied agents|tied agent register)/i.test(name)) {
+        finish(); reachedTiedAgents = true; break;
+      }
+      if (/^run date:|^page \d+/i.test(name) || /^(?:name and address|register of investment firms)$/i.test(name)) continue;
+      if (isPdfDate(authDate)) {
+        finish();
+        current = { name: name.trim(), authDate: authDate.trim(), revocationDate: revocationDate.trim(),
+          revocationReason: revocationReason.trim(), clientMoney: clientMoney.trim(),
+          businessServices: businessServices.trim(), financialInstruments: financialInstruments.trim(),
+          pageNumber };
+      } else if (current) {
+        if (name) current.nameDetails = [current.nameDetails, name].filter(Boolean).join(" ");
+        if (revocationDate) current.revocationDate = [current.revocationDate, revocationDate].filter(Boolean).join(" ");
+        if (revocationReason) current.revocationReason = [current.revocationReason, revocationReason].filter(Boolean).join(" ");
+        if (clientMoney) current.clientMoney = [current.clientMoney, clientMoney].filter(Boolean).join(" ");
+        if (businessServices) current.businessServices = [current.businessServices, businessServices].filter(Boolean).join(" ");
+        if (financialInstruments) current.financialInstruments = [current.financialInstruments, financialInstruments].filter(Boolean).join(" ");
+      }
+    }
+    if (reachedTiedAgents) break;
+  }
+  finish();
+  const candidates = records.filter(row => row.name && !/^(?:register|central bank|page \d+)/i.test(row.name))
+    .map(row => ({
+      candidate_name: row.name, legal_entity_name: row.name, registration_number: "",
+      permitted_activities: "Central Bank of Ireland MiFID Investment Firm register; authorised/deemed authorised under SI No. 375/2017; business services: " +
+        (row.businessServices || "not stated in extracted row") + "; financial instruments: " +
+        (row.financialInstruments || "not stated in extracted row") +
+        (row.revocationDate ? "; revocation date listed: " + row.revocationDate + " (manual status review required)" : ""),
+      evidence_quote: ["CBI official Register of Investment Firms (MiFID)", "Snapshot date: " + snapshotDate,
+        "Name and Address: " + row.name, "Authorisation date: " + row.authDate,
+        ...(row.revocationDate ? ["Revocation date: " + row.revocationDate] : []),
+        ...(row.revocationReason ? ["Revocation reason: " + row.revocationReason] : []),
+        ...(row.clientMoney ? ["Client money: " + row.clientMoney] : []),
+        ...(row.businessServices ? ["Business services: " + row.businessServices] : []),
+        ...(row.financialInstruments ? ["Financial instruments: " + row.financialInstruments] : []),
+        "PDF page: " + row.pageNumber, "Registration number: not provided in this PDF register"].join(" | "),
+      source_url: sourceUrl,
+    }));
+  if (candidates.length < 5) throw new Error("CBI MiFID PDF yielded fewer than 5 dated firm rows; refusing ingestion");
+  return candidates;
+}
+async function extractPdfTextItems(bytes) {
+  const loadingTask = pdfjsLib.getDocument({ data: bytes, useSystemFonts: true, isEvalSupported: false });
+  const document = await loadingTask.promise;
+  const allItems = [];
+  try {
+    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+      const page = await document.getPage(pageNumber);
+      const content = await page.getTextContent();
+      allItems.push(...content.items.filter(item => typeof item.str === "string").map(item => ({
+        str: item.str, transform: item.transform, pageNumber,
+      })));
+    }
+  } finally {
+    await document.destroy();
+  }
+  return allItems;
+}
+async function scanCbi() {
+  const url = assertOfficialUrl(SOURCES.IE_CBI_REGISTERS.download_url, "registers.centralbank.ie", /\/PreRenderedReports\/32\.pdf$/i);
+  const { bytes, finalUrl } = await fetchBytes(url.href, "application/pdf", 20_000_000);
+  if (bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46)
+    throw new Error("CBI official register response is not a PDF");
+  const items = await extractPdfTextItems(bytes);
+  return parseCbiInvestmentFirmItems(items, finalUrl, extractCbiSnapshotDate(items));
+}
+
 export function buildRegistryCandidateRows(candidates, sourceKey, source, timestamp = new Date().toISOString()) {
   return candidates.map(item => ({
     source_key: sourceKey, regulator_name: source.regulator_name, jurisdiction: source.jurisdiction,
@@ -271,6 +377,7 @@ export async function runOfficialRegistryIngestion(env = process.env) {
   const jobs = [
     ["SE_FI_COMPANY_REGISTER", { regulator_name: "瑞典金融监管局", jurisdiction: "瑞典", lookup_method: "download", registry_url: "https://www.fi.se/en/our-registers/company-register/index?navigation=open" }, scanSwedenFi],
     ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士", lookup_method: "download", registry_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/" }, scanFinma],
+    ["IE_CBI_REGISTERS", { regulator_name: "爱尔兰中央银行", jurisdiction: "爱尔兰", lookup_method: "cbi_mifid_pdf", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" }, scanCbi],
   ];
   for (const [sourceKey, source, scan] of jobs) {
     const startedAt = Date.now();

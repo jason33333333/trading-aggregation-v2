@@ -1,4 +1,4 @@
-name: Ingest Swedish FI and Swiss FINMA official registers
+name: Ingest Swedish FI, Swiss FINMA and Irish CBI official registers
 
 on:
   schedule:
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: fi-finma-official-register-ingestion
+  group: official-registry-ingestion
   cancel-in-progress: false
 
 jobs:
