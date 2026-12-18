@@ -295,7 +295,7 @@ async function scanCbi() {
   return parseCbiInvestmentFirmItems(items, finalUrl, extractCbiSnapshotDate(items));
 }
 
-function buildRegistryCandidateRows(candidates, sourceKey, source, timestamp = new Date().toISOString()) {
+export function buildRegistryCandidateRows(candidates, sourceKey, source, timestamp = new Date().toISOString()) {
   return candidates.map(item => ({
     source_key: sourceKey, regulator_name: source.regulator_name, jurisdiction: source.jurisdiction,
     candidate_name: item.candidate_name, legal_entity_name: item.legal_entity_name,
