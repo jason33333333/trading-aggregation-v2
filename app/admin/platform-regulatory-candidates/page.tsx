@@ -74,7 +74,7 @@ async function createDraftFromCandidate(formData: FormData) {
   revalidatePath("/admin/platform-regulatory-candidates");
   revalidatePath("/admin/platforms");
   revalidatePath("/admin/platform-regulatory");
-  redirect("/admin/platform-regulatory-candidates?status=accepted&result=" + (data?.created ? "draft_created" : "already_linked"));
+  redirect("/admin/platform-regulatory-candidates?status=accepted&result=" + (data?.created ? "draft_created" : data?.linked_existing ? "linked_existing" : "already_linked"));
 }
 
 export default async function RegulatoryCandidateReviewPage({
@@ -117,6 +117,7 @@ export default async function RegulatoryCandidateReviewPage({
     rejected: "已将该候选标记为不采纳。",
     duplicate: "已将该候选标记为重复项。",
     draft_created: "已创建待核验平台档案。它尚未公开，也不会进入排名。",
+    linked_existing: "已将候选关联到已有平台档案，未创建重复档案。",
     already_linked: "该候选已经关联平台档案。",
     create_error: "创建待核验档案失败，请检查权限和数据库日志。",
     invalid: "提交无效，请刷新后重试。",
