@@ -8,6 +8,7 @@ import {
   parseCbiInvestmentFirmItems,
   findPendingCbiCandidateRenames,
   extractCbiSnapshotDate,
+  parseSecActiveBrokerDealerText,
 } from "../scripts/official-registry-ingest.mjs";
 
 test("Swedish FI CSV parser handles BOM, quoted semicolons, sections and corporate IDs", () => {
@@ -95,6 +96,28 @@ test("CBI official PDF source uses the database-supported download method", () =
   const source = { lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" };
   assert.equal(source.lookup_method, "download");
   assert.equal(source.registry_url.endsWith("/PreRenderedReports/32.pdf"), true);
+});
+
+
+test("SEC active broker-dealer tab file maps CIK, SEC file number and address without publishing", () => {
+  const rows = [
+    ["0000123456", "Example Brokerage LLC", "8-12345", "100 Main Street", "Suite 200", "New York", "NY", "10001"],
+    ["0000654321", "Sample Securities Inc.", "8-54321", "200 Market Road", "", "Chicago", "IL", "60601"],
+    ...Array.from({ length: 110 }, (_, index) => [
+      String(700000 + index).padStart(10, "0"), "Broker Dealer " + index + " LLC",
+      "8-" + String(20000 + index), "1 Finance Plaza", "", "Boston", "MA", "02108"
+    ])
+  ];
+  const file = rows.map(row => row.join("\t")).join("\r\n");
+  const parsed = parseSecActiveBrokerDealerText(file,
+    "https://www.sec.gov/files/data/broker-dealers/company-information-about-active-broker-dealers/bd120126.txt",
+    "December 2026");
+  assert.equal(parsed.length, 112);
+  assert.equal(parsed[0].registration_number, "8-12345");
+  assert.match(parsed[0].evidence_quote, /CIK: 0000123456/);
+  assert.match(parsed[0].evidence_quote, /New York, NY, 10001/);
+  assert.match(parsed[0].evidence_quote, /not independently reviewed by SEC staff/);
+  assert.match(parsed[0].permitted_activities, /verify detailed registrations/);
 });
 
 test("official registry rows preserve pending-review defaults and never auto-publish", () => {
