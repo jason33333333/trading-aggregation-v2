@@ -11,7 +11,7 @@ const fieldLabels: Record<string,string> = {
   instrument:"交易品种", market:"市场", product:"产品", asset_class:"资产类别",
   fee_type:"费用类型", amount:"费用金额", currency:"币种", details:"费用说明", notes:"备注",
   name:"名称", type:"类型", status:"状态", country:"国家/地区", region:"适用地区",
-  url:"来源链接", observed_at:"记录时间",
+  url:"来源链接",
   data_scope:"资料适用范围", pricing_records:"价格与费用记录", verification_status:"核验状态",
   source_url:"官方来源", product:"产品/合约", account_type:"账户类型", account_types:"账户类型",
   instrument:"交易品种", volume_basis:"成交量统计口径", tiers:"费率阶梯",
@@ -48,6 +48,10 @@ function StructuredData({value,emptyText}:{value:unknown;emptyText:string}) {
   if(data===null||data===undefined||data===""||(Array.isArray(data)&&data.length===0)||(typeof data==="object"&&!Array.isArray(data)&&Object.keys(data as object).length===0)) return <p className="muted">{emptyText}</p>;
   const render=(v:any,path:string):any=>{
     if(v===null||v===undefined||v==="") return <span className="muted">暂无</span>;
+    if(typeof v==="string"){
+      const statusLabels:Record<string,string>={pending_staff_review:"待工作人员审核",pending_independent_review:"待独立核验",unverified:"尚未核验",partially_verified:"部分核验",verified:"已核验",corroborated:"来源交叉印证"};
+      if(statusLabels[v]) return statusLabels[v];
+    }
     if(Array.isArray(v)) return v.length?<ul>{v.map((item,i)=><li key={path+"-"+i}>{render(item,path+"-"+i)}</li>)}</ul>:<span className="muted">暂无记录</span>;
     if(typeof v==="object") return <dl>{Object.entries(v).map(([k,val])=><div key={path+"-"+k} style={{marginBottom:".55rem"}}><dt style={{fontWeight:600}}>{fieldLabels[k]??k.replaceAll("_"," ")}</dt><dd style={{marginInlineStart:"0",overflowWrap:"anywhere"}}>{render(val,path+"-"+k)}</dd></div>)}</dl>;
     if(typeof v==="string"&&/^https?:\/\//i.test(v)) return <a href={v} target="_blank" rel="noreferrer">打开来源 ↗</a>;
