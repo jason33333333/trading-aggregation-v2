@@ -5,7 +5,8 @@ import {
   buildRegistryCandidateRows,
   parseFiCompanyCsv,
   parseFinmaWorkbook,
-  parseCbiInvestmentFirmItems,\n  extractCbiSnapshotDate,
+  parseCbiInvestmentFirmItems,
+  extractCbiSnapshotDate,
 } from "../scripts/official-registry-ingest.mjs";
 
 test("Swedish FI CSV parser handles BOM, quoted semicolons, sections and corporate IDs", () => {
