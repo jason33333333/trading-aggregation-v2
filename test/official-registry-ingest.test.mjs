@@ -102,6 +102,23 @@ test("CBI official PDF source uses the database-supported download method", () =
   assert.equal(source.registry_url.endsWith("/PreRenderedReports/32.pdf"), true);
 });
 
+test("SEC parser detects a printable period field separator when validated rows confirm it", () => {
+  const rows = Array.from({ length: 112 }, (_, index) => [
+    String(920000 + index).padStart(10, "0"),
+    "Period Delimited Broker Dealer " + index + " LLC",
+    "8-" + String(42000 + index),
+    "1 Finance Plaza", "", "Boston", "MA", "02108"
+  ]);
+  const source = rows.map(row => row.join(".")).join("\r\n");
+  const lines = source.split(/\r\n|\n|\r/);
+  const detected = detectSecActiveBrokerDealerDelimiter(lines);
+  assert.equal(detected.delimiter, ".");
+  assert.equal(detected.validCikRows, 112);
+  const parsed = parseSecActiveBrokerDealerText(source, "https://www.sec.gov/files/bd120126.txt", "December 2026");
+  assert.equal(parsed.length, 112);
+  assert.equal(parsed[0].candidate_name, "Period Delimited Broker Dealer 0 LLC");
+});
+
 test("SEC parser detects a non-tab ASCII control separator from eight-column CIK rows", () => {
   const rows = Array.from({ length: 112 }, (_, index) => [
     String(910000 + index).padStart(10, "0"),
