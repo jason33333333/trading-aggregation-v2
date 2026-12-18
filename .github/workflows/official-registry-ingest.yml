@@ -1,4 +1,4 @@
-name: Ingest Swedish FI, Swiss FINMA and Irish CBI official registers
+name: Ingest Swedish FI, Swiss FINMA, Irish CBI and SEC active broker-dealer registers
 
 on:
   schedule:
