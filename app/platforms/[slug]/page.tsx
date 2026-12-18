@@ -32,8 +32,6 @@ const fieldLabels: Record<string,string> = {
   finCEN_registration_number:"FinCEN 注册编号", nmls_id:"NMLS 编号",
   sec_number:"SEC 编号", sec_cik:"SEC CIK", finra_crd:"FINRA CRD",
   licence_number:"牌照编号", registration_number:"注册编号",
-  spreads_points:"点差（点）", spreads_pips:"点差（pip）",
-  commission_usd_per_contract:"每合约佣金（美元）"
 };
 function StructuredData({value,emptyText}:{value:unknown;emptyText:string}) {
   let data=value;
