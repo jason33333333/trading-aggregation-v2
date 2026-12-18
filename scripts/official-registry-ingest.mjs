@@ -35,9 +35,9 @@ function assertOfficialUrl(value, host, pattern) {
     throw new Error("Rejected non-official registry URL: " + url.origin + url.pathname);
   return url;
 }
-async function fetchBytes(url, accept, maxBytes = MAX_DOWNLOAD_BYTES) {
+async function fetchBytes(url, accept, maxBytes = MAX_DOWNLOAD_BYTES, userAgent = "TradingAggregationOfficialRegistryIngest/1.0") {
   const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(45_000),
-    headers: { Accept: accept, "User-Agent": "TradingAggregationOfficialRegistryIngest/1.0" } });
+    headers: { Accept: accept, "User-Agent": userAgent } });
   const finalUrl = response.url || url;
   if (new URL(finalUrl).hostname !== new URL(url).hostname) throw new Error("Registry download redirected outside its official host");
   if (!response.ok) throw new Error("Official registry download HTTP " + response.status);
@@ -299,6 +299,14 @@ async function scanCbi() {
   return parseCbiInvestmentFirmItems(items, finalUrl, extractCbiSnapshotDate(items));
 }
 
+export function getDeclaredSecUserAgent(value) {
+  const userAgent = String(value || "").trim();
+  if (!userAgent || !/[^\\s@]+@[^\\s@]+\\.[^\\s@]+/.test(userAgent)) {
+    throw new Error("SEC downloads require NEWS_USER_AGENT with a monitored contact email");
+  }
+  return userAgent.slice(0, 240);
+}
+
 export function parseSecActiveBrokerDealerText(text, sourceUrl, snapshotDate = "date not stated") {
   // SEC ASCII exports may use CRLF, LF, or legacy CR-only record separators.
   // Split all three explicitly; a CR-only file otherwise appears as one malformed row.
@@ -436,7 +444,7 @@ async function scanSwedenFi() {
 async function scanFinma() {
   const pageUrl = SOURCES.CH_FINMA_REGISTER.source_url;
   const page = await fetch(pageUrl, { signal: AbortSignal.timeout(30_000),
-    headers: { Accept: "text/html", "User-Agent": "TradingAggregationOfficialRegistryIngest/1.0" } });
+    headers: { Accept: "text/html", "User-Agent": declaredUserAgent } });
   if (!page.ok) throw new Error("FINMA listing page HTTP " + page.status);
   const html = await page.text();
   if (html.length > 3_000_000) throw new Error("FINMA listing page exceeded safety limit");
@@ -466,7 +474,7 @@ export function extractSecActiveBrokerDealerDownload(html, pageUrl) {
   }
   throw new Error("SEC official page did not expose a dated active broker-dealer TXT download");
 }
-async function scanSecActiveBrokerDealers() {
+async function scanSecActiveBrokerDealers(userAgent) {\n  const declaredUserAgent = getDeclaredSecUserAgent(userAgent);
   const pageUrl = "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers";
   const page = await fetch(pageUrl, { signal: AbortSignal.timeout(30_000),
     headers: { Accept: "text/html", "User-Agent": "TradingAggregationOfficialRegistryIngest/1.0" } });
@@ -476,7 +484,7 @@ async function scanSecActiveBrokerDealers() {
   const { downloadUrl, snapshotDate } = extractSecActiveBrokerDealerDownload(html, pageUrl);
   const url = assertOfficialUrl(downloadUrl, "www.sec.gov",
     /\/files\/data\/broker-dealers\/company-information-about-active-broker-dealers\/bd\d{6}\.txt$/i);
-  const { bytes, finalUrl, contentType } = await fetchBytes(url.href, "text/plain,text/tab-separated-values,*/*", 3_000_000);
+  const { bytes, finalUrl, contentType } = await fetchBytes(url.href, "text/plain,text/tab-separated-values,*/*", 3_000_000, declaredUserAgent);
   const text = new TextDecoder("utf-8").decode(bytes);
   try {
     return parseSecActiveBrokerDealerText(text, finalUrl, snapshotDate);
@@ -499,7 +507,7 @@ export async function runOfficialRegistryIngestion(env = process.env) {
     ["SE_FI_COMPANY_REGISTER", { regulator_name: "瑞典金融监管局", jurisdiction: "瑞典", lookup_method: "download", registry_url: "https://www.fi.se/en/our-registers/company-register/index?navigation=open" }, scanSwedenFi],
     ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士", lookup_method: "download", registry_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/" }, scanFinma],
     ["IE_CBI_REGISTERS", { regulator_name: "爱尔兰中央银行", jurisdiction: "爱尔兰", lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" }, scanCbi],
-    ["US_SEC_ACTIVE_BROKER_DEALERS", { regulator_name: "美国证券交易委员会", jurisdiction: "美国", lookup_method: "download", registry_url: "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers" }, scanSecActiveBrokerDealers],
+    ["US_SEC_ACTIVE_BROKER_DEALERS", { regulator_name: "美国证券交易委员会", jurisdiction: "美国", lookup_method: "download", registry_url: "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers" }, () => scanSecActiveBrokerDealers(env.NEWS_USER_AGENT)],
   ];
   for (const [sourceKey, source, scan] of jobs) {
     const startedAt = Date.now();
