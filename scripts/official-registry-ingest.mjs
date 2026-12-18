@@ -1,0 +1,271 @@
+import { randomUUID } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import XLSX from "xlsx";
+
+const SOURCES = {
+  SE_FI_COMPANY_REGISTER: {
+    regulator_name: "瑞典金融监管局", jurisdiction: "瑞典",
+    download_url: "https://www.fi.se/en/our-registers/company-register/index?area=&cat=V%C3%84RD&format=csv&huvudkategori=",
+  },
+  CH_FINMA_REGISTER: {
+    regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士",
+    source_url: "https://www.finma.ch/en/finma-public/authorised-institutions-individuals-and-products/",
+  },
+};
+const BATCH_SIZE = 100;
+const MAX_DOWNLOAD_BYTES = 5_000_000;
+
+function requiredEnv(name, env = process.env) {
+  const value = env[name]?.trim();
+  if (!value) throw new Error("Missing required environment variable: " + name);
+  return value;
+}
+function assertOfficialUrl(value, host, pattern) {
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.hostname.toLowerCase() !== host || !pattern.test(url.pathname))
+    throw new Error("Rejected non-official registry URL: " + url.origin + url.pathname);
+  return url;
+}
+async function fetchBytes(url, accept, maxBytes = MAX_DOWNLOAD_BYTES) {
+  const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(45_000),
+    headers: { Accept: accept, "User-Agent": "TradingAggregationOfficialRegistryIngest/1.0" } });
+  const finalUrl = response.url || url;
+  if (new URL(finalUrl).hostname !== new URL(url).hostname) throw new Error("Registry download redirected outside its official host");
+  if (!response.ok) throw new Error("Official registry download HTTP " + response.status);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!bytes.length || bytes.byteLength > maxBytes) throw new Error("Official registry download has invalid size: " + bytes.byteLength);
+  return { bytes, finalUrl };
+}
+function parseDelimited(text, delimiter = ";") {
+  const input = String(text || "").replace(/^\uFEFF/, "");
+  const rows = []; let row = [], field = "", quoted = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (quoted) {
+      if (ch === '"' && input[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"' && field.length === 0) quoted = true;
+    else if (ch === delimiter) { row.push(field.trim()); field = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && input[i + 1] === "\n") i++;
+      row.push(field.trim()); field = "";
+      if (row.some(cell => cell !== "")) rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  row.push(field.trim());
+  if (row.some(cell => cell !== "")) rows.push(row);
+  return rows;
+}
+function normalizeHeader(value) {
+  return String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+export function parseFiCompanyCsv(csvText, sourceUrl = SOURCES.SE_FI_COMPANY_REGISTER.download_url) {
+  const rows = parseDelimited(csvText, ";");
+  if (rows.length < 10) throw new Error("FI CSV is unexpectedly small; refusing to mark the source successful");
+  const headerIndex = rows.findIndex(row => row.some(cell => normalizeHeader(cell) === "name") &&
+    row.some(cell => normalizeHeader(cell).includes("corporate identification")));
+  if (headerIndex < 0) throw new Error("FI CSV headers were not recognized");
+  const headers = rows[headerIndex].map(normalizeHeader);
+  const nameIndex = headers.indexOf("name");
+  const idIndex = headers.findIndex(value => value.includes("corporate identification"));
+  let currentBusiness = "Not stated in CSV";
+  const candidates = [];
+  for (const row of rows.slice(headerIndex + 1)) {
+    const section = String(row[0] || "").match(/^main businesss?\s*:\s*(.+)$/i);
+    if (section) { currentBusiness = section[1].trim(); continue; }
+    const name = String(row[nameIndex] || "").trim();
+    const registration = String(row[idIndex] || "").trim();
+    if (!name || !registration || normalizeHeader(name).startsWith("main business")) continue;
+    if (!/^[0-9A-Z][0-9A-Z -]{4,30}$/i.test(registration)) continue;
+    candidates.push({
+      candidate_name: name, legal_entity_name: name, registration_number: registration,
+      permitted_activities: "FI register main business group: " + currentBusiness +
+        "; register search filter: Investment firm (category filter, not a claim that the entity is a retail broker)",
+      evidence_quote: ["Finansinspektionen Company Register CSV snapshot", "Register search filter: category Investment firm",
+        "Main business group: " + currentBusiness, "Name: " + name,
+        "Corporate identification number: " + registration].join(" | "),
+      source_url: sourceUrl,
+    });
+  }
+  if (candidates.length < 10) throw new Error("FI CSV produced fewer than 10 qualified legal-entity rows");
+  return candidates;
+}
+function findHeaderRow(matrix) {
+  for (let i = 0; i < Math.min(matrix.length, 12); i++) {
+    const cells = (matrix[i] || []).map(normalizeHeader);
+    if (cells.includes("name") && cells.includes("licensing")) return i;
+  }
+  return -1;
+}
+export function parseFinmaWorkbook(buffer, sourceUrl, snapshotDate = "date not stated") {
+  const workbook = XLSX.read(buffer, { type: "buffer", cellDates: false });
+  const sheetName = workbook.SheetNames[0];
+  if (!sheetName) throw new Error("FINMA workbook has no worksheets");
+  const matrix = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false });
+  const headerRow = findHeaderRow(matrix);
+  if (headerRow < 0) throw new Error("FINMA workbook headers were not recognized");
+  const headers = matrix[headerRow].map(normalizeHeader);
+  const idx = { name: headers.indexOf("name"), city: headers.indexOf("city"),
+    licensing: headers.indexOf("licensing"), category: headers.indexOf("category") };
+  const flagIndexes = headers.map((header, index) => ({ header, index }))
+    .filter(item => /about to cease operations|no activity as securities firm|non account holding securities firms|foreign control/.test(item.header));
+  const accepted = /^(bank|securities firm|foreign bank branch office|foreign securities firm branch office)$/i;
+  const candidates = [];
+  for (const row of matrix.slice(headerRow + 1)) {
+    const name = String(row[idx.name] || "").trim();
+    const licensing = String(row[idx.licensing] || "").trim();
+    if (!name || !accepted.test(licensing)) continue;
+    const city = idx.city >= 0 ? String(row[idx.city] || "").trim() : "";
+    const category = idx.category >= 0 ? String(row[idx.category] || "").trim() : "";
+    const flags = flagIndexes.filter(item => {
+      const value = String(row[item.index] || "").trim();
+      return value !== "" && value !== "0" && value.toLowerCase() !== "false";
+    }).map(item => item.header + ": " + String(row[item.index]).trim());
+    const evidence = ["FINMA official authorised banks and securities firms register snapshot",
+      "Snapshot date: " + snapshotDate, "Name: " + name, "City: " + city,
+      "Licensing: " + licensing, "Category: " + category, ...flags].filter(Boolean).join(" | ");
+    candidates.push({
+      candidate_name: name, legal_entity_name: name, registration_number: "",
+      permitted_activities: "FINMA licensing class: " + licensing + (flags.length ? "; register flags: " + flags.join("; ") : ""),
+      evidence_quote: evidence, source_url: sourceUrl,
+    });
+  }
+  if (candidates.length < 5) throw new Error("FINMA workbook produced fewer than 5 bank/securities-firm rows");
+  return candidates;
+}
+function extractFinmaWorkbookUrl(html, pageUrl) {
+  const matches = [...String(html).matchAll(/<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi)];
+  for (const match of matches) {
+    const href = match[2].replace(/&amp;/g, "&");
+    let url; try { url = new URL(href, pageUrl); } catch { continue; }
+    if (!["www.finma.ch", "finma.ch"].includes(url.hostname.toLowerCase())) continue;
+    if (/\/bewilligungstraeger\/xlsx\/beh\.xlsx$/i.test(url.pathname)) return url.href;
+  }
+  throw new Error("FINMA official page did not expose the expected authorised banks/securities firms XLSX");
+}
+function extractFinmaSnapshotDate(html) {
+  const text = String(html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const match = text.match(/Updated:\s*(\d{2}\.\d{2}\.\d{4})/i);
+  return match ? match[1] : "date not stated on listing page";
+}
+export function buildRegistryCandidateRows(candidates, sourceKey, source, timestamp = new Date().toISOString()) {
+  return candidates.map(item => ({
+    source_key: sourceKey, regulator_name: source.regulator_name, jurisdiction: source.jurisdiction,
+    candidate_name: item.candidate_name, legal_entity_name: item.legal_entity_name,
+    registration_number: item.registration_number || "", permitted_activities: item.permitted_activities,
+    evidence_quote: item.evidence_quote, source_url: item.source_url,
+    last_seen_at: timestamp, updated_at: timestamp,
+  }));
+}
+async function supabaseRequest(baseUrl, key, path, init = {}) {
+  const response = await fetch(new URL("/rest/v1/" + path, baseUrl), { ...init, signal: AbortSignal.timeout(30_000),
+    headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json", ...(init.headers || {}) } });
+  const raw = await response.text();
+  if (!response.ok) throw new Error("Supabase " + (init.method || "GET") + " " + path.split("?")[0] +
+    " failed HTTP " + response.status + ": " + raw.slice(0, 500));
+}
+async function writeAudit(baseUrl, key, event) {
+  try { await supabaseRequest(baseUrl, key, "audit_events", { method: "POST",
+    headers: { Prefer: "return=minimal" }, body: JSON.stringify(event) }); }
+  catch (error) { console.warn("Registry audit write failed:", String(error?.message || error).slice(0, 200)); }
+}
+async function updateSource(baseUrl, key, sourceKey, patch) {
+  await supabaseRequest(baseUrl, key, "platform_regulatory_sources?source_key=eq." + encodeURIComponent(sourceKey), {
+    method: "PATCH", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
+  });
+}
+async function upsertCandidates(baseUrl, key, rows) {
+  let batches = 0;
+  for (let offset = 0; offset < rows.length; offset += BATCH_SIZE) {
+    const batch = rows.slice(offset, offset + BATCH_SIZE);
+    await supabaseRequest(baseUrl, key,
+      "platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number", {
+        method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(batch),
+      });
+    batches++;
+  }
+  return { batches, attemptedRows: rows.length };
+}
+async function ingestSource(baseUrl, key, sourceKey, candidates, source, startedAt, correlationId) {
+  const rows = buildRegistryCandidateRows(candidates, sourceKey, source);
+  const result = await upsertCandidates(baseUrl, key, rows);
+  await updateSource(baseUrl, key, sourceKey, { last_checked_at: new Date().toISOString(),
+    last_scan_status: "success", last_scan_error: null });
+  await writeAudit(baseUrl, key, {
+    actor_type: "system", module: "platform_profile_research_crawler", action: "official_registry_github_actions",
+    target_type: "regulator_source", target_id: sourceKey, correlation_id: correlationId, environment: "production",
+    event_type: "task.platform_profile_research_crawler.success", status: "success",
+    duration_ms: Date.now() - startedAt, error_code: null,
+    metadata: { source_key: sourceKey, parsed_candidates: rows.length, upserted_rows: result.attemptedRows,
+      batches: result.batches, auto_published: 0 },
+  });
+  return { source_key: sourceKey, candidates: rows.length, upserted_rows: result.attemptedRows,
+    batches: result.batches, auto_published: 0 };
+}
+async function scanSwedenFi() {
+  const url = assertOfficialUrl(SOURCES.SE_FI_COMPANY_REGISTER.download_url, "www.fi.se",
+    /\/en\/our-registers\/company-register\/index$/);
+  const { bytes, finalUrl } = await fetchBytes(url.href, "text/csv,text/plain,*/*");
+  return parseFiCompanyCsv(new TextDecoder("utf-8").decode(bytes), finalUrl);
+}
+async function scanFinma() {
+  const pageUrl = SOURCES.CH_FINMA_REGISTER.source_url;
+  const page = await fetch(pageUrl, { signal: AbortSignal.timeout(30_000),
+    headers: { Accept: "text/html", "User-Agent": "TradingAggregationOfficialRegistryIngest/1.0" } });
+  if (!page.ok) throw new Error("FINMA listing page HTTP " + page.status);
+  const html = await page.text();
+  if (html.length > 3_000_000) throw new Error("FINMA listing page exceeded safety limit");
+  const workbookUrl = extractFinmaWorkbookUrl(html, pageUrl);
+  assertOfficialUrl(workbookUrl, "www.finma.ch", /\/en\/~\/media\/finma\/dokumente\/bewilligungstraeger\/xlsx\/beh\.xlsx$/i);
+  const { bytes, finalUrl } = await fetchBytes(workbookUrl,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream");
+  return parseFinmaWorkbook(Buffer.from(bytes), finalUrl, extractFinmaSnapshotDate(html));
+}
+export async function runOfficialRegistryIngestion(env = process.env) {
+  const baseUrl = requiredEnv("SUPABASE_URL", env);
+  const key = requiredEnv("SUPABASE_SERVICE_ROLE_KEY", env);
+  const correlationId = randomUUID();
+  const results = [];
+  const jobs = [
+    ["SE_FI_COMPANY_REGISTER", { regulator_name: "瑞典金融监管局", jurisdiction: "瑞典" }, scanSwedenFi],
+    ["CH_FINMA_REGISTER", { regulator_name: "瑞士金融市场监管局", jurisdiction: "瑞士" }, scanFinma],
+  ];
+  for (const [sourceKey, source, scan] of jobs) {
+    const startedAt = Date.now();
+    try {
+      await writeAudit(baseUrl, key, { actor_type: "system", module: "platform_profile_research_crawler",
+        action: "official_registry_github_actions", target_type: "regulator_source", target_id: sourceKey,
+        correlation_id: correlationId, environment: "production",
+        event_type: "task.platform_profile_research_crawler.started", status: "started",
+        duration_ms: null, error_code: null, metadata: { source_key: sourceKey } });
+      const candidates = await scan();
+      const result = await ingestSource(baseUrl, key, sourceKey, candidates, source, startedAt, correlationId);
+      results.push(result);
+      console.log(JSON.stringify({ ok: true, ...result, duration_ms: Date.now() - startedAt }));
+    } catch (error) {
+      const message = String(error?.message || error).slice(0, 500);
+      try { await updateSource(baseUrl, key, sourceKey, { last_checked_at: new Date().toISOString(),
+        last_scan_status: "failed", last_scan_error: message }); }
+      catch (updateError) { console.error("Could not persist source failure:", String(updateError?.message || updateError).slice(0, 200)); }
+      await writeAudit(baseUrl, key, { actor_type: "system", module: "platform_profile_research_crawler",
+        action: "official_registry_github_actions", target_type: "regulator_source", target_id: sourceKey,
+        correlation_id: correlationId, environment: "production",
+        event_type: "task.platform_profile_research_crawler.failure", status: "failure",
+        duration_ms: Date.now() - startedAt, error_code: null,
+        metadata: { source_key: sourceKey, error_summary: message } });
+      results.push({ source_key: sourceKey, ok: false, error: message });
+      console.error(sourceKey + " ingestion failed: " + message);
+    }
+  }
+  if (results.some(result => result.ok === false)) throw new Error("One or more official registry ingestions failed");
+  return { ok: true, correlation_id: correlationId, sources: results, auto_published: 0 };
+}
+const invokedPath = process.argv[1] ? pathToFileURL(process.argv[1]).href : "";
+if (invokedPath && import.meta.url === invokedPath) {
+  runOfficialRegistryIngestion().then(result => console.log(JSON.stringify(result)))
+    .catch(error => { console.error("Official registry ingestion failed:", String(error?.message || error).slice(0, 1000)); process.exitCode = 1; });
+}
