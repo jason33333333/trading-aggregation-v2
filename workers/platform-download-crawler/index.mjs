@@ -110,6 +110,18 @@ async function scanPlatform(env, platform) {
   }
   return { platform: platform.name, found: links.length, saved: inserted };
 }
+export function isEligibleDownloadPlatform(platform) {
+  return platform?.published === true &&
+    typeof platform.website_url === "string" &&
+    platform.website_url.trim().length > 0 &&
+    isPublicHttpsUrl(platform.website_url);
+}
+
+export function isEligibleEvidenceMonitoringItem(item) {
+  return item?.platform?.published === true &&
+    ["verified", "corroborated"].includes(item?.verification_status);
+}
+
 export function isPublicHttpsUrl(value) {
   try {
     const u = new URL(value);
@@ -227,9 +239,9 @@ async function fetchEvidenceContent(sourceUrl) {
 async function monitorEvidence(env) {
   // Only monitor evidence already reviewed and attached to a verified, published dossier.
   const evidence = await db(env,
-    "platform_evidence?select=id,platform_id,source_url,verification_status,platform:platforms!inner(published,verification_status)&verification_status=in.(verified,corroborated)&platform.published=eq.true&platform.verification_status=eq.verified&limit=120");
+    "platform_evidence?select=id,platform_id,source_url,verification_status,platform:platforms!inner(published,verification_status)&verification_status=in.(verified,corroborated)&platform.published=eq.true&limit=120");
   const results = [];
-  for (const item of evidence || []) {
+  for (const item of (evidence || []).filter(isEligibleEvidenceMonitoringItem)) {
     if (!isPublicHttpsUrl(item.source_url)) {
       results.push({ ok:false, evidenceId:item.id, reason:"unsafe_or_non_https_url" });
       continue;
@@ -323,9 +335,10 @@ async function run(env, triggerSource = "manual") {
     console.warn("monitor run history unavailable:", String(error?.message || error).slice(0, 180));
   }
   try {
-    const platforms = await db(env, "platforms?select=id,name,website_url,verification_status&published=eq.true&verification_status=eq.verified&website_url=not.is.null&order=name.asc&limit=" + MAX_PLATFORMS_PER_RUN);
+    const platforms = await db(env, "platforms?select=id,name,website_url,verification_status&published=eq.true&website_url=not.is.null&order=name.asc&limit=" + MAX_PLATFORMS_PER_RUN);
+    const eligiblePlatforms = (platforms || []).filter(isEligibleDownloadPlatform);
     const results = [];
-    for (const platform of platforms || []) {
+    for (const platform of eligiblePlatforms) {
       try { results.push({ ok: true, ...await scanPlatform(env, platform) }); }
       catch (error) { results.push({ ok: false, platform: platform.name, error: String(error.message || error).slice(0, 200) }); }
     }
