@@ -441,12 +441,39 @@ async function scanFinma() {
   return parseFinmaWorkbook(Buffer.from(bytes), finalUrl, extractFinmaSnapshotDate(html));
 }
 
+export function extractSecActiveBrokerDealerDownload(html, pageUrl) {
+  const links = [...String(html).matchAll(/<a\\b[^>]*href\\s*=\\s*(["'])(.*?)\\1[^>]*>([\\s\\S]*?)<\\/a>/gi)];
+  for (const match of links) {
+    const href = match[2].replace(/&amp;/g, "&");
+    let url;
+    try { url = new URL(href, pageUrl); } catch { continue; }
+    if (url.hostname.toLowerCase() !== "www.sec.gov" ||
+      !/\\/files\\/data\\/broker-dealers\\/company-information-about-active-broker-dealers\\/bd(\\d{6})\\.txt$/i.test(url.pathname)) continue;
+    const dateToken = url.pathname.match(/bd(\\d{6})\\.txt$/i)?.[1];
+    const month = Number(dateToken?.slice(0, 2));
+    const day = Number(dateToken?.slice(2, 4));
+    const year = Number("20" + dateToken?.slice(4, 6));
+    if (month < 1 || month > 12 || day < 1 || day > 31) continue;
+    const snapshotDate = new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", {
+      timeZone: "UTC", month: "long", day: "numeric", year: "numeric",
+    });
+    return { downloadUrl: url.href, snapshotDate };
+  }
+  throw new Error("SEC official page did not expose a dated active broker-dealer TXT download");
+}
 async function scanSecActiveBrokerDealers() {
-  const url = assertOfficialUrl(SOURCES.US_SEC_ACTIVE_BROKER_DEALERS.download_url, "www.sec.gov",
-    /\/files\/data\/broker-dealers\/company-information-about-active-broker-dealers\/bd\d{6}\.txt$/i);
+  const pageUrl = "https://www.sec.gov/foia/frequently-requested-documents/company-information-about-active-broker-dealers";
+  const page = await fetch(pageUrl, { signal: AbortSignal.timeout(30_000),
+    headers: { Accept: "text/html", "User-Agent": "TradingAggregationOfficialRegistryIngest/1.0" } });
+  if (!page.ok) throw new Error("SEC active broker-dealer listing page HTTP " + page.status);
+  const html = await page.text();
+  if (html.length > 2_000_000) throw new Error("SEC active broker-dealer listing page exceeded safety limit");
+  const { downloadUrl, snapshotDate } = extractSecActiveBrokerDealerDownload(html, pageUrl);
+  const url = assertOfficialUrl(downloadUrl, "www.sec.gov",
+    /\\/files\\/data\\/broker-dealers\\/company-information-about-active-broker-dealers\\/bd\\d{6}\\.txt$/i);
   const { bytes, finalUrl } = await fetchBytes(url.href, "text/plain,text/tab-separated-values,*/*", 3_000_000);
   const text = new TextDecoder("utf-8").decode(bytes);
-  return parseSecActiveBrokerDealerText(text, finalUrl, "December 2026");
+  return parseSecActiveBrokerDealerText(text, finalUrl, snapshotDate);
 }
 
 export async function runOfficialRegistryIngestion(env = process.env) {
