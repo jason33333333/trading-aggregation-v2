@@ -650,20 +650,20 @@ jobs:
           wickline_body="$(mktemp)"
           trap 'rm -f "$root_body" "$wickline_body"' EXIT
           ready=0
-          for attempt in $(seq 1 18); do
-            root_status="$(curl --silent --show-error --location --max-time 10 -H 'Cache-Control: no-cache' -o "$root_body" -w '%{http_code}' "$BASE_URL/?__ta_edge_ready=$attempt-$(date +%s)" || true)"
+          for attempt in $(seq 1 6); do
+            root_status="$(curl --silent --show-error --location --connect-timeout 2 --max-time 4 -H 'Cache-Control: no-cache' -o "$root_body" -w '%{http_code}' "$BASE_URL/?__ta_edge_ready=$attempt-$(date +%s)" || true)"
             wickline_status="$(curl --silent --show-error --location --max-time 10 -H 'Cache-Control: no-cache' -o "$wickline_body" -w '%{http_code}' "$BASE_URL/wickline/index.html?__ta_edge_ready=$attempt-$(date +%s)" || true)"
             if [[ "$root_status" == "200" ]] && grep -qiE '<!doctype html|<html' "$root_body" &&
                [[ "$wickline_status" == "200" ]] && grep -qiE '<!doctype html|<html' "$wickline_body"; then
-              echo "Cloudflare edge is serving the site root and Wickline entry HTML (attempt $attempt/18)."
+              echo "Cloudflare edge is serving the site root and Wickline entry HTML (attempt $attempt/6)."
               ready=1
               break
             fi
             echo "Edge propagation attempt $attempt/18: root HTTP $root_status; Wickline entry HTTP $wickline_status."
-            if [[ "$attempt" -lt 18 ]]; then sleep 5; fi
+            if [[ "$attempt" -lt 6 ]]; then sleep 3; fi
           done
           if [[ "$ready" -ne 1 ]]; then
-            echo "::error title=Cloudflare edge propagation timeout::Site root and Wickline entry did not both return valid HTML within 90 seconds."
+            echo "::error title=Cloudflare edge propagation timeout::Site root and Wickline entry did not both return valid HTML within the bounded probe window."
             echo "Root response (first 500 bytes):"
             head -c 500 "$root_body" || true
             echo
@@ -693,17 +693,17 @@ jobs:
           BASE="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           BODY="$(mktemp)"
           STATUS="000"
-          for attempt in $(seq 1 12); do
-            STATUS="$(curl -sS -L --max-time 20 -H 'Accept: text/html' -o "$BODY" -w '%{http_code}' "$BASE/wickline" || true)"
+          for attempt in $(seq 1 6); do
+            STATUS="$(curl -sS -L --connect-timeout 3 --max-time 6 -H 'Accept: text/html' -o "$BODY" -w '%{http_code}' "$BASE/wickline" || true)"
             if [ "$STATUS" = "200" ] && grep -qiE '<!doctype html|<html' "$BODY"; then
               echo "Clean /wickline root URL returned HTTP 200 HTML with Accept: text/html (attempt $attempt)."
               rm -f "$BODY"
               exit 0
             fi
             echo "Attempt $attempt: /wickline root route HTTP $STATUS; waiting for Worker/asset edge propagation."
-            sleep 5
+            sleep 3
           done
-          echo "::error::Expected /wickline root route HTTP 200 HTML after 12 propagation-aware attempts; last status $STATUS."
+          echo "::error::Expected /wickline root route HTTP 200 HTML after 6 bounded attempts; last status $STATUS."
           head -c 1000 "$BODY"
           rm -f "$BODY"
           exit 1
@@ -716,7 +716,7 @@ jobs:
           BODY="$(mktemp)"
           HEADERS="$(mktemp)"
           DATA_BODY="$(mktemp)"
-          DATA_STATUS="$(curl -sS --max-time 20 -o "$DATA_BODY" -w '%{http_code}' "$BASE/wickline/js/entry-html-data.js" || true)"
+          DATA_STATUS="$(curl -sS --connect-timeout 3 --max-time 6 -o "$DATA_BODY" -w '%{http_code}' "$BASE/wickline/js/entry-html-data.js" || true)"
           if [ "$DATA_STATUS" != "200" ] || ! grep -q 'export const wicklineHtmlBase64' "$DATA_BODY"; then
             echo "::error::Wickline manifest-safe HTML data asset is not publicly available (HTTP $DATA_STATUS)."
             rm -f "$DATA_BODY"
@@ -801,19 +801,19 @@ jobs:
             # Cloudflare may briefly serve the previous version at an edge
             # immediately after deployment. Retry the exact resource check
             # for up to 90 seconds; a persistent 404 remains a hard failure.
-            while [ "$attempt" -le 18 ]; do
-              status="$(curl --silent --show-error --location --max-time 20 -o "$body" -w '%{http_code}' "$BASE_URL$path" || true)"
+            while [ "$attempt" -le 6 ]; do
+              status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 6 -o "$body" -w '%{http_code}' "$BASE_URL$path" || true)"
               if [ "$status" = "200" ]; then
                 break
               fi
-              if [ "$attempt" -lt 18 ]; then
-                echo "Attempt $attempt returned HTTP $status for $path; waiting 5 seconds for edge propagation."
-                sleep 5
+              if [ "$attempt" -lt 6 ]; then
+                echo "Attempt $attempt/6 returned HTTP $status for $path; waiting 3 seconds for edge propagation."
+                sleep 3
               fi
               attempt=$((attempt + 1))
             done
             if [ "$status" != "200" ]; then
-              echo "::error::Expected HTTP 200 for $path after 18 attempts, got $status"
+              echo "::error::Expected HTTP 200 for $path after 6 bounded attempts, got $status"
               cat "$body"
               rm -f "$body" "$content_type"
               exit 1
@@ -982,7 +982,7 @@ jobs:
         run: |
           set -euo pipefail
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          curl --silent --show-error --max-time 20 "$BASE_URL/wickline/api/health?assets=1&__ta_diag=$(date +%s)" | tee /tmp/wickline-asset-diagnostics.json
+          curl --silent --show-error --connect-timeout 3 --max-time 6 "$BASE_URL/wickline/api/health?assets=1&__ta_diag=$(date +%s)" | tee /tmp/wickline-asset-diagnostics.json
           echo
           echo "Wickline asset binding probe complete; strict HTTP asset assertions run separately."
 
@@ -997,20 +997,20 @@ jobs:
             attempt=1
             # Allow a bounded 90-second edge propagation window after Worker deployment.
             # The SVG body assertion remains strict; a persistent 404 is still a failure.
-            while [ "$attempt" -le 18 ]; do
+            while [ "$attempt" -le 6 ]; do
               probe_url="$BASE_URL$path?__ta_favicon_probe=$attempt-$(date +%s)"
-              status="$(curl --silent --show-error --location --max-time 20 -H 'Cache-Control: no-cache' -o "$body" -w '%{http_code}' "$probe_url" || true)"
+              status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 6 -H 'Cache-Control: no-cache' -o "$body" -w '%{http_code}' "$probe_url" || true)"
               if [ "$status" = "200" ] && [ -s "$body" ] && grep -qi '<svg' "$body"; then
                 break
               fi
-              if [ "$attempt" -lt 18 ]; then
-                echo "Attempt $attempt/18: favicon $path not ready (HTTP $status or invalid SVG); waiting 5 seconds."
-                sleep 5
+              if [ "$attempt" -lt 6 ]; then
+                echo "Attempt $attempt/6: favicon $path not ready (HTTP $status or invalid SVG); waiting 5 seconds."
+                sleep 3
               fi
               attempt=$((attempt + 1))
             done
             if [ "$status" != "200" ] || [ ! -s "$body" ] || ! grep -qi '<svg' "$body"; then
-              echo "::error::Favicon asset $path failed strict SVG validation after 18 attempts (HTTP $status)."
+              echo "::error::Favicon asset $path failed strict SVG validation after 6 bounded attempts (HTTP $status)."
               head -c 1000 "$body"
               rm -f "$body"
               exit 1
@@ -1033,21 +1033,21 @@ jobs:
           marker_ready=0
           # Retry both transient HTTP errors and stale edge HTML for up to 60 seconds.
           # A missing sitekey marker after the window remains a hard failure.
-          while [ "$attempt" -le 12 ]; do
+          while [ "$attempt" -le 6 ]; do
             probe_url="$BASE_URL/login?__ta_turnstile_probe=$attempt-$(date +%s)"
-            status="$(curl --silent --show-error --location --max-time 20 -H 'Cache-Control: no-cache' --retry 1 --retry-delay 2 --retry-all-errors -o "$html" -w '%{http_code}' "$probe_url" || true)"
+            status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 6 -H 'Cache-Control: no-cache' -o "$html" -w '%{http_code}' "$probe_url" || true)"
             if [ "$status" = "200" ] && grep -q 'data-turnstile-sitekey-present="true"' "$html"; then
               marker_ready=1
               break
             fi
-            if [ "$attempt" -lt 12 ]; then
-              echo "Attempt $attempt/12: /login not Turnstile-ready (HTTP $status); waiting 5 seconds for edge propagation."
-              sleep 5
+            if [ "$attempt" -lt 6 ]; then
+              echo "Attempt $attempt/6: /login not Turnstile-ready (HTTP $status); waiting 5 seconds for edge propagation."
+              sleep 3
             fi
             attempt=$((attempt + 1))
           done
           if [ "$status" != "200" ]; then
-            echo "::error::Login page returned HTTP $status after 12 attempts."
+            echo "::error::Login page returned HTTP $status after 6 bounded attempts."
             exit 1
           fi
           if [ "$marker_ready" -ne 1 ]; then
