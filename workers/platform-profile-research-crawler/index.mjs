@@ -1372,7 +1372,7 @@ function* iterateAsicAfsRows(rows, sourceUrl) {
     // ASIC also lists natural persons. Keep corporate legal entities only as discovery leads.
     if (!/\b(?:PTY|PTE|LTD|LIMITED|LLC|LLP|PLC|INC|CORP(?:ORATION)?|GMBH|AG|B\.?V\.?|S\.?A\.?|SDN|BERHAD|COMPANY)\b/i.test(name)) { yield null; continue; }
     const key = licence + "|" + name.toUpperCase();
-    if (seen.has(key)) continue;
+    if (seen.has(key)) { yield null; continue; }
     seen.add(key);
     const date = get(record, "AFS_LIC_START_DT");
     const abnAcn = get(record, "AFS_LIC_ABN_ACN");
@@ -1396,7 +1396,7 @@ function* iterateAsicAfsRows(rows, sourceUrl) {
       [locality, state, country].filter(Boolean).join(", ") ? "Principal business location: " + [locality, state, country].filter(Boolean).join(", ") : "",
       "Dataset-level note: ASIC states the snapshot includes approved and suspended licensees; this file does not provide a row-specific status field. Verify current status in ASIC's live register."
     ].filter(Boolean).join(" | ").slice(0, 1800);
-    result.push({
+    yield {
       candidate_name: name.slice(0, 240), legal_entity_name: name.slice(0, 240),
       registration_number: licence, licence_date: date || null, platform_name: null,
       permitted_activities: [...activityLabels, activities].filter(Boolean).join("; ").slice(0, 4000),
