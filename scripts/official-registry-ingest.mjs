@@ -43,7 +43,7 @@ async function fetchBytes(url, accept, maxBytes = MAX_DOWNLOAD_BYTES) {
   if (!response.ok) throw new Error("Official registry download HTTP " + response.status);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.length || bytes.byteLength > maxBytes) throw new Error("Official registry download has invalid size: " + bytes.byteLength);
-  return { bytes, finalUrl };
+  return { bytes, finalUrl, contentType: response.headers.get("content-type") || "" };
 }
 function parseDelimited(text, delimiter = ";") {
   const input = String(text || "").replace(/^\uFEFF/, "");
@@ -476,9 +476,18 @@ async function scanSecActiveBrokerDealers() {
   const { downloadUrl, snapshotDate } = extractSecActiveBrokerDealerDownload(html, pageUrl);
   const url = assertOfficialUrl(downloadUrl, "www.sec.gov",
     /\/files\/data\/broker-dealers\/company-information-about-active-broker-dealers\/bd\d{6}\.txt$/i);
-  const { bytes, finalUrl } = await fetchBytes(url.href, "text/plain,text/tab-separated-values,*/*", 3_000_000);
+  const { bytes, finalUrl, contentType } = await fetchBytes(url.href, "text/plain,text/tab-separated-values,*/*", 3_000_000);
   const text = new TextDecoder("utf-8").decode(bytes);
-  return parseSecActiveBrokerDealerText(text, finalUrl, snapshotDate);
+  try {
+    return parseSecActiveBrokerDealerText(text, finalUrl, snapshotDate);
+  } catch (error) {
+    const firstLine = text.split(/\\r\\n|\\n|\\r/).find(line => line.trim()) || "";
+    const preview = firstLine.slice(0, 160).replace(/[^\\x20-\\x7E]/g, ".");
+    throw new Error(String(error?.message || error).slice(0, 500) +
+      "; content_type=" + (contentType || "unknown") +
+      "; download_bytes=" + bytes.byteLength +
+      "; first_line_prefix=" + JSON.stringify(preview));
+  }
 }
 
 export async function runOfficialRegistryIngestion(env = process.env) {
