@@ -32,6 +32,22 @@ export function extractUnifiedDiff(response) {
   return diff.trim();
 }
 
+export function classifyModelResponse(responseText) {
+  const raw = String(responseText ?? "").trim();
+  let payload;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    if (/^OK[.!]?$/i.test(raw)) return { kind: "no_patch_ack", detail: "OK" };
+    return { kind: "invalid_json", detail: raw.replace(/\s+/g, " ").slice(0, 240) || "empty response" };
+  }
+  const answer = payload?.choices?.[0]?.message?.content;
+  if (typeof answer === "string" && /^OK[.!]?$/i.test(answer.trim())) {
+    return { kind: "no_patch_ack", detail: "OK" };
+  }
+  return { kind: "json", payload };
+}
+
 export function validateUnifiedDiff(patch) {
   if (!patch || patch.length > MAX_PATCH_CHARS) return { ok: false, reason: "补丁为空或超过长度限制。" };
   if (/GIT binary patch|new file mode|deleted file mode|rename from|rename to|copy from|copy to|old mode|new mode|\x00/.test(patch)) {
@@ -126,16 +142,20 @@ async function main() {
     throw new Error("GitHub Models 请求失败 HTTP " + response.status + ": " + detail);
   }
   const responseText = await response.text();
-  let payload;
-  try {
-    payload = JSON.parse(responseText);
-  } catch {
-    const detail = responseText.replace(/\s+/g, " ").slice(0, 240) || "empty response";
+  const classified = classifyModelResponse(responseText);
+  if (classified.kind === "no_patch_ack") {
     writeOutput("applied", "false");
-    writeOutput("reason", "GitHub Models 返回非 JSON 响应（HTTP " + response.status + "）：" + detail);
-    console.error("GitHub Models returned a non-JSON response: " + detail);
+    writeOutput("reason", "GitHub Models 返回纯文本无补丁确认（OK）；未应用任何修改。");
+    console.log("GitHub Models returned a plain-text no-op acknowledgement; no patch was applied.");
     return;
   }
+  if (classified.kind === "invalid_json") {
+    writeOutput("applied", "false");
+    writeOutput("reason", "GitHub Models 返回无法解析的非 JSON 响应（HTTP " + response.status + "）：" + classified.detail);
+    console.error("GitHub Models returned an invalid non-JSON response: " + classified.detail);
+    return;
+  }
+  const payload = classified.payload;
   const answer = payload?.choices?.[0]?.message?.content;
   if (typeof answer !== "string" || !answer.trim() || answer.includes("NO_SAFE_PATCH")) {
     writeOutput("applied", "false");
