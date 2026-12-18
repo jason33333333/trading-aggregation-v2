@@ -1,0 +1,50 @@
+name: Ingest Swedish FI and Swiss FINMA official registers
+
+on:
+  schedule:
+    - cron: "15 6 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/official-registry-ingest.mjs"
+      - "test/official-registry-ingest.test.mjs"
+      - ".github/workflows/official-registry-ingest.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fi-finma-official-register-ingestion
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Validate parser and regression tests
+        run: |
+          node --check scripts/official-registry-ingest.mjs
+          node --test test/official-registry-ingest.test.mjs
+      - name: Validate required Supabase secrets
+        env:
+          SB_URL: \${{ secrets.SUPABASE_URL }}
+          SB_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          test -n "$SB_URL"
+          test -n "$SB_KEY"
+      - name: Download and ingest official register snapshots
+        env:
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/official-registry-ingest.mjs
