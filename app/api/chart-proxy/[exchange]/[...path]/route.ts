@@ -716,7 +716,10 @@ async function usdtFuturesCandlesFallback(search: URLSearchParams, format: "bina
   }
 
   console.warn("[chart-proxy] all USDT-FUTURES candle fallbacks unavailable", { symbol, interval, diagnostics });
-  return jsonError("USDT-FUTURES candle fallbacks unavailable [" + (diagnostics.join(" | ") || "no compatible provider") + "]", 502);
+  const failure = jsonError("USDT-FUTURES candle fallbacks unavailable [" + (diagnostics.join(" | ") || "no compatible provider") + "]", 502);
+  failure.headers.set("X-Market-Data-Diagnostics", diagnostics.join(" | ").slice(0, 1200));
+  failure.headers.set("X-Market-Data-Source-Kind", "USDT-FUTURES-candles");
+  return failure;
 }
 const KRAKEN_INTERVAL: Record<string, number> = {
   "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440, "1w": 10080,

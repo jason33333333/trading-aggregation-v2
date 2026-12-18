@@ -133,6 +133,7 @@ try {
           status: response.status(),
           provider: headers['x-market-data-fallback'] || null,
           sourceKind: headers['x-market-data-source-kind'] || null,
+          diagnostics: headers['x-market-data-diagnostics'] || null,
         });
       }
     });
