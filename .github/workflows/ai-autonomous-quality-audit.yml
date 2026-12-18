@@ -56,10 +56,18 @@ jobs:
           LOG=/tmp/ai-audit.log
           : > "$LOG"
           status=0
+          TEST_LOG=/tmp/ai-audit-tests.log
+          TEST_FAILED=0
           run_check() {
             echo -e "\\n===== $* =====" | tee -a "$LOG"
-            "$@" >> "$LOG" 2>&1
-            code=$?
+            if [ "$1" = "node" ] && [ "$2" = "--test" ]; then
+              "$@" > "$TEST_LOG" 2>&1
+              code=$?
+              if [ "$code" -ne 0 ]; then TEST_FAILED=1; fi
+            else
+              "$@" >> "$LOG" 2>&1
+              code=$?
+            fi
             if [ "$code" -eq 0 ]; then
               echo "PASS: $*" | tee -a "$LOG"
             else
@@ -132,6 +140,18 @@ jobs:
           else
             echo "FAIL: platform research Worker health or required bindings are unavailable" | tee -a "$LOG"
             status=1
+          fi
+
+          # Preserve the actual failing test names and assertion output at the END
+          # of the issue log. The issue reporter only includes the final 7,000 chars.
+          if [ "$TEST_FAILED" -eq 1 ] && [ -f "$TEST_LOG" ]; then
+            {
+              echo
+              echo "===== TEST FAILURE DETAILS (last 6,000 chars) ====="
+              tail -c 6000 "$TEST_LOG"
+              echo
+              echo "===== END TEST FAILURE DETAILS ====="
+            } >> "$LOG"
           fi
 
           echo "status=$status" >> "$GITHUB_OUTPUT"
