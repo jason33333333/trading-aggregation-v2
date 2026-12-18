@@ -1,6 +1,11 @@
 name: Scheduled public site smoke check
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/public-site-smoke-check.mjs"
+      - ".github/workflows/public-site-smoke-check.yml"
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
