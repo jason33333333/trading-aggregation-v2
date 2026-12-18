@@ -8,7 +8,7 @@ import {
   parseCbiInvestmentFirmItems,
   findPendingCbiCandidateRenames,
   extractCbiSnapshotDate,
-  parseSecActiveBrokerDealerText,
+  parseSecActiveBrokerDealerText,\n  getDeclaredSecUserAgent,
   extractSecActiveBrokerDealerDownload,
 } from "../scripts/official-registry-ingest.mjs";
 
@@ -97,6 +97,11 @@ test("CBI official PDF source uses the database-supported download method", () =
   const source = { lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" };
   assert.equal(source.lookup_method, "download");
   assert.equal(source.registry_url.endsWith("/PreRenderedReports/32.pdf"), true);
+});
+
+test("SEC requests require a declared user agent with a monitored contact email", () => {
+  assert.throws(() => getDeclaredSecUserAgent("TradingAggregation/1.0"), /NEWS_USER_AGENT/);
+  assert.equal(getDeclaredSecUserAgent("Trading Aggregation admin@example.com"), "Trading Aggregation admin@example.com");
 });
 
 test("SEC active broker-dealer listing page selects its latest dated official TXT link", () => {
