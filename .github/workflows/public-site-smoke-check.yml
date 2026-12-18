@@ -4,11 +4,6 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/public-site-smoke-check.yml"
-      - "scripts/public-site-smoke-check.mjs"
   workflow_run:
     workflows: ["Deploy main site to Cloudflare Workers"]
     types: [completed]
