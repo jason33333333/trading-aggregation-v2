@@ -9,6 +9,7 @@ import {
   findPendingCbiCandidateRenames,
   extractCbiSnapshotDate,
   parseSecActiveBrokerDealerText,
+  detectSecActiveBrokerDealerDelimiter,
   decodeSecActiveBrokerDealerBytes,
   getDeclaredSecUserAgent,
   extractSecActiveBrokerDealerDownload,
@@ -99,6 +100,23 @@ test("CBI official PDF source uses the database-supported download method", () =
   const source = { lookup_method: "download", registry_url: "https://registers.centralbank.ie/PreRenderedReports/32.pdf" };
   assert.equal(source.lookup_method, "download");
   assert.equal(source.registry_url.endsWith("/PreRenderedReports/32.pdf"), true);
+});
+
+test("SEC parser detects a non-tab ASCII control separator from eight-column CIK rows", () => {
+  const rows = Array.from({ length: 112 }, (_, index) => [
+    String(910000 + index).padStart(10, "0"),
+    "Control Delimited Broker Dealer " + index + " LLC",
+    "8-" + String(41000 + index),
+    "1 Finance Plaza", "", "Boston", "MA", "02108"
+  ]);
+  const source = rows.map(row => row.join("\x1f")).join("\r\n");
+  const lines = source.split(/\r\n|\n|\r/);
+  const detected = detectSecActiveBrokerDealerDelimiter(lines);
+  assert.equal(detected.code, 31);
+  assert.equal(detected.validCikRows, 112);
+  const parsed = parseSecActiveBrokerDealerText(source, "https://www.sec.gov/files/bd120126.txt", "December 2026");
+  assert.equal(parsed.length, 112);
+  assert.equal(parsed[0].candidate_name, "Control Delimited Broker Dealer 0 LLC");
 });
 
 test("SEC broker-dealer byte decoder detects UTF-16LE and preserves tab-delimited rows", () => {
