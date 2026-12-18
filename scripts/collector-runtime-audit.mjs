@@ -41,10 +41,11 @@ export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRu
     evidence: abandonedResearchRuns.slice(0, 8).map(row => `run=${row.id}; started_at=${row.started_at}`).join("\n")
   });
   const failedResearch = researchRuns.filter(row => row.status === "failed" && !String(row.error_summary || "").startsWith("Watchdog:"));
-  const researchFailureCategories = summarizeResearchFailureCategories(failedResearch);
+  const allResearchFailureCategories = summarizeResearchFailureCategories(failedResearch, Number.POSITIVE_INFINITY);
+  const researchFailureCategories = allResearchFailureCategories.slice(0, 5);
   if (failedResearch.length >= 2) findings.push({
     severity: "warning", area: "平台资料研究",
-    message: `过去 24 小时出现 ${failedResearch.length} 次失败，归并为 ${researchFailureCategories.length} 类高频错误摘要；以下列出主要原因，需结合 Worker 原始日志确认根因。`,
+    message: `过去 24 小时出现 ${failedResearch.length} 次失败，归并为 ${allResearchFailureCategories.length} 类错误摘要；以下列出主要原因，需结合 Worker 原始日志确认根因。`,
     evidence: researchFailureCategories.map(item => `次数 ${item.count}: ${item.reason}`).join("\n") +
       (researchFailureCategories.length === 5 ? "\n（仅展示前 5 类）" : "")
   });
@@ -87,7 +88,7 @@ export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRu
     metrics: {
       researchRuns24h: researchRuns.length,
       researchFailed24h: failedResearch.length,
-      researchFailureCategories24h: researchFailureCategories.length,
+      researchFailureCategories24h: allResearchFailureCategories.length,
       researchStaleRunning: researchRuns.filter(row => row.status === "running" && age(row.started_at) > RESEARCH_RUN_TIMEOUT_MS).length,
       researchAbandonedRuns: abandonedResearchRuns.length,
       regulatorySources: regulatorSources.length,
