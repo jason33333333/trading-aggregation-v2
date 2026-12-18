@@ -1189,6 +1189,7 @@ const ASIC_DATASET_ID="ab7eddce-84df-4098-bc8f-500d0d9776d1";
 // Keep bounded retries, but allow more time than the previous 10s/60s limits.
 const ASIC_METADATA_TIMEOUT_MS=20_000;
 const ASIC_DOWNLOAD_TIMEOUT_MS=40_000;
+const ASIC_TOTAL_FETCH_TIMEOUT_MS=120_000;
 const ASIC_CKAN_API="https://data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID;
 function parseTabDelimitedRecords(input,delimiter="\t"){
   const text=String(input||"").replace(/^\uFEFF/,"");
@@ -1311,7 +1312,7 @@ export function getAsicOfficialDownloadCandidates(value){
   if(!candidates.includes(alternate.href))candidates.push(alternate.href);
   return candidates;
 }
-async function fetchAsicAfsDataset(){
+async function fetchAsicAfsDatasetWork(controller){
   const metadataUrls=[
     "https://www.data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID,
     "https://data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID
@@ -1319,14 +1320,14 @@ async function fetchAsicAfsDataset(){
   let resources=[],metadataTitle="ASIC AFS Licensee Dataset",metadataError="";
   for(const metadataUrl of metadataUrls){
     try{
-      const metadataResponse=await fetch(metadataUrl,{headers:{Accept:"application/json","User-Agent":"Mozilla/5.0 (compatible; TradingAggregationResearchBot/1.0)"},signal:AbortSignal.timeout(ASIC_METADATA_TIMEOUT_MS)});
+      const metadataResponse=await fetch(metadataUrl,{headers:{Accept:"application/json","User-Agent":"Mozilla/5.0 (compatible; TradingAggregationResearchBot/1.0)"},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(ASIC_METADATA_TIMEOUT_MS)])});
       const metadataText=await readBoundedText(metadataResponse,2_000_000,"ASIC data.gov.au metadata");
       let metadata;try{metadata=JSON.parse(metadataText);}catch{throw new Error("CKAN metadata was not valid JSON");}
       if(metadata?.success===true&&Array.isArray(metadata?.result?.resources)){
         resources=metadata.result.resources;metadataTitle=metadata.result.title||metadataTitle;break;
       }
       throw new Error("CKAN metadata did not contain a valid resource list");
-    }catch(error){metadataError=String(error?.message||error).slice(0,180);}
+    }catch(error){if(controller.signal.aborted)throw error;metadataError=String(error?.message||error).slice(0,180);}
   }
   const resource=resources.find(item=>/\.tsv(?:$|\?)/i.test(String(item.url||""))||String(item.format||"").toUpperCase()==="TSV")
     ||resources.find(item=>/\.csv(?:$|\?)/i.test(String(item.url||""))||String(item.format||"").toUpperCase()==="CSV");
@@ -1339,7 +1340,7 @@ async function fetchAsicAfsDataset(){
   const downloadErrors=[];
   for(const candidateUrl of downloadCandidates){
     try{
-      const fileResponse=await fetch(candidateUrl,{headers:{Accept:"text/tab-separated-values,text/csv,application/octet-stream,*/*","User-Agent":"Mozilla/5.0 (compatible; TradingAggregationResearchBot/1.0)"},signal:AbortSignal.timeout(ASIC_DOWNLOAD_TIMEOUT_MS)});
+      const fileResponse=await fetch(candidateUrl,{headers:{Accept:"text/tab-separated-values,text/csv,application/octet-stream,*/*","User-Agent":"Mozilla/5.0 (compatible; TradingAggregationResearchBot/1.0)"},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(ASIC_DOWNLOAD_TIMEOUT_MS)])});
       const finalUrl=fileResponse.url||candidateUrl;
       if(!isOfficialHost(new URL(finalUrl).hostname,"data.gov.au"))throw new Error("ASIC dataset download redirected outside data.gov.au");
       const content=await readBoundedText(fileResponse,15_000_000,"ASIC AFS dataset");
@@ -1348,10 +1349,21 @@ async function fetchAsicAfsDataset(){
         last_modified:resource?.last_modified||resource?.metadata_modified||"",dataset_title:metadataTitle,
         metadata_fallback_used:!resource};
     }catch(error){
+      if(controller.signal.aborted)throw error;
       downloadErrors.push(new URL(candidateUrl).hostname+": "+String(error?.message||error).slice(0,180));
     }
   }
   throw new Error("ASIC dataset download failed after official-host retries; CKAN metadata: "+(metadataError||"unavailable")+"; file requests: "+downloadErrors.join(" | "));
+}
+async function fetchAsicAfsDataset(){
+  const controller=new AbortController();
+  const work=fetchAsicAfsDatasetWork(controller);
+  try{
+    return await withTimeout(work,ASIC_TOTAL_FETCH_TIMEOUT_MS,"ASIC AFS dataset total fetch");
+  }catch(error){
+    controller.abort();
+    throw error;
+  }
 }
 async function scanAsicAfsLicenseeDataset(env,source){
   const dataset=await fetchAsicAfsDataset();

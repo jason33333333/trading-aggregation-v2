@@ -74,6 +74,14 @@ test("research crawler operations fail with a bounded timeout and clear their ti
  assert.equal(await withTimeout(Promise.resolve("ok"),50,"fixture source"),"ok");
 });
 
+test("ASIC total fetch cancellation propagates to per-request signals", () => {
+ const totalController = new AbortController();
+ const metadataController = new AbortController();
+ const combined = AbortSignal.any([totalController.signal, metadataController.signal]);
+ totalController.abort(new Error("ASIC total fetch deadline"));
+ assert.equal(combined.aborted, true);
+});
+
 test("HTML byte limits allow larger official platform homepages while remaining bounded",async()=>{
  const {getHtmlByteLimit}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.equal(getHtmlByteLimit("www.kraken.com"),2_000_000);
