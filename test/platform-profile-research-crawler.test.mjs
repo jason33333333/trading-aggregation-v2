@@ -1,5 +1,5 @@
 import test from "node:test";
-import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing } from "../workers/platform-profile-research-crawler/index.mjs";
+import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
@@ -776,4 +776,14 @@ test("platform page attempts are bounded even when candidate pages fail before b
  assert.equal(shouldAttemptCandidatePage(3,4),false);
  assert.equal(shouldAttemptCandidatePage(0,1),false);
  assert.equal(shouldAttemptCandidatePage(-1,4),true);
+});
+
+test("ASIC candidate batches are bounded and preserve every candidate", () => {
+  const rows = Array.from({ length: 3900 }, (_, index) => ({ index }));
+  const batches = chunkArray(rows, 100);
+  assert.equal(batches.length, 39);
+  assert.ok(batches.every(batch => batch.length > 0 && batch.length <= 100));
+  assert.equal(batches.flat().length, rows.length);
+  assert.deepEqual(batches.flat().map(row => row.index), rows.map(row => row.index));
+  assert.equal(chunkArray(rows, 0).length, rows.length);
 });
