@@ -62,35 +62,66 @@ function normalizeHeader(value) {
   return String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
+function decodeHtmlCell(value) {
+  return String(value || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/\s+/g, " ").trim();
+}
+function parseFiHtmlTable(html) {
+  const rows = [];
+  for (const match of String(html).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = [...match[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)]
+      .map(cell => decodeHtmlCell(cell[1]));
+    if (cells.some(Boolean)) rows.push(cells);
+  }
+  return rows;
+}
+function isFiNameHeader(value) {
+  const header = normalizeHeader(value);
+  return ["name", "firm name", "company name", "namn", "foretagsnamn"].includes(header) ||
+    /^(legal )?(entity|company|firm) name$/.test(header);
+}
+function isFiRegistrationHeader(value) {
+  const header = normalizeHeader(value);
+  return /corporate identification|corporate identity|organisation number|organization number|organisationsnummer|organisations nr|org number|org nr|registration number|company registration number/.test(header);
+}
 export function parseFiCompanyCsv(csvText, sourceUrl = SOURCES.SE_FI_COMPANY_REGISTER.download_url) {
-  const rows = parseDelimited(csvText, ";");
-  if (rows.length < 10) throw new Error("FI CSV is unexpectedly small; refusing to mark the source successful");
-  const headerIndex = rows.findIndex(row => row.some(cell => normalizeHeader(cell) === "name") &&
-    row.some(cell => normalizeHeader(cell).includes("corporate identification")));
-  if (headerIndex < 0) throw new Error("FI CSV headers were not recognized");
-  const headers = rows[headerIndex].map(normalizeHeader);
-  const nameIndex = headers.indexOf("name");
-  const idIndex = headers.findIndex(value => value.includes("corporate identification"));
-  let currentBusiness = "Not stated in CSV";
+  const input = String(csvText || "").replace(/^\uFEFF/, "");
+  const rows = /<(?:html|table|tr)\b/i.test(input) ? parseFiHtmlTable(input) : parseDelimited(input, ";");
+  if (rows.length < 10) throw new Error("FI register response is unexpectedly small; refusing to mark the source successful");
+  const headerIndex = rows.findIndex(row =>
+    row.some(isFiNameHeader) && row.some(isFiRegistrationHeader));
+  if (headerIndex < 0) {
+    const preview = rows.slice(0, 4).map(row => row.slice(0, 4).join(" | ")).join(" / ").slice(0, 500);
+    throw new Error("FI register headers were not recognized; response preview: " + preview);
+  }
+  const headers = rows[headerIndex];
+  const nameIndex = headers.findIndex(isFiNameHeader);
+  const idIndex = headers.findIndex(isFiRegistrationHeader);
+  let currentBusiness = "Not stated in official export";
   const candidates = [];
   for (const row of rows.slice(headerIndex + 1)) {
-    const section = String(row[0] || "").match(/^main businesss?\s*:\s*(.+)$/i);
+    const first = String(row[0] || "").trim();
+    const section = first.match(/^(?:main businesss?|huvudverksamhet)\s*:\s*(.+)$/i);
     if (section) { currentBusiness = section[1].trim(); continue; }
     const name = String(row[nameIndex] || "").trim();
     const registration = String(row[idIndex] || "").trim();
-    if (!name || !registration || normalizeHeader(name).startsWith("main business")) continue;
-    if (!/^[0-9A-Z][0-9A-Z -]{4,30}$/i.test(registration)) continue;
+    if (!name || /^[-—]+$/.test(name) || normalizeHeader(name).startsWith("main business")) continue;
+    if (registration && !/^[0-9A-Z][0-9A-Z -]{4,30}$/i.test(registration)) continue;
+    const registrationEvidence = registration || "Not supplied in this official register row";
     candidates.push({
       candidate_name: name, legal_entity_name: name, registration_number: registration,
       permitted_activities: "FI register main business group: " + currentBusiness +
         "; register search filter: Investment firm (category filter, not a claim that the entity is a retail broker)",
-      evidence_quote: ["Finansinspektionen Company Register CSV snapshot", "Register search filter: category Investment firm",
-        "Main business group: " + currentBusiness, "Name: " + name,
-        "Corporate identification number: " + registration].join(" | "),
+      evidence_quote: ["Finansinspektionen Company Register official export snapshot",
+        "Register search filter: category Investment firm", "Main business group: " + currentBusiness,
+        "Name: " + name, "Corporate identification number: " + registrationEvidence].join(" | "),
       source_url: sourceUrl,
     });
   }
-  if (candidates.length < 10) throw new Error("FI CSV produced fewer than 10 qualified legal-entity rows");
+  if (candidates.length < 10) throw new Error("FI register produced fewer than 10 qualified legal-entity rows");
   return candidates;
 }
 function findHeaderRow(matrix) {
