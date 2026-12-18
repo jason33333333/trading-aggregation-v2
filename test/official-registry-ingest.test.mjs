@@ -4,7 +4,7 @@ import XLSX from "xlsx";
 import {
   buildRegistryCandidateRows,
   parseFiCompanyCsv,
-  parseFinmaWorkbook,
+  parseFinmaWorkbook,\n  parseCbiInvestmentFirmItems,
 } from "../scripts/official-registry-ingest.mjs";
 
 test("Swedish FI CSV parser handles BOM, quoted semicolons, sections and corporate IDs", () => {
@@ -83,4 +83,33 @@ test("official registry rows preserve pending-review defaults and never auto-pub
   assert.equal(rows[0].candidate_status, undefined);
   assert.equal(rows[0].last_seen_at, "2026-12-18T00:00:00.000Z");
   assert.equal(rows[0].source_key, "CH_FINMA_REGISTER");
+});
+
+test("CBI MiFID PDF parser extracts dated firm rows only from the Investment Firms table", () => {
+  const items = [
+    { str: "Name and Address", transform: [1,0,0,1,40,700] },
+    { str: "Auth Date", transform: [1,0,0,1,310,700] },
+    { str: "Revocation Date", transform: [1,0,0,1,390,700] },
+    { str: "Example Investments Limited", transform: [1,0,0,1,40,675] },
+    { str: "2 Merrion Row Dublin", transform: [1,0,0,1,40,663] },
+    { str: "19 Dec 2018", transform: [1,0,0,1,310,675] },
+    { str: "Second Capital Markets DAC", transform: [1,0,0,1,40,640] },
+    { str: "Dublin 2", transform: [1,0,0,1,40,628] },
+    { str: "01 Jan 2020", transform: [1,0,0,1,310,640] },
+    { str: "Third Broker Limited", transform: [1,0,0,1,40,605] },
+    { str: "04 Feb 2021", transform: [1,0,0,1,310,605] },
+    { str: "Fourth Investment Firm", transform: [1,0,0,1,40,580] },
+    { str: "05 May 2022", transform: [1,0,0,1,310,580] },
+    { str: "Fifth Investment Firm", transform: [1,0,0,1,40,555] },
+    { str: "06 Jun 2023", transform: [1,0,0,1,310,555] },
+    { str: "Register of Tied Agents", transform: [1,0,0,1,40,530] },
+    { str: "Tied Agent Name", transform: [1,0,0,1,40,510] },
+    { str: "07 Jul 2024", transform: [1,0,0,1,310,510] },
+  ];
+  const rows = parseCbiInvestmentFirmItems(items, "https://registers.centralbank.ie/PreRenderedReports/32.pdf", "20 November 2026");
+  assert.equal(rows.length, 5);
+  assert.equal(rows[0].candidate_name, "Example Investments Limited");
+  assert.match(rows[0].evidence_quote, /Authorisation date: 19 Dec 2018/);
+  assert.match(rows[0].evidence_quote, /Registration number: not provided/);
+  assert.equal(rows[0].source_url, "https://registers.centralbank.ie/PreRenderedReports/32.pdf");
 });
