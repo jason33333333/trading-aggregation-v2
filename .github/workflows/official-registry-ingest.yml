@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: "15 6 * * 1"
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [closed]
   push:
     branches: [main]
     paths:
@@ -20,6 +23,7 @@ concurrency:
 
 jobs:
   ingest:
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,13 +42,13 @@ jobs:
           node --test test/official-registry-ingest.test.mjs
       - name: Validate required Supabase secrets
         env:
-          SB_URL: \${{ secrets.SUPABASE_URL }}
-          SB_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SB_URL: ${{ secrets.SUPABASE_URL }}
+          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           test -n "$SB_URL"
           test -n "$SB_KEY"
       - name: Download and ingest official register snapshots
         env:
-          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: node scripts/official-registry-ingest.mjs
