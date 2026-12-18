@@ -1090,7 +1090,7 @@ jobs:
             rm -f "$body"
           done
           body="$(mktemp)"
-          status="$(curl --silent --show-error --location --max-time 25 -o "$body" -w '%{http_code}' "$BASE_URL/api/yahoo/chart?symbol=XAUUSD%3DX&tf=15m" || true)"
+          status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 25 -o "$body" -w '%{http_code}' "$BASE_URL/api/yahoo/chart?symbol=XAUUSD%3DX&tf=15m" || true)"
           if [ "$status" != "200" ]; then echo "::error::XAU/USD spot chart endpoint returned HTTP $status."; cat "$body"; rm -f "$body"; exit 1; fi
           node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(p.meta?.symbol!=="XAUUSD=X" || !Array.isArray(p.bars) || p.bars.length<1 || !String(p.source).includes("XAUS")) throw new Error("No XAUS XAU/USD spot candles"); console.log("Verified XAUS XAU/USD spot candles:",p.bars.length);' "$body"
           rm -f "$body"
@@ -1121,7 +1121,7 @@ jobs:
 
           spot_body="$(mktemp)"
           spot_url="$BASE_URL/api/chart-proxy/binance/api/v3/ticker/24hr?type=MINI&symbols=%5B%22BTCUSDT%22%2C%22ETHUSDT%22%2C%22SOLUSDT%22%5D"
-          spot_status="$(curl --silent --show-error --location --max-time 25 -o "$spot_body" -w '%{http_code}' "$spot_url" || true)"
+          spot_status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 25 -o "$spot_body" -w '%{http_code}' "$spot_url" || true)"
           if [ "$spot_status" != "200" ]; then
             echo "::error::Binance spot ticker fallback returned HTTP $spot_status."
             cat "$spot_body"
@@ -1138,7 +1138,7 @@ jobs:
 
           futures_body="$(mktemp)"
           futures_url="$BASE_URL/api/chart-proxy/binancef/fapi/v1/ticker/24hr?symbol=BTCUSDT"
-          futures_status="$(curl --silent --show-error --location --max-time 25 -o "$futures_body" -w '%{http_code}' "$futures_url" || true)"
+          futures_status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 25 -o "$futures_body" -w '%{http_code}' "$futures_url" || true)"
           if [ "$futures_status" != "200" ]; then
             echo "::error::Binance Futures ticker fallback returned HTTP $futures_status."
             cat "$futures_body"
@@ -1186,7 +1186,7 @@ jobs:
           ticker_body="$(mktemp)"
           trap 'rm -f "$body" "$ticker_body"' EXIT
           ticker_url="$BASE_URL/api/chart-proxy/binance/api/v3/ticker/24hr?type=MINI&symbols=%5B%22BTCUSDT%22%2C%22ETHUSDT%22%5D"
-          ticker_status="$(curl --silent --show-error --location --max-time 20 -o "$ticker_body" -w '%{http_code}' "$ticker_url" || true)"
+          ticker_status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 20 -o "$ticker_body" -w '%{http_code}' "$ticker_url" || true)"
           if [ "$ticker_status" = "400" ] && grep -q "Unsupported market data query parameter" "$ticker_body"; then
             echo "::error::Binance batch symbols query was rejected by the local proxy allowlist."
             cat "$ticker_body"
@@ -1229,14 +1229,14 @@ jobs:
             exit 1
           fi
           # Verify the proxy path allowlist independently, even when the upstream is region-blocked.
-          forbidden="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/binance/api/v3/../admin" || true)"
+          forbidden="$(curl --silent --show-error --location --connect-timeout 3 --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/binance/api/v3/../admin" || true)"
           if [ "$forbidden" = "200" ]; then
             echo "::error::Market proxy accepted an unexpected path."
             exit 1
           fi
           echo "Same-origin Binance proxy path-allowlist check passed."
           # Bybit is a separate provider and may be unavailable in the Worker region.
-          bybit_status="$(curl --silent --show-error --location --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/bybit/v5/market/kline?category=spot&symbol=BTCUSDT&interval=15&limit=1" || true)"
+          bybit_status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/bybit/v5/market/kline?category=spot&symbol=BTCUSDT&interval=15&limit=1" || true)"
           if [ "$bybit_status" = "403" ]; then
             echo "::warning::Bybit is geo-restricted from this Worker region."
           else
