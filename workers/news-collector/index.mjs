@@ -1,6 +1,6 @@
 import { fetchFeed } from "../../lib/ingestion/feed-parser.mjs";
 import { screenNewsItem } from "../../lib/ingestion/screening.mjs";
-import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
+import { fetchTextWithTimeout, runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 
 const MAX_SOURCES_PER_RUN = 10;
 const MAX_ITEMS_PER_SOURCE = 5;
@@ -21,12 +21,11 @@ async function supabase(env, path, { method = "GET", body, prefer } = {}) {
     Accept: "application/json",
   };
   if (prefer) headers.Prefer = prefer;
-  const response = await fetch(url, {
+  const { response, raw } = await fetchTextWithTimeout(url, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const raw = await response.text();
+  }, 20_000, "Supabase news-collector REST request");
   if (!response.ok) {
     // Never include request headers or secrets in logs/errors.
     throw new Error("Supabase REST request failed (" + response.status + "): " + raw.slice(0, 300));
