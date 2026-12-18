@@ -16,8 +16,9 @@ const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 2_000_000;
 const PAGE_TIMEOUT_MS = 8_000;
+const CYSEC_PAGE_TIMEOUT_MS = 20_000;
 const DB_REQUEST_TIMEOUT_MS = 20_000;
-const REGULATOR_SOURCE_TIMEOUT_MS = 90_000;
+const REGULATOR_SOURCE_TIMEOUT_MS = 150_000;
 const PLATFORM_SCAN_TIMEOUT_MS = 90_000;
 const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const MAX_AI_CONTEXT_CHARS = 20_000;
@@ -198,6 +199,10 @@ export function extractCandidatePages(html,pageUrl,officialHost) {
   return result.sort((a,b)=>a.priority-b.priority||a.order-b.order).slice(0,MAX_PAGES-1).map(({url,label})=>({url,label}));
 }
 export const OFFICIAL_HTML_ACCEPT_HEADER = "text/html,application/xhtml+xml,application/pdf;q=0.9,application/json;q=0.8,*/*;q=0.5";
+export function getOfficialPageTimeoutMs(url) {
+  const host = new URL(url).hostname;
+  return isOfficialHost(host, "cysec.gov.cy") ? CYSEC_PAGE_TIMEOUT_MS : PAGE_TIMEOUT_MS;
+}
 export function officialRequestHeaders(url) {
   const host = new URL(url).hostname;
   if (isOfficialHost(host, "cysec.gov.cy")) {
@@ -215,7 +220,7 @@ export function officialRequestHeaders(url) {
 }
 async function fetchOfficialHtmlResponse(url) {
   for(let attempt=0;attempt<2;attempt++){
-    const response=await fetch(url,{redirect:"manual",headers:officialRequestHeaders(url),signal:AbortSignal.timeout(PAGE_TIMEOUT_MS)});
+    const response=await fetch(url,{redirect:"manual",headers:officialRequestHeaders(url),signal:AbortSignal.timeout(getOfficialPageTimeoutMs(url))});
     if(![429,500,502,503,504].includes(response.status)||attempt===1)return response;
     await new Promise(resolve=>setTimeout(resolve,attempt===0?350:900));
   }
@@ -1158,8 +1163,8 @@ export function isUsableGenericRegisterScan({aiStatus,candidatesReceived,candida
 const ASIC_DATASET_ID="ab7eddce-84df-4098-bc8f-500d0d9776d1";
 // The official data.gov.au CKAN API and AFS snapshot can be slow from scheduled Workers.
 // Keep bounded retries, but allow more time than the previous 10s/60s limits.
-const ASIC_METADATA_TIMEOUT_MS=10_000;
-const ASIC_DOWNLOAD_TIMEOUT_MS=25_000;
+const ASIC_METADATA_TIMEOUT_MS=20_000;
+const ASIC_DOWNLOAD_TIMEOUT_MS=40_000;
 const ASIC_CKAN_API="https://data.gov.au/data/api/3/action/package_show?id="+ASIC_DATASET_ID;
 function parseTabDelimitedRecords(input,delimiter="\t"){
   const text=String(input||"").replace(/^\uFEFF/,"");
