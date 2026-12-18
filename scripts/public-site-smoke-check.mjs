@@ -63,5 +63,6 @@ for (const path of paths) {
   }
 }
 
-console.log(`Public smoke check finished: ${paths.length - failures}/${paths.length} routes passed.`);
+const totalChecks = paths.length + 1; // Public routes plus the private admin-route access guard.
+console.log(`Public smoke check finished: ${totalChecks - failures}/${totalChecks} checks passed.`);
 if (failures > 0) process.exitCode = 1;
