@@ -101,14 +101,14 @@ export function NewsEditorialPreview({ newsId }: { newsId: string }) {
       <div className="actions">
         <strong>AI 双语编辑工作区</strong>
         <button className="btn secondary" type="button" onClick={generate} disabled={loading}>
-          {loading ? "正在生成…" : "重新生成中英文稿"}
+          {loading ? "正在生成…" : "重新生成并保存服务器版本"}
         </button>
       </div>
       <p className="muted">仅依据当前新闻记录的标题、摘要和来源信息生成初稿；每次生成会尝试保存为新的服务器版本，但不会发布。所有版本都必须人工核验。</p>
       {error && <p role="alert">{error}</p>}
       {ready && draft && (
         <>
-          <label htmlFor={`news-draft-${newsId}`}>编辑双语稿件</label>
+          <label htmlFor={`news-draft-${newsId}`}>双语稿件预览（本机可编辑）</label>
           <textarea
             id={`news-draft-${newsId}`}
             value={draft}
