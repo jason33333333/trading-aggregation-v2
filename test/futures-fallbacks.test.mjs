@@ -44,17 +44,17 @@ test("MEXC rejects malformed and invalid OHLC rows", () => {
   assert.equal(rows[0][0], 200000);
 });
 
-test("CoinEx V2 futures candles normalize millisecond timestamps and volumes", () => {
+test("CoinEx V2 futures candles preserve realistic epoch-millisecond timestamps and volumes", () => {
   const rows = normalizeCoinExFuturesKlines({
     code: 0,
     data: [
-      { created_at: 200000, open: "3", high: "5", low: "2", close: "4", volume: "10", value: "40" },
-      { created_at: 100000, open: "1", high: "3", low: "1", close: "2", volume: "5", value: "10" },
+      { created_at: 1700000120000, open: "3", high: "5", low: "2", close: "4", volume: "10", value: "40" },
+      { created_at: 1700000060000, open: "1", high: "3", low: "1", close: "2", volume: "5", value: "10" },
     ],
   });
   assert.deepEqual(rows, [
-    [100000, 1, 3, 1, 2, 5, 10],
-    [200000, 3, 5, 2, 4, 10, 40],
+    [1700000060000, 1, 3, 1, 2, 5, 10],
+    [1700000120000, 3, 5, 2, 4, 10, 40],
   ]);
 });
 
