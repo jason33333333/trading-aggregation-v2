@@ -9,6 +9,23 @@ export function selectAbandonedResearchRuns(rows = [], now = Date.now()) {
   return rows.filter(row => row.status === "running" && !row.finished_at && now - Date.parse(row.started_at) > RESEARCH_RUN_TIMEOUT_MS);
 }
 
+export function summarizeResearchFailureCategories(rows = [], limit = 5) {
+  const categories = new Map();
+  for (const row of rows) {
+    const raw = String(row.error_summary || "无错误摘要").trim();
+    const reason = raw
+      .replace(/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi, "<id>")
+      .replace(/\b20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})\b/g, "<timestamp>")
+      .replace(/\s+/g, " ")
+      .slice(0, 240);
+    categories.set(reason, (categories.get(reason) || 0) + 1);
+  }
+  return [...categories.entries()]
+    .map(([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
+    .slice(0, limit);
+}
+
 export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRuns = [], regulatorSources = [], ingestionRuns = [] }, now = Date.now()) {
   const findings = [];
   const age = value => value ? now - Date.parse(value) : Number.POSITIVE_INFINITY;
@@ -24,9 +41,13 @@ export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRu
     evidence: abandonedResearchRuns.slice(0, 8).map(row => `run=${row.id}; started_at=${row.started_at}`).join("\n")
   });
   const failedResearch = researchRuns.filter(row => row.status === "failed" && !String(row.error_summary || "").startsWith("Watchdog:"));
+  const allResearchFailureCategories = summarizeResearchFailureCategories(failedResearch, Number.POSITIVE_INFINITY);
+  const researchFailureCategories = allResearchFailureCategories.slice(0, 5);
   if (failedResearch.length >= 2) findings.push({
-    severity: "warning", area: "平台资料研究", message: "过去 24 小时出现至少 2 次失败。",
-    evidence: failedResearch.slice(0, 5).map(row => `${row.started_at}: ${row.error_summary || "无错误摘要"}`).join("\n")
+    severity: "warning", area: "平台资料研究",
+    message: `过去 24 小时出现 ${failedResearch.length} 次失败，归并为 ${allResearchFailureCategories.length} 类错误摘要；以下列出主要原因，需结合 Worker 原始日志确认根因。`,
+    evidence: researchFailureCategories.map(item => `次数 ${item.count}: ${item.reason}`).join("\n") +
+      (allResearchFailureCategories.length > 5 ? "\n（仅展示前 5 类）" : "")
   });
 
   const staleRegulators = regulatorSources.filter(row =>
@@ -67,6 +88,7 @@ export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRu
     metrics: {
       researchRuns24h: researchRuns.length,
       researchFailed24h: failedResearch.length,
+      researchFailureCategories24h: allResearchFailureCategories.length,
       researchStaleRunning: researchRuns.filter(row => row.status === "running" && age(row.started_at) > RESEARCH_RUN_TIMEOUT_MS).length,
       researchAbandonedRuns: abandonedResearchRuns.length,
       regulatorySources: regulatorSources.length,

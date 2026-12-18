@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluateCollectorHealth, selectAbandonedResearchRuns } from "../scripts/collector-runtime-audit.mjs";
+import { evaluateCollectorHealth, selectAbandonedResearchRuns, summarizeResearchFailureCategories } from "../scripts/collector-runtime-audit.mjs";
 
 const now = Date.parse("2026-12-11T04:00:00Z");
 const fresh = "2026-12-11T03:50:00Z";
@@ -57,4 +57,36 @@ test("watchdog selects only running records older than 45 minutes without a fini
     { id: "failed", status: "failed", started_at: "2026-12-11T02:00:00Z", finished_at: null }
   ];
   assert.deepEqual(selectAbandonedResearchRuns(rows, now).map(row => row.id), ["old"]);
+});
+
+
+test("research failures are grouped by normalized reason and report the most frequent causes", () => {
+  const rows = [
+    { error_summary: "Stale run recovery: run 123e4567-e89b-12d3-a456-426614174000 exceeded budget at 2026-12-18T01:00:00.000Z" },
+    { error_summary: "Stale run recovery: run 123e4567-e89b-12d3-a456-426614174001 exceeded budget at 2026-12-18T02:00:00.000Z" },
+    { error_summary: "HTTP 503 from registry endpoint" },
+  ];
+  const categories = summarizeResearchFailureCategories(rows);
+  assert.equal(categories.length, 2);
+  assert.equal(categories[0].count, 2);
+  assert.match(categories[0].reason, /<id>/);
+  assert.match(categories[0].reason, /<timestamp>/);
+  assert.equal(categories[1].reason, "HTTP 503 from registry endpoint");
+});
+
+test("research failure audit exposes category count and grouped evidence", () => {
+  const result = evaluateCollectorHealth({
+    researchRuns: [
+      { id: "r1", status: "failed", started_at: fresh, error_summary: "HTTP 503" },
+      { id: "r2", status: "failed", started_at: fresh, error_summary: "HTTP 503" },
+      { id: "r3", status: "failed", started_at: fresh, error_summary: "Timeout" },
+    ],
+    regulatorSources: [],
+    ingestionRuns: [],
+  }, now);
+  const finding = result.findings.find(item => item.area === "平台资料研究");
+  assert.equal(result.metrics.researchFailed24h, 3);
+  assert.equal(result.metrics.researchFailureCategories24h, 2);
+  assert.match(finding.evidence, /次数 2: HTTP 503/);
+  assert.match(finding.evidence, /次数 1: Timeout/);
 });
