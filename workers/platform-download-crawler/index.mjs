@@ -394,7 +394,10 @@ export default {
   async scheduled(_event, env, ctx) { ctx.waitUntil(runWithWorkerAudit(env, { module: "platform_download_crawler", workerName: "trading-aggregation-platform-download-crawler", action: "scheduled" }, () => run(env, "scheduled")).then((result) => console.log(JSON.stringify(result))).catch((error) => console.error("download discovery failed", error))); },
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/health") return Response.json({ ok: true, worker: "platform-download-link-crawler" });
+    if (url.pathname === "/health") {
+      const configured = Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
+      return Response.json({ ok: configured, configured, worker: "platform-download-link-crawler" }, { status: configured ? 200 : 503 });
+    }
     if (url.pathname === "/run" && request.method === "POST") {
       const secret = env.CRAWLER_TRIGGER_SECRET;
       if (!secret || request.headers.get("authorization") !== "Bearer " + secret) return new Response("Unauthorized", { status: 401 });
