@@ -14,9 +14,9 @@ export function summarizeResearchFailureCategories(rows = [], limit = 5) {
   for (const row of rows) {
     const raw = String(row.error_summary || "无错误摘要").trim();
     const reason = raw
-      .replace(/\\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\\b/gi, "<id>")
-      .replace(/\\b20\\d{2}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})\\b/g, "<timestamp>")
-      .replace(/\\s+/g, " ")
+      .replace(/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi, "<id>")
+      .replace(/\b20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})\b/g, "<timestamp>")
+      .replace(/\s+/g, " ")
       .slice(0, 240);
     categories.set(reason, (categories.get(reason) || 0) + 1);
   }
