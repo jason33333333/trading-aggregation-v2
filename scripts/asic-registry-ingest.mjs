@@ -12,8 +12,8 @@ const MAX_DATASET_BYTES = 20_000_000;
 const BATCH_SIZE = 100;
 const UPSERT_CONCURRENCY = 6;
 
-function requiredEnv(name) {
-  const value = process.env[name]?.trim();
+function requiredEnv(name, env = process.env) {
+  const value = env[name]?.trim();
   if (!value) throw new Error("Missing required environment variable: " + name);
   return value;
 }
@@ -208,8 +208,8 @@ async function upsertBatches(baseUrl, key, rows) {
 }
 
 export async function runAsicRegistryIngestion(env = process.env) {
-  const baseUrl = requiredEnv("SUPABASE_URL");
-  const key = requiredEnv("SUPABASE_SERVICE_ROLE_KEY");
+  const baseUrl = requiredEnv("SUPABASE_URL", env);
+  const key = requiredEnv("SUPABASE_SERVICE_ROLE_KEY", env);
   const correlationId = randomUUID();
   const startedAt = Date.now();
   const common = {
