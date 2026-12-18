@@ -52,7 +52,7 @@ export default async function Platforms() {
     // yet have a separately entered national-register row, so include only this
     // narrowly validated official snapshot fallback in the public directory.
     const publishedRows=await fetchAllRows<any>(()=>db.from("platforms")
-      .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,risk_records")
+      .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,description_en,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,execution_notes_en,risk_records")
       .eq("published",true).order("name"));
     for(const platform of publishedRows) {
       if(licenseMap.has(platform.id)) continue;
