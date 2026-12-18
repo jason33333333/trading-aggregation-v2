@@ -498,8 +498,8 @@ export function shouldPublishDiscoveredPlatform(activities,{sourceKey="",evidenc
   // execution, dealing or trading-venue permission is publishable as an unclassified
   // regulated entity. It is not automatically labelled a retail trading platform.
   if(classifyDiscoveredMarket(activities).category!=="other")return true;
-  const activeStatus=/\\bStatus:\\s*Active\\b/i.test(String(evidenceQuote||""));
-  const hasActiveActivities=/\\bActive authorised activities:/i.test(String(evidenceQuote||""));
+  const activeStatus=/\bStatus:\s*Active\b/i.test(String(evidenceQuote||""));
+  const hasActiveActivities=/\bActive authorised activities:/i.test(String(evidenceQuote||""));
   const hasTradingPermission=/reception and transmission of orders|execution of orders|dealing on own account|operation of a multilateral trading facility|operation of an organised trading facility|operation of a regulated market|placing of financial instruments|underwriting of financial instruments/i.test(String(activities||""));
   return sourceKey==="esma_solr_m2m"&&activeStatus&&hasActiveActivities&&hasTradingPermission;
 }
