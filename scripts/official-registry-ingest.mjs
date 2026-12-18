@@ -194,41 +194,45 @@ export
 const isPdfDate = value => /^(?:\d{1,2}\s+[A-Za-z]{3}\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{4})$/.test(String(value || "").trim());
 export function parseCbiInvestmentFirmItems(items, sourceUrl, snapshotDate = "date not stated") {
   const normalized = (items || []).filter(item => item && typeof item.str === "string" && item.str.trim())
-    .map(item => ({ text: item.str.trim(), x: Number(item.transform?.[4] || 0), y: Number(item.transform?.[5] || 0) }));
+    .map(item => ({ text: item.str.trim(), x: Number(item.transform?.[4] || 0),
+      y: Number(item.transform?.[5] || 0), page: Number(item.pageNumber || 1) }));
   const headerName = normalized.find(item => /name and address/i.test(item.text));
   const headerAuth = normalized.find(item => /^auth(?:orisation)? date$/i.test(item.text));
   if (!headerName || !headerAuth || headerAuth.x <= headerName.x)
     throw new Error("CBI MiFID PDF table columns were not recognized");
   const firstColumnEnd = (headerName.x + headerAuth.x) / 2;
-  const lines = [];
-  for (const item of normalized.sort((a, b) => b.y - a.y || a.x - b.x)) {
-    let line = lines.find(candidate => Math.abs(candidate.y - item.y) < 2.2);
-    if (!line) { line = { y: item.y, cells: [] }; lines.push(line); }
-    line.cells.push(item);
+  const byPage = new Map();
+  for (const item of normalized) {
+    if (!byPage.has(item.page)) byPage.set(item.page, []);
+    byPage.get(item.page).push(item);
   }
-  lines.sort((a, b) => b.y - a.y);
   const records = [];
-  let current = null;
-  for (const line of lines) {
-    const left = line.cells.filter(item => item.x < firstColumnEnd).sort((a, b) => a.x - b.x).map(item => item.text).join(" ").trim();
-    const right = line.cells.filter(item => item.x >= firstColumnEnd).sort((a, b) => a.x - b.x).map(item => item.text).join(" ").trim();
-    if (/^register of tied agents/i.test(left) || /^tied agent register/i.test(left)) break;
-    if (isPdfDate(right)) {
-      if (current) records.push(current);
-      current = { name: left, authDate: right, detailLines: [] };
-    } else if (current && left && !/^(?:name and address|register of investment firms)/i.test(left)) {
-      current.detailLines.push(left);
+  let reachedTiedAgents = false;
+  for (const [pageNumber, pageItems] of [...byPage.entries()].sort((a, b) => a[0] - b[0])) {
+    const lines = [];
+    for (const item of pageItems.sort((a, b) => b.y - a.y || a.x - b.x)) {
+      let line = lines.find(candidate => Math.abs(candidate.y - item.y) < 2.2);
+      if (!line) { line = { y: item.y, cells: [] }; lines.push(line); }
+      line.cells.push(item);
     }
+    lines.sort((a, b) => b.y - a.y);
+    for (const line of lines) {
+      const left = line.cells.filter(item => item.x < firstColumnEnd).sort((a, b) => a.x - b.x).map(item => item.text).join(" ").trim();
+      const right = line.cells.filter(item => item.x >= firstColumnEnd).sort((a, b) => a.x - b.x).map(item => item.text).join(" ").trim();
+      if (/^(?:register of tied agents|tied agent register)/i.test(left)) { reachedTiedAgents = true; break; }
+      if (isPdfDate(right) && left && !/^(?:name and address|register of investment firms|central bank)/i.test(left)) {
+        records.push({ name: left, authDate: right, pageNumber });
+      }
+    }
+    if (reachedTiedAgents) break;
   }
-  if (current) records.push(current);
   const candidates = records.filter(row => row.name && !/^(?:register|central bank|page \d+)/i.test(row.name))
     .map(row => ({
       candidate_name: row.name, legal_entity_name: row.name, registration_number: "",
       permitted_activities: "Central Bank of Ireland MiFID Investment Firm register; authorised/deemed authorised under SI No. 375/2017; this does not by itself establish retail forex/CFD permissions",
       evidence_quote: ["CBI official Register of Investment Firms (MiFID)", "Snapshot date: " + snapshotDate,
         "Name and Address: " + row.name, "Authorisation date: " + row.authDate,
-        ...(row.detailLines.length ? ["Additional first-column text: " + row.detailLines.slice(0, 3).join(" | ")] : []),
-        "Registration number: not provided in this PDF register"].join(" | "),
+        "PDF page: " + row.pageNumber, "Registration number: not provided in this PDF register"].join(" | "),
       source_url: sourceUrl,
     }));
   if (candidates.length < 5) throw new Error("CBI MiFID PDF yielded fewer than 5 dated firm rows; refusing ingestion");
@@ -243,7 +247,7 @@ async function extractPdfTextItems(bytes) {
       const page = await document.getPage(pageNumber);
       const content = await page.getTextContent();
       allItems.push(...content.items.filter(item => typeof item.str === "string").map(item => ({
-        str: item.str, transform: item.transform,
+        str: item.str, transform: item.transform, pageNumber,
       })));
     }
   } finally {
