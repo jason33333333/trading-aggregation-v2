@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 
+const PAGE_SIZE = 50;
+
 async function requireStaff() {
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
@@ -71,21 +73,25 @@ async function moderatePlatformReview(formData: FormData) {
 export default async function PlatformReviewModerationPage({
   searchParams
 }: {
-  searchParams: Promise<{ result?: string }>;
+  searchParams: Promise<{ result?: string; page?: string }>;
 }) {
   const { db } = await requireStaff();
   const params = await searchParams;
+  const requestedPage = Number.parseInt(String(params.page || "1"), 10);
+  const page = Number.isFinite(requestedPage) ? Math.max(1, Math.min(10000, requestedPage)) : 1;
+  const offset = (page - 1) * PAGE_SIZE;
   const [{ data: reviews, error }, { count: pendingCount }] = await Promise.all([
     db.from("platform_reviews")
       .select("id,platform_id,rating,title,body,created_at")
       .eq("status", "pending")
       .order("created_at", { ascending: true })
-      .limit(100),
+      .range(offset, offset + PAGE_SIZE - 1),
     db.from("platform_reviews")
       .select("id", { count: "exact", head: true })
       .eq("status", "pending")
   ]);
 
+  const pageCount = Math.max(1, Math.ceil((pendingCount ?? 0) / PAGE_SIZE));
   const platformIds = [...new Set((reviews ?? []).map(review => review.platform_id))];
   const { data: platforms } = platformIds.length
     ? await db.from("platforms").select("id,name,slug").in("id", platformIds)
@@ -142,5 +148,10 @@ export default async function PlatformReviewModerationPage({
         </article>;
       })}
     </section>
+    <nav className="actions" aria-label="评价审核分页">
+      {page > 1 && <a className="btn secondary" href={"/admin/platform-reviews?page=" + (page - 1)}>上一页</a>}
+      <span className="muted">第 {page} / {pageCount} 页 · 每页 {PAGE_SIZE} 条</span>
+      {page < pageCount && <a className="btn secondary" href={"/admin/platform-reviews?page=" + (page + 1)}>下一页</a>}
+    </nav>
   </main>;
 }
