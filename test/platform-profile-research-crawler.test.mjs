@@ -1,8 +1,34 @@
 import test from "node:test";
-import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv } from "../workers/platform-profile-research-crawler/index.mjs";
+import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
+
+test("MAS FID parser extracts only official capital-markets securities licensee candidates", () => {
+  const html = `
+    <p>219 result(s)</p>
+    <div><a href="/fid/institution/detail/2032-360-ONE-CAPITAL-PTE-LTD">360 ONE CAPITAL PTE. LTD.</a>
+      <ul><li>Capital Markets Services Licensee</li><li>Exempt Financial Adviser</li></ul></div>
+    <div><a href="/fid/institution/detail/2033-ABN-AMRO-CLEARING-SINGAPORE-PTE-LTD">ABN AMRO Clearing Singapore Pte Ltd</a>
+      <ul><li>Capital Markets Services Licensee</li><li>Recognised Market Operator</li></ul></div>
+    <div><a href="/fid/institution/detail/2034-ADVISORY-ONLY-PTE-LTD">Advisory Only Pte Ltd</a>
+      <ul><li>Exempt Financial Adviser</li></ul></div>
+    <a href="?page=25">25</a>
+  `;
+  const parsed = parseMasFidDirectoryListing(
+    html,
+    "https://eservices.mas.gov.sg/fid/institution?activity=Dealing+In+Capital+Markets+Products&category=Capital+Markets+Services+Licensee&sector=Capital+Markets&subactivity=Securities&page=1"
+  );
+  assert.equal(parsed.total, 219);
+  assert.equal(parsed.page_count, 25);
+  assert.equal(parsed.candidates.length, 2);
+  assert.equal(parsed.candidates[0].candidate_name, "360 ONE CAPITAL PTE. LTD.");
+  assert.equal(parsed.candidates[0].registration_number, "MAS FID ID: 2032");
+  assert.match(parsed.candidates[0].permitted_activities, /Securities/);
+  assert.equal(parsed.candidates[1].candidate_name, "ABN AMRO Clearing Singapore Pte Ltd");
+  assert.match(parsed.candidates[1].evidence_url, /eservices\\.mas\\.gov\\.sg\\/fid\\/institution\\/detail\\//);
+  assert.throws(() => parseMasFidDirectoryListing(html, "https://evil.example/fid/institution"), /official Financial Institutions Directory/);
+});
 
 test("official register fetch timeouts are longer only for the exact CySEC official domain", () => {
   assert.equal(getOfficialPageTimeoutMs("https://www.cysec.gov.cy/en-GB/entities/investment-firms/"), 20_000);
