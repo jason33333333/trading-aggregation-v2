@@ -442,14 +442,14 @@ async function scanFinma() {
 }
 
 export function extractSecActiveBrokerDealerDownload(html, pageUrl) {
-  const links = [...String(html).matchAll(/<a\\b[^>]*href\\s*=\\s*(["'])(.*?)\\1[^>]*>([\\s\\S]*?)<\\/a>/gi)];
+  const links = [...String(html).matchAll(/<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi)];
   for (const match of links) {
     const href = match[2].replace(/&amp;/g, "&");
     let url;
     try { url = new URL(href, pageUrl); } catch { continue; }
     if (url.hostname.toLowerCase() !== "www.sec.gov" ||
-      !/\\/files\\/data\\/broker-dealers\\/company-information-about-active-broker-dealers\\/bd(\\d{6})\\.txt$/i.test(url.pathname)) continue;
-    const dateToken = url.pathname.match(/bd(\\d{6})\\.txt$/i)?.[1];
+      !/\/files\/data\/broker-dealers\/company-information-about-active-broker-dealers\/bd(\d{6})\.txt$/i.test(url.pathname)) continue;
+    const dateToken = url.pathname.match(/bd(\d{6})\.txt$/i)?.[1];
     const month = Number(dateToken?.slice(0, 2));
     const day = Number(dateToken?.slice(2, 4));
     const year = Number("20" + dateToken?.slice(4, 6));
@@ -470,7 +470,7 @@ async function scanSecActiveBrokerDealers() {
   if (html.length > 2_000_000) throw new Error("SEC active broker-dealer listing page exceeded safety limit");
   const { downloadUrl, snapshotDate } = extractSecActiveBrokerDealerDownload(html, pageUrl);
   const url = assertOfficialUrl(downloadUrl, "www.sec.gov",
-    /\\/files\\/data\\/broker-dealers\\/company-information-about-active-broker-dealers\\/bd\\d{6}\\.txt$/i);
+    /\/files\/data\/broker-dealers\/company-information-about-active-broker-dealers\/bd\d{6}\.txt$/i);
   const { bytes, finalUrl } = await fetchBytes(url.href, "text/plain,text/tab-separated-values,*/*", 3_000_000);
   const text = new TextDecoder("utf-8").decode(bytes);
   return parseSecActiveBrokerDealerText(text, finalUrl, snapshotDate);
