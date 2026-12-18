@@ -1458,6 +1458,132 @@ async function scanSfcVatpLicensedList(env,source) {
     candidates_added:added,public_platforms_added:0};
 }
 
+const MAS_FID_PAGES_PER_RUN = 2;
+const MAS_FID_RELEVANT_LICENCES = [
+  "Capital Markets Services Licensee",
+  "Recognised Market Operator",
+  "Approved Exchange",
+  "Approved Clearing House",
+  "Licensed Trade Repository"
+];
+
+export function parseMasFidDirectoryListing(html, pageUrl) {
+  const page = new URL(pageUrl);
+  if (page.hostname !== "eservices.mas.gov.sg" || !/^\/fid\/institution\/?$/i.test(page.pathname)) {
+    throw new Error("MAS FID parser requires the official Financial Institutions Directory listing");
+  }
+  const sourceText = decodeText(html);
+  const countMatch = sourceText.match(/([\d,]+)\s+result\(s\)/i);
+  const total = countMatch ? Number(countMatch[1].replace(/,/g, "")) : 0;
+  const anchors = [...String(html || "").matchAll(/<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a\s*>/gi)];
+  const institutionAnchors = anchors.map(match => {
+    let url;
+    try { url = new URL(match[2], pageUrl); } catch { return null; }
+    if (url.hostname !== "eservices.mas.gov.sg" || !/^\/fid\/institution\/detail\/\d+-/i.test(url.pathname)) return null;
+    return { match, url };
+  }).filter(Boolean);
+  const candidates = [];
+  for (let i = 0; i < institutionAnchors.length; i++) {
+    const current = institutionAnchors[i];
+    const name = decodeText(current.match[3]).trim().slice(0, 240);
+    if (name.length < 3) continue;
+    const contextStart = current.match.index + current.match[0].length;
+    const contextEnd = i + 1 < institutionAnchors.length
+      ? institutionAnchors[i + 1].match.index
+      : String(html || "").length;
+    const context = decodeText(String(html || "").slice(contextStart, contextEnd)).slice(0, 1800);
+    const licences = MAS_FID_RELEVANT_LICENCES.filter(label => context.toLowerCase().includes(label.toLowerCase()));
+    if (!licences.length) continue;
+    const id = current.url.pathname.match(/\/detail\/(\d+)-/i)?.[1] || "";
+    if (!id) continue;
+    candidates.push({
+      candidate_name: name,
+      legal_entity_name: name,
+      registration_number: "MAS FID ID: " + id,
+      permitted_activities: "Dealing in Capital Markets Products; Securities (official directory filter); " + licences.join("; "),
+      evidence_quote: (name + " | " + licences.join("; ") + " | MAS FID directory filter: Dealing in Capital Markets Products / Securities").slice(0, 900),
+      evidence_url: current.url.href
+    });
+  }
+  const pageNumbers = [...String(html || "").matchAll(/[?&]page=(\d+)/gi)].map(match => Number(match[1])).filter(Number.isFinite);
+  const pageCount = pageNumbers.length ? Math.max(...pageNumbers) : (total ? Math.ceil(total / 10) : 0);
+  return { total, page_count: pageCount, candidates };
+}
+
+async function scanMasFidDirectory(env, source) {
+  let cursor = Math.max(0, Number(source.adapter_cursor) || 0);
+  let pageCount = Math.max(0, Number(source.adapter_total) || 0);
+  if (pageCount > 0 && cursor >= pageCount) cursor = 0;
+  const base = new URL(source.registry_url);
+  let pagesScanned = 0, candidatesSeen = 0, candidatesAdded = 0;
+  const summaries = [];
+  for (let i = 0; i < MAS_FID_PAGES_PER_RUN; i++) {
+    const pageNumber = cursor + 1;
+    const url = new URL(base.href);
+    url.searchParams.set("page", String(pageNumber));
+    const page = await readHtml(url.href, "eservices.mas.gov.sg");
+    const parsed = parseMasFidDirectoryListing(page.html, page.url);
+    if (!parsed.total || !parsed.candidates.length) {
+      throw new Error("MAS FID page " + pageNumber + " returned no parseable licensed securities-dealing institutions; refusing to advance the cursor");
+    }
+    pageCount = parsed.page_count || pageCount || Math.ceil(parsed.total / 10);
+    const now = new Date().toISOString();
+    const rows = parsed.candidates.map(item => ({
+      source_key: source.source_key,
+      regulator_name: source.regulator_name,
+      jurisdiction: source.jurisdiction,
+      candidate_name: item.candidate_name,
+      legal_entity_name: item.legal_entity_name,
+      registration_number: item.registration_number,
+      permitted_activities: item.permitted_activities,
+      evidence_quote: item.evidence_quote,
+      source_url: item.evidence_url,
+      last_seen_at: now,
+      updated_at: now
+    }));
+    await db(env, "platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number", {
+      method: "POST",
+      prefer: "resolution=merge-duplicates,return=minimal",
+      body: rows
+    });
+    candidatesSeen += rows.length;
+    candidatesAdded += rows.length;
+    pagesScanned++;
+    cursor = pageNumber >= pageCount ? 0 : pageNumber;
+    summaries.push({ page: pageNumber, candidates: rows.length, total: parsed.total, page_count: pageCount });
+    await db(env, "platform_regulatory_sources?source_key=eq." + encodeURIComponent(source.source_key), {
+      method: "PATCH",
+      prefer: "return=minimal",
+      body: {
+        adapter_cursor: cursor,
+        adapter_total: pageCount,
+        last_checked_at: now,
+        last_scan_status: "success",
+        last_scan_error: null,
+        updated_at: now
+      }
+    });
+    if (cursor === 0) break;
+  }
+  return {
+    source_key: source.source_key,
+    regulator: source.regulator_name,
+    jurisdiction: source.jurisdiction,
+    ok: true,
+    adapter: "mas_fid_capital_markets_securities_html",
+    pages_scanned: pagesScanned,
+    records_total: pageCount,
+    records_processed: candidatesSeen,
+    candidates_received: candidatesSeen,
+    candidates_added: candidatesAdded,
+    public_platforms_added: 0,
+    sync_complete: cursor === 0,
+    next_cursor: cursor,
+    page_summaries: summaries,
+    status_note: "Official MAS register leads are queued for human review; this adapter does not auto-publish legal entities as trading platforms."
+  };
+}
+
 async function scanOfficialRegulatorSource(env,source){
   if(source.lookup_method==="asic_afs_licensee_tsv")return scanAsicAfsLicenseeDataset(env,source);
   if (source.lookup_method === "sfc_vatp_official_list_html") return scanSfcVatpLicensedList(env,source);
@@ -1466,6 +1592,7 @@ async function scanOfficialRegulatorSource(env,source){
   if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
   if(source.lookup_method==="regafi_explore_api_v2_1")return scanRegafiInvestmentRegister(env,source);
   if(source.lookup_method==="bafin_company_database")return scanBafinCompanyDatabase(env,source);
+  if(source.lookup_method==="mas_fid_capital_markets_securities_html")return scanMasFidDirectory(env,source);
   const url=new URL(source.registry_url);
   const page=await readHtml(url.href,url.hostname);
   const text=extractResearchText(page.html).slice(0,MAX_AI_CONTEXT_CHARS);
