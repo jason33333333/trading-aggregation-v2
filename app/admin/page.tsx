@@ -175,6 +175,7 @@ export default async function AdminPage({
         <a className="admin-console-card" href="/admin/batch-workspace"><span className="admin-console-icon">▦</span><span><b>AI 批量资料整理</b><small>批量上传、关键点提取与协作编辑</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/copilot"><span className="admin-console-icon">✦</span><span><b>AI 协作工作台</b><small>网站质量报告与改进任务</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/news"><span className="admin-console-icon">◉</span><span><b>资讯审核</b><small>新闻筛选、风险评分与人工复核</small></span><i>↗</i></a>
+        <a className="admin-console-card" href="/admin/agent-review"><span className="admin-console-icon">⚑</span><span><b>Agent 人工复核队列</b><small>处理 AI 提交的论坛、平台和证据复核线索</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/news-comments"><span className="admin-console-icon">▤</span><span><b>评论审核</b><small>会员评论队列与发布管理</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/platform-reviews"><span className="admin-console-icon">★</span><span><b>平台用户评价审核</b><small>邮箱验证用户提交的评价，审核通过后才公开</small></span><i>↗</i></a>
         <a className="admin-console-card" href="#forum-moderation-queue"><span className="admin-console-icon">◎</span><span><b>论坛内容审核</b><small>帖子、曝光材料与社区秩序</small></span><i>↗</i></a>
