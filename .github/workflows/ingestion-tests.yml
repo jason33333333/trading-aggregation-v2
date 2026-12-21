@@ -29,3 +29,48 @@ jobs:
         run: node --test test/platform-profile-research-crawler.test.mjs
       - name: Run bilingual news editorial draft tests
         run: node --test test/news-editorial-draft.test.mjs
+
+  agent-operation-queue-sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Create minimal Supabase auth and audit fixtures
+        run: psql -v ON_ERROR_STOP=1 -f test/sql/agent-operation-task-queue-bootstrap.sql
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+      - name: Apply queue migration to ephemeral PostgreSQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221030000_agent_operation_task_queue.sql
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+      - name: Verify queue approval, worker lease, RLS and audit behavior
+        run: psql -v ON_ERROR_STOP=1 -f test/sql/agent-operation-task-queue-assertions.sql
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
