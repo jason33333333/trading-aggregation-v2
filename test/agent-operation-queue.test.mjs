@@ -390,3 +390,44 @@ test("draft_user_reply rejects unsupported targets, recipients and unsafe source
   }
   assert.equal(calls, 0);
 });
+
+test("verify_regulatory_source scans only the explicitly selected source and never claims licence verification", async () => {
+  let scanned;
+  const scanner = async (envArg, sourceKey) => {
+    scanned = { env: envArg, sourceKey };
+    return {
+      source_key: sourceKey, scan_status: "success",
+      candidates_received: 12, candidates_added: 3,
+      public_unverified_profiles_added: 1,
+      existing_platform_verification_changed: false,
+      licence_verification_claimed: false
+    };
+  };
+  const result = await handleQueueTask({
+    id: "task-reg-source-1", action: "verify_regulatory_source",
+    target_type: "regulatory_source", target_id: "GB_FCA_REGISTER", payload: {}
+  }, env, async () => { throw new Error("no direct network fetch expected"); }, scanner);
+  assert.equal(scanned.env, env);
+  assert.equal(scanned.sourceKey, "GB_FCA_REGISTER");
+  assert.equal(result.completed, true);
+  assert.match(result.summary, /"scan_status":"success"/);
+  assert.match(result.summary, /"existing_platform_verification_changed":false/);
+  assert.match(result.summary, /"licence_verification_claimed":false/);
+  assert.doesNotMatch(result.summary, /legal entity|candidate_name|registration_number/);
+});
+
+test("verify_regulatory_source rejects arbitrary URLs, payloads and invalid source keys before scanning", async () => {
+  let calls = 0;
+  const scanner = async () => { calls++; throw new Error("must not scan"); };
+  for (const task of [
+    { target_type: "regulatory_source", target_id: "GB_FCA_REGISTER", payload: { url: "https://attacker.invalid" } },
+    { target_type: "platform", target_id: "GB_FCA_REGISTER", payload: {} },
+    { target_type: "regulatory_source", target_id: "fca;select=*", payload: {} },
+    { target_type: "regulatory_source", target_id: "GB_FCA_REGISTER;DROP", payload: {} }
+  ]) {
+    await assert.rejects(handleQueueTask({
+      id: "task-reg-source-invalid", action: "verify_regulatory_source", ...task
+    }, env, async () => { throw new Error("no direct network fetch expected"); }, scanner), /verify_regulatory_source/);
+  }
+  assert.equal(calls, 0);
+});
