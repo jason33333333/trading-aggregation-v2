@@ -22,6 +22,12 @@ BEGIN
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_task_id;
   IF v_status <> 'pending' THEN RAISE EXCEPTION 'safe task should be pending, got %', v_status; END IF;
 
+  -- This action is allowed by the enqueue policy but has no enabled handler.
+  -- It must stay pending rather than being leased and failed by the Worker.
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-unhandled-1','ci_agent','read_logs',NULL,NULL,'low','{}'::jsonb
+  );
+
   v_result := public.enqueue_agent_operation_task(
     'queue-runtime-approval-1','ci_agent','publish_content',NULL,NULL,'high','{"content":"test"}'::jsonb
   );
@@ -72,6 +78,10 @@ BEGIN
   SELECT status INTO v_status FROM public.claim_agent_operation_tasks('ci-worker',5,120)
   WHERE id=v_task_id;
   IF v_status <> 'in_progress' THEN RAISE EXCEPTION 'safe task was not claimed'; END IF;
+
+  IF (SELECT status FROM public.agent_operation_tasks WHERE idempotency_key='queue-runtime-unhandled-1') <> 'pending' THEN
+    RAISE EXCEPTION 'unhandled action must remain pending and unclaimed';
+  END IF;
 
   BEGIN
     PERFORM public.complete_agent_operation_task(v_task_id,'wrong-worker','should fail');
@@ -134,10 +144,13 @@ BEGIN
   WHERE idempotency_key='queue-runtime-approval-1';
   SELECT status INTO v_status FROM public.claim_agent_operation_tasks('ci-worker',5,120)
   WHERE id=v_task_id;
-  IF v_status <> 'in_progress' THEN
-    RAISE EXCEPTION 'approved task was not claimable, got %', v_status;
+  IF v_status IS NOT NULL THEN
+    RAISE EXCEPTION 'approved action without an enabled handler must not be claimed, got %', v_status;
   END IF;
-  PERFORM public.complete_agent_operation_task(v_task_id,'ci-worker','approved task completed');
+  SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_task_id;
+  IF v_status <> 'approved' THEN
+    RAISE EXCEPTION 'approved action without a handler must remain approved, got %', v_status;
+  END IF;
 END $$;
 
 RESET ROLE;
