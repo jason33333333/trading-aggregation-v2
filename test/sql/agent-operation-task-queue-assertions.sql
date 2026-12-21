@@ -63,7 +63,7 @@ BEGIN
       'attempted approval bypass',true,false,0,1
     );
     RAISE EXCEPTION 'approval-required pending task was unexpectedly accepted';
-  EXCEPTION WHEN check_violation THEN
+  EXCEPTION WHEN insufficient_privilege OR check_violation THEN
     NULL;
   END;
 
@@ -80,7 +80,20 @@ BEGIN
     NULL;
   END;
   PERFORM public.complete_agent_operation_task(v_task_id,'ci-worker','completed safely');
-END $$;
+
+  BEGIN
+    UPDATE public.agent_operation_tasks SET status='pending' WHERE id=v_task_id;
+    RAISE EXCEPTION 'service role directly updated a queue task';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  BEGIN
+    DELETE FROM public.agent_operation_tasks WHERE id=v_task_id;
+    RAISE EXCEPTION 'service role directly deleted a queue task';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $;
 
 RESET ROLE;
 
