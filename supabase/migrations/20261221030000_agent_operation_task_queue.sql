@@ -53,8 +53,12 @@ CREATE TABLE IF NOT EXISTS public.agent_operation_tasks (
   CONSTRAINT agent_operation_tasks_approval_check
     CHECK ((status <> 'awaiting_approval' AND approved_at IS NULL AND approved_by IS NULL)
        OR (status = 'awaiting_approval' AND requires_approval = true)
-       OR (status IN ('approved','in_progress','completed','failed','cancelled')
-           AND (requires_approval = false OR (approved_at IS NOT NULL AND approved_by IS NOT NULL)))),
+       OR (status IN ('approved','in_progress','completed','failed')
+           AND (requires_approval = false OR (approved_at IS NOT NULL AND approved_by IS NOT NULL)))
+       OR (status = 'cancelled' AND (
+           (approved_at IS NULL AND approved_by IS NULL)
+           OR (approved_at IS NOT NULL AND approved_by IS NOT NULL)
+       )),
   CONSTRAINT agent_operation_tasks_completion_check
     CHECK ((status = 'completed' AND completed_at IS NOT NULL)
        OR (status <> 'completed' AND completed_at IS NULL))
