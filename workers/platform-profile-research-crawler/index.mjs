@@ -882,13 +882,19 @@ async function scanBafinCompanyDatabase(env,source){
     sync_complete:syncComplete,next_cursor:nextCursor};
 }
 
+export const REGAFI_ENTITY_SELECT_FIELDS = Object.freeze([
+  "id_referentiel","denomination","type_entite","pays","categorie","indicateur_psi","lei","siren"
+]);
+
 export function parseRegafiInvestmentEntities(records=[]) {
   const rows=[];
   for(const record of Array.isArray(records)?records:[]){
     const name=String(record?.denomination||"").trim();
     const country=String(record?.pays||"").trim().toUpperCase();
     const entityType=String(record?.type_entite||"").trim().toLowerCase();
-    const category=String(record?.categorie||"").trim();
+    const category=Array.isArray(record?.categorie)
+      ?record.categorie.map(value=>String(value||"").trim()).filter(Boolean).join("; ")
+      :String(record?.categorie||"").trim();
     const psiValue=record?.indicateur_psi;
     const isPsi=psiValue===true||["true","1","oui","yes"].includes(String(psiValue??"").trim().toLowerCase());
     // REGAFI also contains payment agents, e-money firms and foreign passport entries.
@@ -942,7 +948,7 @@ async function scanRegafiInvestmentRegister(env,source) {
   if(total>0&&cursor>=total)cursor=0;
   const params=new URLSearchParams({
     limit:String(REGAFI_PAGE_SIZE),offset:String(cursor),
-    select:"id_referentiel,denomination,type_entite,pays,categorie,nature_autorisation,indicateur_psi,lei,siren"
+    select:REGAFI_ENTITY_SELECT_FIELDS.join(",")
   });
   const apiUrl="https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/records?"+params.toString();
   // ACPR's current OpenData portal uses the Huwise/Explore API key scheme.
