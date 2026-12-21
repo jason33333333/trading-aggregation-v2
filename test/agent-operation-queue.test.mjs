@@ -266,7 +266,8 @@ test("read_public_source handles an empty verified-source result without inventi
   assert.match(result.summary, /"sources":\[\]/);
 });
 
-\ntest("flag_for_human_review records a bounded flag through the audited RPC", async () => {
+
+test("flag_for_human_review records a bounded flag through the audited RPC", async () => {
   let request;
   const fetchImpl = async (url, init) => {
     request = { url: String(url), body: JSON.parse(init.body) };
