@@ -31,6 +31,20 @@ BEGIN
     RAISE EXCEPTION 'high-impact task must await approval, got %', v_status;
   END IF;
 
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-risky-retry-1','ci_agent','retry_idempotent_job',NULL,NULL,'high',
+    '{"context":{"attemptCount":0,"lastAttemptAt":"2020-01-01T00:00:00Z","idempotent":true,"retryable":true}}'::jsonb
+  );
+  SELECT status INTO v_status FROM public.agent_operation_tasks
+  WHERE id=(v_result->>'task_id')::uuid;
+  IF v_status <> 'awaiting_approval' THEN
+    RAISE EXCEPTION 'high-risk retry must await approval, got %', v_status;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.agent_operation_tasks
+             WHERE id=(v_result->>'task_id')::uuid AND (retryable OR max_attempts <> 1)) THEN
+    RAISE EXCEPTION 'approval-gated retry must not retain automatic retry budget';
+  END IF;
+
   BEGIN
     PERFORM public.enqueue_agent_operation_task(
       'queue-runtime-unknown-1','ci_agent','unknown_action',NULL,NULL,'low','{}'::jsonb
@@ -128,7 +142,10 @@ DO $$
 DECLARE v_count integer;
 BEGIN
   SELECT count(*) INTO v_count FROM public.agent_operation_task_summaries;
-  IF v_count < 2 THEN RAISE EXCEPTION 'active admin cannot see task summaries'; END IF;
+  IF v_count < 3 THEN RAISE EXCEPTION 'active admin cannot see task summaries'; END IF;
+  IF EXISTS (SELECT 1 FROM public.agent_operation_task_summaries WHERE result_summary IS NOT NULL) THEN
+    RAISE EXCEPTION 'free-form result summaries must not be exposed to staff';
+  END IF;
 END $$;
 RESET ROLE;
 
