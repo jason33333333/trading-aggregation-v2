@@ -923,11 +923,28 @@ async function scanRegafiInvestmentRegister(env,source) {
     select:"id_referentiel,denomination,type_entite,pays,categorie,nature_autorisation,indicateur_psi,lei,siren"
   });
   const apiUrl="https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/records?"+params.toString();
-  const response=await fetch(apiUrl,{
-    headers:{Accept:"application/json","User-Agent":"TradingAggregationOfficialRegisterResearch/1.0"},
-    signal:AbortSignal.timeout(25000)
-  });
-  if(!response.ok)throw new Error("REGAFI official API HTTP "+response.status);
+  const headers={Accept:"application/json","User-Agent":"TradingAggregationOfficialRegisterResearch/1.0"};
+  // ACPR's current OpenData portal uses the Huwise/Explore API key scheme.
+  // Keep the credential in a Worker secret; never put it in the URL or logs.
+  if(typeof env.REGAFI_API_KEY==="string"&&env.REGAFI_API_KEY.trim()){
+    headers.Authorization="Apikey "+env.REGAFI_API_KEY.trim();
+  }
+  const response=await fetch(apiUrl,{headers,signal:AbortSignal.timeout(25000)});
+  if(!response.ok){
+    let detail="";
+    try{
+      const body=await response.text();
+      try{
+        const parsed=JSON.parse(body);
+        detail=String(parsed?.message||parsed?.error||parsed?.error_code||"").slice(0,240);
+      }catch{detail=body.replace(/\\s+/g," ").slice(0,240);}
+    }catch{}
+    const authHint=response.status===401||response.status===403
+      ?"; configure REGAFI_API_KEY as a Cloudflare Worker secret using an ACPR Open Data API key"
+      :"";
+    throw new Error("REGAFI official API HTTP "+response.status+
+      (detail?"; "+detail:"")+authHint);
+  }
   const payload=await response.json();
   if(!Array.isArray(payload?.results)||!Number.isFinite(Number(payload?.total_count)))
     throw new Error("REGAFI API returned an unexpected response; refusing to advance the register cursor");
