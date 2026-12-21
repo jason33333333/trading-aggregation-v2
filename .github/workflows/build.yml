@@ -5,8 +5,7 @@ on:
   push:
     branches:
       - main
-  # Run CI for stacked pull requests too; restricting this to main silently
-  # skipped checks when a PR targeted another open feature branch.
+  # Stacked PRs may target feature branches; run the same safety suite for them.
   pull_request:
 
 jobs:
