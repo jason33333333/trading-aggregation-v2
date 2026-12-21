@@ -364,7 +364,11 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
     return readPublicSources(task, env, fetchImpl);
   }
 
-  if (task.action === "flag_for_human_review") {\n    return flagForHumanReview(task, env, fetchImpl);\n  }\n\n  if (task.action === "create_internal_task") {
+  if (task.action === "flag_for_human_review") {
+    return flagForHumanReview(task, env, fetchImpl);
+  }
+
+  if (task.action === "create_internal_task") {
     return createInternalTask(task, env, fetchImpl);
   }
 
