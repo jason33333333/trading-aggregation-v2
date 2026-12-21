@@ -531,3 +531,32 @@ BEGIN
     WHERE event_type='agent.reply_draft.sent'
   ) THEN RAISE EXCEPTION 'draft approval must not be represented as a sent reply'; END IF;
 END $$;
+
+
+-- Conditional actions without a deployed handler must not enter a claimable state.
+SET ROLE service_role;
+SET request.jwt.claim.role = 'service_role';
+DO $$
+BEGIN
+  BEGIN
+    PERFORM public.enqueue_agent_operation_task(
+      'ci:unregistered:quarantine','ci_agent','quarantine_obvious_spam',
+      'post','123e4567-e89b-42d3-a456-426614174010','low',
+      '{"context":{"confidence":0.999,"signals":["known_blocked_domain"],"reversible":true,"permanentDelete":false}}'::jsonb
+    );
+    RAISE EXCEPTION 'unregistered quarantine action unexpectedly entered the queue';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  BEGIN
+    PERFORM public.enqueue_agent_operation_task(
+      'ci:unregistered:retry','ci_agent','retry_idempotent_job',
+      'agent_operation_task','123e4567-e89b-42d3-a456-426614174011','low',
+      '{"context":{"idempotent":true,"retryable":true,"attemptCount":0,"lastAttemptAt":"2020-01-01T00:00:00Z","cooldownMs":60000}}'::jsonb
+    );
+    RAISE EXCEPTION 'unregistered retry action unexpectedly entered the queue';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $$;
+RESET ROLE;
