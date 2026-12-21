@@ -127,7 +127,7 @@ BEGIN
   IF p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) NOT BETWEEN 1 AND 180
      OR p_agent_key IS NULL OR p_agent_key !~ '^[a-z][a-z0-9_-]{1,79}$'
      OR v_action !~ '^[a-z][a-z0-9_]{1,79}$'
-     OR v_risk NOT IN ('low','medium','high')
+     OR v_risk IS NULL OR v_risk NOT IN ('low','medium','high')
      OR jsonb_typeof(v_payload) <> 'object'
      OR octet_length(v_payload::text) > 65536 THEN
     RAISE EXCEPTION USING errcode='22023', message='Invalid agent task envelope';
@@ -151,12 +151,12 @@ BEGIN
       FROM jsonb_array_elements_text(
         CASE WHEN jsonb_typeof(v_context->'signals')='array'
           THEN v_context->'signals' ELSE '[]'::jsonb END
-      ) signal
-      WHERE signal IN ('known_blocked_domain','duplicate_post_burst','exact_duplicate_spam_payload')
+      ) AS signal(value)
+      WHERE signal.value IN ('known_blocked_domain','duplicate_post_burst','exact_duplicate_spam_payload')
     ) INTO v_has_spam_signal;
     IF v_context->>'reversible' = 'true'
        AND coalesce(v_context->>'permanentDelete','false') <> 'true'
-       AND v_confidence >= 0.995
+       AND v_confidence IS NOT NULL AND v_confidence <= 1 AND v_confidence >= 0.995
        AND v_has_spam_signal THEN
       v_policy_reason := 'reversible_quarantine_with_deterministic_spam_evidence';
     ELSE
