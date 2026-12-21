@@ -80,13 +80,13 @@ BEGIN
     NULL;
   END;
   PERFORM public.complete_agent_operation_task(v_task_id,'ci-worker','completed safely');
-END $;
+END $$;
 
 RESET ROLE;
 
 -- Inspect audit rows as the database owner; service_role is intentionally not
 -- granted broad audit-table read access in this minimal harness.
-DO $
+DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM public.audit_events
@@ -96,7 +96,7 @@ BEGIN
     RAISE EXCEPTION 'queue audit event must not be mislabeled as production outside production';
 
   END IF;
-END $;
+END $$;
 -- Resolve the task ID with the service role, then pass only the UUID to the
 -- admin RPC. The authenticated admin never needs SELECT on the raw queue table.
 SET ROLE service_role;
