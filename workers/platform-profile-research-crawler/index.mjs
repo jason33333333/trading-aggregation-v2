@@ -1912,6 +1912,18 @@ async function scanOfficialRegulatorSource(env,source,progress=async()=>{}){
     ok:true,candidates_received:candidatesReceived,candidates_added:candidatesAdded,public_platforms_added:publicPlatformsAdded,ai_status:aiStatus};
 }
 
+export function validateOfficialRegulatorSourceRecord(source) {
+  if (!source || typeof source !== "object"
+    || source.source_status !== "active"
+    || source.official_domain_verified !== true
+    || source.lookup_method === "manual_verification_required"
+    || typeof source.source_key !== "string"
+    || !/^[A-Z0-9_]{2,80}$/.test(source.source_key)) {
+    throw new Error("Regulator source is not eligible for automated scanning");
+  }
+  return source;
+}
+
 /**
  * Run one explicitly selected, active and official-domain-verified regulator source.
  * This discovers and stores evidence candidates; it does not verify an individual
@@ -1930,13 +1942,7 @@ export async function scanSingleOfficialRegulatorSource(env, sourceKey, progress
   if (!Array.isArray(rows) || rows.length !== 1) {
     throw new Error("Regulator source was not found uniquely");
   }
-  const source = rows[0];
-  if (source.source_status !== "active" || source.official_domain_verified !== true) {
-    throw new Error("Regulator source is not active and official-domain verified");
-  }
-  if (source.lookup_method === "manual_verification_required") {
-    throw new Error("Regulator source requires manual verification and cannot be scanned automatically");
-  }
+  const source = validateOfficialRegulatorSourceRecord(rows[0]);
   const result = await withTimeout(
     scanOfficialRegulatorSource(env, source, progress),
     REGULATOR_SOURCE_TIMEOUT_MS,
