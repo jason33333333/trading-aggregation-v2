@@ -93,11 +93,11 @@ test("approval-gated tasks cannot be automatically retried", () => {
 });
 
 test("unimplemented actions remain queued until an explicit server-side handler is enabled", () => {
-  assert.match(handlerRegistryMigration, /CREATE TABLE IF NOT EXISTS private\\.agent_operation_action_handlers/);
-  assert.match(handlerRegistryMigration, /REVOKE ALL ON TABLE private\\.agent_operation_action_handlers FROM PUBLIC, anon, authenticated, service_role/);
-  assert.match(handlerRegistryMigration, /WHERE handler\\.action = public\\.agent_operation_tasks\\.action/);
-  assert.match(handlerRegistryMigration, /handler\\.enabled = true/);
-  assert.match(handlerRegistryMigration, /handler\\.requires_approval = false OR public\\.agent_operation_tasks\\.requires_approval = true/);
+  assert.match(handlerRegistryMigration, /CREATE TABLE IF NOT EXISTS private\.agent_operation_action_handlers/);
+  assert.match(handlerRegistryMigration, /REVOKE ALL ON TABLE private\.agent_operation_action_handlers FROM PUBLIC, anon, authenticated, service_role/);
+  assert.match(handlerRegistryMigration, /WHERE handler\.action = public\.agent_operation_tasks\.action/);
+  assert.match(handlerRegistryMigration, /handler\.enabled = true/);
+  assert.match(handlerRegistryMigration, /handler\.requires_approval = false OR public\.agent_operation_tasks\.requires_approval = true/);
   assert.match(handlerRegistryMigration, /'read_health', '1', true, false/);
   assert.match(handlerRegistryMigration, /'read_queue', '1', true, false/);
   assert.doesNotMatch(handlerRegistryMigration, /'publish_content'.*true/);
