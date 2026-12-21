@@ -927,7 +927,7 @@ export function formatRegafiApiHttpError(status,body,apiKey="") {
     const parsed=JSON.parse(raw);
     detail=String(parsed?.message||parsed?.error||parsed?.error_code||"").slice(0,240);
   } catch {
-    detail=raw.replace(/\\s+/g," ").slice(0,240);
+    detail=raw.replace(/\s+/g," ").slice(0,240);
   }
   if(typeof apiKey==="string"&&apiKey.trim()) detail=detail.split(apiKey.trim()).join("[redacted]");
   const authHint=status===401||status===403
