@@ -330,9 +330,9 @@ BEGIN
         'attempt_count',claimed.attempt_count,'requires_approval',claimed.requires_approval
       )
     FROM claimed
-    RETURNING event_id
+    RETURNING target_id
   )
-  SELECT claimed.* FROM claimed LEFT JOIN audit ON true;
+  SELECT claimed.* FROM claimed LEFT JOIN audit ON audit.target_id=claimed.id::text;
 END;
 $function$;
 
