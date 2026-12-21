@@ -49,3 +49,19 @@ test("unknown action is denied and no handler is invoked", async () => {
   assert.equal(result.outcome, "denied");
   assert.equal(executed, false);
 });
+
+test("completed operation reports an audit warning when the final confirmation cannot be stored", async () => {
+  let writes = 0;
+  let executed = false;
+  const result = await runGuardedAgentOperation({
+    operation: { action: "read_health" },
+    handlers: { read_health: async () => { executed = true; return { healthy: true }; } },
+    writeAudit: async () => {
+      writes += 1;
+      if (writes === 2) throw new Error("audit database unavailable");
+    }
+  });
+  assert.equal(executed, true);
+  assert.equal(result.outcome, "success_audit_warning");
+  assert.equal(result.reason, "operation_completed_but_confirmation_audit_failed");
+});
