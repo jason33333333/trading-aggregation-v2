@@ -6,9 +6,9 @@ INSERT INTO public.profiles(id, role, account_status) VALUES
   ('00000000-0000-0000-0000-000000000001','admin','active'),
   ('00000000-0000-0000-0000-000000000002','member','active');
 INSERT INTO public.forum_posts(id,author_id,status) VALUES
-  ('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000002','approved');
+  ('123e4567-e89b-42d3-a456-426614174010','00000000-0000-0000-0000-000000000002','approved');
 INSERT INTO public.forum_comments(id,post_id,author_id,status) VALUES
-  ('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000002','approved');
+  ('123e4567-e89b-42d3-a456-426614174011','123e4567-e89b-42d3-a456-426614174010','00000000-0000-0000-0000-000000000002','approved');
 
 SET ROLE service_role;
 SET request.jwt.claim.role = 'service_role';
@@ -54,7 +54,7 @@ BEGIN
   -- Reply drafts are low-risk only because the handler cannot send or publish.
   v_result := public.enqueue_agent_operation_task(
     'queue-runtime-draft-reply-1','ci_agent','draft_user_reply','forum_post',
-    '00000000-0000-0000-0000-000000000010','low',
+    '123e4567-e89b-42d3-a456-426614174010','low',
     '{"idempotency_key":"ci:reply:post-010","recipient_user_id":"00000000-0000-0000-0000-000000000002","language":"en","subject":"A response to your post","body":"Thank you for raising this issue. Our staff will review the information and follow up."}'::jsonb
   );
   v_reply_task_id := (v_result->>'task_id')::uuid;
@@ -430,7 +430,7 @@ SET ROLE service_role;
 SET request.jwt.claim.role = 'service_role';
 SELECT (public.create_agent_reply_draft(
   'ci:reply:draft:post-010','forum_agent','forum_post',
-  '00000000-0000-0000-0000-000000000010',
+  '123e4567-e89b-42d3-a456-426614174010',
   '00000000-0000-0000-0000-000000000002'::uuid,
   'en','A response to your post',
   'Thank you for raising this issue. Our staff will review the information and follow up.',
@@ -443,7 +443,7 @@ DECLARE v_result jsonb;
 BEGIN
   v_result := public.create_agent_reply_draft(
     'ci:reply:draft:post-010','forum_agent','forum_post',
-    '00000000-0000-0000-0000-000000000010',
+    '123e4567-e89b-42d3-a456-426614174010',
     '00000000-0000-0000-0000-000000000002'::uuid,
     'en','A response to your post',
     'Thank you for raising this issue. Our staff will review the information and follow up.',
@@ -456,7 +456,7 @@ BEGIN
   BEGIN
     PERFORM public.create_agent_reply_draft(
       'ci:reply:draft:post-010','forum_agent','forum_post',
-      '00000000-0000-0000-0000-000000000010',
+      '123e4567-e89b-42d3-a456-426614174010',
       '00000000-0000-0000-0000-000000000002'::uuid,
       'en','A response to your post',
       'Different body text that should not overwrite the original draft.',
@@ -470,7 +470,7 @@ BEGIN
   BEGIN
     PERFORM public.create_agent_reply_draft(
       'ci:reply:draft:wrong-owner','forum_agent','forum_post',
-      '00000000-0000-0000-0000-000000000010',
+      '123e4567-e89b-42d3-a456-426614174010',
       '00000000-0000-0000-0000-000000000001'::uuid,
       'en','A response to your post',
       'This recipient does not own the approved forum post.',
