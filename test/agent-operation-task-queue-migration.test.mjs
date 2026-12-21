@@ -51,6 +51,7 @@ test("worker RPCs are service-role only and completion requires the active lease
   assert.match(migration, /lease_owner=btrim\(coalesce\(p_worker_id,''\)\)/);
   assert.match(migration, /lease_until > now\(\)/);
   assert.match(migration, /lease_expired_retry_exhausted/);
+  assert.match(migration, /next_attempt_at=now\(\) \+ interval '60 seconds'/);
 });
 
 test("audit events record task lifecycle metadata without serializing task payload", () => {
