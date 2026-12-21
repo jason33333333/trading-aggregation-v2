@@ -286,7 +286,11 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
     return readAuditLogs(task, env, fetchImpl);
   }
 
-  if (task.action === "read_public_source") {\n    return readPublicSources(task, env, fetchImpl);\n  }\n\n  if (task.action === "create_internal_task") {
+  if (task.action === "read_public_source") {
+    return readPublicSources(task, env, fetchImpl);
+  }
+
+  if (task.action === "create_internal_task") {
     return createInternalTask(task, env, fetchImpl);
   }
 
