@@ -5,6 +5,10 @@ INSERT INTO auth.users(id) VALUES
 INSERT INTO public.profiles(id, role, account_status) VALUES
   ('00000000-0000-0000-0000-000000000001','admin','active'),
   ('00000000-0000-0000-0000-000000000002','member','active');
+INSERT INTO public.forum_posts(id,author_id,status) VALUES
+  ('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000002','approved');
+INSERT INTO public.forum_comments(id,post_id,author_id,status) VALUES
+  ('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000002','approved');
 
 SET ROLE service_role;
 SET request.jwt.claim.role = 'service_role';
