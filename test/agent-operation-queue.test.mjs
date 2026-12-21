@@ -265,3 +265,55 @@ test("read_public_source handles an empty verified-source result without inventi
   assert.match(result.summary, /"count":0/);
   assert.match(result.summary, /"sources":\[\]/);
 });
+
+\ntest("flag_for_human_review records a bounded flag through the audited RPC", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body) };
+    return response(JSON.stringify({ flag_id: "flag-001", status: "pending", deduplicated: false }));
+  };
+  const result = await handleQueueTask({
+    id: "task-flag-001", action: "flag_for_human_review", agent_key: "forum_agent",
+    target_type: "post", target_id: "post-123",
+    payload: {
+      idempotency_key: "forum:post:post-123:review1",
+      reason_code: "evidence_check", reason: "Evidence link requires manual verification.",
+      evidence_urls: ["https://www.fca.org.uk/register"]
+    }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.match(request.url, /rpc\/create_agent_moderation_flag$/);
+  assert.equal(request.body.p_agent_key, "forum_agent");
+  assert.equal(request.body.p_target_type, "post");
+  assert.equal(request.body.p_target_id, "post-123");
+  assert.equal(request.body.p_reason_code, "evidence_check");
+  assert.deepEqual(request.body.p_evidence_urls, ["https://www.fca.org.uk/register"]);
+  assert.match(result.summary, /flag-001/);
+  assert.doesNotMatch(result.summary, /Evidence link|fca.org.uk/);
+});
+
+test("flag_for_human_review rejects invalid targets, reasons and non-HTTPS evidence before RPC", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; throw new Error("must not call RPC"); };
+  const base = {
+    idempotency_key: "forum:flag:post-123",
+    reason_code: "evidence_check",
+    reason: "Please check this evidence.",
+    evidence_urls: ["https://example.com/evidence"]
+  };
+  const invalid = [
+    { target_type: "unknown", target_id: "post-123", payload: base },
+    { target_type: "post", target_id: "post-123", payload: { ...base, reason_code: "execute_sql" } },
+    { target_type: "post", target_id: "post-123", payload: { ...base, reason: "x" } },
+    { target_type: "post", target_id: "post-123", payload: { ...base, evidence_urls: ["http://example.com"] } },
+    { target_type: "post", target_id: "post-123", payload: { ...base, extra: true } },
+    { target_type: "post", target_id: "post-123", payload: { ...base, evidence_urls: Array(11).fill("https://example.com") } }
+  ];
+  for (const item of invalid) {
+    await assert.rejects(handleQueueTask({
+      id: "task-flag-invalid", action: "flag_for_human_review", agent_key: "forum_agent",
+      target_type: item.target_type, target_id: item.target_id, payload: item.payload
+    }, env, fetchImpl), /flag_for_human_review/);
+  }
+  assert.equal(calls, 0);
+});
