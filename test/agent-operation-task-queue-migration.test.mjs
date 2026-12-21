@@ -78,3 +78,10 @@ test("approval-required tasks cannot enter pending or approved state without a r
   assert.ok(migration.includes("approved_at IS NOT NULL AND approved_by IS NOT NULL"));
   assert.ok(migration.includes("approved_by uuid REFERENCES auth.users(id) ON DELETE RESTRICT"));
 });
+
+test("approval-gated tasks cannot be automatically retried", () => {
+  assert.ok(migration.includes("IF v_requires_approval THEN"));
+  assert.ok(migration.includes("v_retryable := false;"));
+  assert.ok(migration.includes("v_max_attempts := 1;"));
+  assert.ok(migration.includes("current_setting('app.environment', true)"));
+});
