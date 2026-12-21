@@ -23,6 +23,7 @@ DECLARE
   v_flag_task_id uuid;
   v_reply_task_id uuid;
   v_reg_source_task_id uuid;
+  v_retry_task_id uuid;
   v_status text;
 BEGIN
   v_result := public.enqueue_agent_operation_task(
@@ -64,6 +65,13 @@ BEGIN
     'regulatory_source','GB_FCA_REGISTER','low','{}'::jsonb
   );
   v_reg_source_task_id := (v_result->>'task_id')::uuid;
+
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-reg-retry-1','ci_agent','retry_idempotent_job',
+    'regulatory_source','FR_REGAFI_REGISTER','low',
+    '{"context":{"idempotent":true,"retryable":true,"attemptCount":0,"lastAttemptAt":"2020-01-01T00:00:00Z","cooldownMs":60000}}'::jsonb
+  );
+  v_retry_task_id := (v_result->>'task_id')::uuid;
 
   -- The Worker handler creates a child task through this same guarded enqueue RPC.
   v_result := public.enqueue_agent_operation_task(
@@ -146,6 +154,11 @@ BEGIN
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_reg_source_task_id;
   IF v_status <> 'in_progress' THEN
     RAISE EXCEPTION 'registered verify_regulatory_source task should be claimed, got %', v_status;
+  END IF;
+
+  SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_retry_task_id;
+  IF v_status <> 'in_progress' THEN
+    RAISE EXCEPTION 'registered retry_idempotent_job task should be claimed, got %', v_status;
   END IF;
 
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_internal_task_id;
