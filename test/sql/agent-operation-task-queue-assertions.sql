@@ -576,7 +576,7 @@ RESET ROLE;
 SET ROLE authenticated;
 SET request.jwt.claim.role = 'authenticated';
 SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
-DO $$
+DO LANGUAGE plpgsql $$
 DECLARE v_count integer;
 BEGIN
   SELECT count(*) INTO v_count
@@ -603,7 +603,7 @@ RESET ROLE;
 SET ROLE authenticated;
 SET request.jwt.claim.role = 'authenticated';
 SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
-DO $$
+DO LANGUAGE plpgsql $$
 DECLARE v_count integer;
 BEGIN
   SELECT count(*) INTO v_count FROM public.agent_operation_handler_summaries;
@@ -612,7 +612,7 @@ END $$;
 RESET ROLE;
 
 
-DO $$
+DO LANGUAGE plpgsql $$
 DECLARE v_options text[];
 BEGIN
   SELECT reloptions INTO v_options
