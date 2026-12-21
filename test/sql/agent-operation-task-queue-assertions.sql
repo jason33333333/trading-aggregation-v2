@@ -80,6 +80,9 @@ BEGIN
     NULL;
   END;
   PERFORM public.complete_agent_operation_task(v_task_id,'ci-worker','completed safely');
+  IF EXISTS (SELECT 1 FROM public.audit_events WHERE event_type LIKE 'agent.operation_task.%' AND environment IS DISTINCT FROM 'unknown') THEN
+    RAISE EXCEPTION 'queue audit event must not be mislabeled as production outside production';
+  END IF;
 END $$;
 
 RESET ROLE;
