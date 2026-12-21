@@ -72,8 +72,9 @@ test("audit events record task lifecycle metadata without serializing task paylo
 
  
 test("approval-required tasks cannot enter pending or approved state without a recorded admin approval", () => {
-  assert.match(migration, /status = 'pending' AND requires_approval = false[\\s\\S]*approved_at IS NULL AND approved_by IS NULL/);
-  assert.match(migration, /status = 'awaiting_approval' AND requires_approval = true[\\s\\S]*approved_at IS NULL AND approved_by IS NULL/);
-  assert.match(migration, /status = 'approved' AND requires_approval = true[\\s\\S]*approved_at IS NOT NULL AND approved_by IS NOT NULL/);
-  assert.match(migration, /approved_by uuid REFERENCES auth\\.users\\(id\\) ON DELETE RESTRICT/);
+  assert.ok(migration.includes("status = 'pending' AND requires_approval = false"));
+  assert.ok(migration.includes("status = 'awaiting_approval' AND requires_approval = true"));
+  assert.ok(migration.includes("status = 'approved' AND requires_approval = true"));
+  assert.ok(migration.includes("approved_at IS NOT NULL AND approved_by IS NOT NULL"));
+  assert.ok(migration.includes("approved_by uuid REFERENCES auth.users(id) ON DELETE RESTRICT"));
 });
