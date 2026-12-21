@@ -250,7 +250,8 @@ test("read_public_source rejects unsafe filters and extra fields before network 
   assert.equal(calls, 0);
 });
 
-\ntest("read_public_source handles an empty verified-source result without inventing records", async () => {
+
+test("read_public_source handles an empty verified-source result without inventing records", async () => {
   const fetchImpl = async (url) => {
     const parsed = new URL(url);
     assert.equal(parsed.searchParams.get("limit"), "1");
