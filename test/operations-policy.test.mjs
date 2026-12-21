@@ -80,5 +80,7 @@ test("audit envelope records policy metadata without copying user content", () =
   const event = buildAgentAuditEnvelope(operation, policy, new Date("2026-12-21T12:00:00Z"));
   assert.equal(event.event_type, "agent.operation.require_approval");
   assert.equal(event.metadata.requires_approval, true);
+  assert.equal(event.status, "partial");
+  assert.ok(["started", "success", "failure", "partial"].includes(event.status));
   assert.equal(JSON.stringify(event).includes("private user content"), false);
 });
