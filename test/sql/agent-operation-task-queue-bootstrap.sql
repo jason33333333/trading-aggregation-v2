@@ -60,3 +60,14 @@ CREATE TABLE public.audit_events (
   error_code text,
   metadata jsonb
 );
+
+
+CREATE TABLE public.moderation_actions (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  moderator_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  target_type text NOT NULL,
+  target_id text NOT NULL,
+  action text NOT NULL CHECK (action IN ('approve','reject','hide','restore','suspend_user','ban_user','resolve_report')),
+  reason text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
