@@ -337,3 +337,56 @@ test("create_internal_task permits the bounded read_public_source child handler"
   assert.equal(request.body.p_action, "read_public_source");
   assert.deepEqual(request.body.p_payload, { limit: 10, source_type: "regulator", country_code: "GB" });
 });
+
+test("draft_user_reply stores a bounded forum reply draft for human review", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body) };
+    return response(JSON.stringify({ draft_id: "draft-001", status: "pending_review", deduplicated: false }));
+  };
+  const result = await handleQueueTask({
+    id: "task-draft-001", action: "draft_user_reply", agent_key: "forum_agent",
+    target_type: "forum_post", target_id: "123e4567-e89b-42d3-a456-426614174000",
+    payload: {
+      idempotency_key: "forum:reply:post-001",
+      recipient_user_id: "123e4567-e89b-42d3-a456-426614174001",
+      language: "zh", subject: "关于您提交的问题",
+      body: "感谢您提交问题。我们已记录相关信息，工作人员会进一步核实并回复。",
+      context_summary: "用户询问平台牌照信息。",
+      source_urls: ["https://www.fca.org.uk/register"]
+    }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.match(request.url, /rpc\/create_agent_reply_draft$/);
+  assert.equal(request.body.p_target_type, "forum_post");
+  assert.equal(request.body.p_language, "zh");
+  assert.equal(request.body.p_recipient_user_id, "123e4567-e89b-42d3-a456-426614174001");
+  assert.match(result.summary, /draft-001/);
+  assert.doesNotMatch(result.summary, /感谢您|fca.org.uk/);
+});
+
+test("draft_user_reply rejects unsupported targets, recipients and unsafe source URLs before RPC", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; throw new Error("must not call RPC"); };
+  const base = {
+    idempotency_key: "forum:reply:post-001",
+    recipient_user_id: "123e4567-e89b-42d3-a456-426614174001",
+    language: "en", subject: "A response to your post",
+    body: "Thank you for the report. Our team will review the information and follow up.",
+    source_urls: ["https://example.com/source"]
+  };
+  const invalid = [
+    { target_type: "support_ticket", target_id: "123e4567-e89b-42d3-a456-426614174000", payload: base },
+    { target_type: "forum_post", target_id: "not-a-uuid", payload: base },
+    { target_type: "forum_post", target_id: "123e4567-e89b-42d3-a456-426614174000", payload: { ...base, recipient_user_id: "bad" } },
+    { target_type: "forum_post", target_id: "123e4567-e89b-42d3-a456-426614174000", payload: { ...base, source_urls: ["http://example.com"] } },
+    { target_type: "forum_post", target_id: "123e4567-e89b-42d3-a456-426614174000", payload: { ...base, extra: "not allowed" } }
+  ];
+  for (const item of invalid) {
+    await assert.rejects(handleQueueTask({
+      id: "task-draft-invalid", action: "draft_user_reply", agent_key: "forum_agent",
+      target_type: item.target_type, target_id: item.target_id, payload: item.payload
+    }, env, fetchImpl), /draft_user_reply/);
+  }
+  assert.equal(calls, 0);
+});
