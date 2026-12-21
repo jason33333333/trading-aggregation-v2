@@ -826,10 +826,12 @@ test("AFM parser rejects non-official or non-investment-firms export URLs", () =
 });
 
 
-test("bulk ASIC, FI and FINMA snapshots are excluded from the CPU-limited scheduled Worker", () => {
+test("bulk ASIC, FI, FINMA, CBI and SEC snapshots are excluded from the CPU-limited scheduled Worker", () => {
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "asic_afs_licensee_tsv" }), false);
   assert.equal(shouldScanRegulatorSourceInWorker({ source_key: "SE_FI_COMPANY_REGISTER", lookup_method: "download" }), false);
   assert.equal(shouldScanRegulatorSourceInWorker({ source_key: "CH_FINMA_REGISTER", lookup_method: "download" }), false);
+  assert.equal(shouldScanRegulatorSourceInWorker({ source_key: "IE_CBI_REGISTERS", lookup_method: "download" }), false);
+  assert.equal(shouldScanRegulatorSourceInWorker({ source_key: "US_SEC_ACTIVE_BROKER_DEALERS", lookup_method: "download" }), false);
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "esma_solr_m2m" }), true);
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "bafin_company_database" }), true);
   assert.equal(shouldScanRegulatorSourceInWorker({}), true);
