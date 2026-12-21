@@ -313,6 +313,26 @@ BEGIN
     );
   END LOOP;
 
+  -- Requeue expired idempotent leases only after a minimum cooldown.
+  FOR v_expired IN
+    UPDATE public.agent_operation_tasks
+    SET status='pending', next_attempt_at=now() + interval '60 seconds',
+        lease_owner=NULL, lease_until=NULL, updated_at=now()
+    WHERE status='in_progress' AND lease_until <= now()
+      AND retryable=true AND attempt_count < max_attempts
+    RETURNING id, agent_key, action, attempt_count
+  LOOP
+    INSERT INTO public.audit_events (
+      event_type, actor_type, module, action, target_type, target_id,
+      status, environment, error_code, metadata
+    ) VALUES (
+      'agent.operation_task.retry_scheduled', 'agent', 'agent_operation_queue', 'lease_expired_retry',
+      'agent_operation_task', v_expired.id::text, 'partial', 'production',
+      'lease_expired_retry_scheduled',
+      jsonb_build_object('agent_key',v_expired.agent_key,'action',v_expired.action,'attempt_count',v_expired.attempt_count)
+    );
+  END LOOP;
+
   RETURN QUERY
   WITH picked AS (
     SELECT id
@@ -320,11 +340,6 @@ BEGIN
     WHERE (
       status IN ('pending','approved')
       AND next_attempt_at <= now()
-      AND attempt_count < max_attempts
-    ) OR (
-      status='in_progress'
-      AND lease_until <= now()
-      AND retryable=true
       AND attempt_count < max_attempts
     )
     ORDER BY next_attempt_at, created_at
