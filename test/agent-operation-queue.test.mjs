@@ -431,3 +431,60 @@ test("verify_regulatory_source rejects arbitrary URLs, payloads and invalid sour
   }
   assert.equal(calls, 0);
 });
+
+test("retry_idempotent_job retries only an explicitly failed regulatory source after cooldown", async () => {
+  let call;
+  const scanner = async (envArg, sourceKey, progress, options) => {
+    call = { env: envArg, sourceKey, options };
+    return {
+      source_key: sourceKey, scan_status: "success", candidates_added: 2,
+      public_unverified_profiles_added: 0, existing_platform_verification_changed: false
+    };
+  };
+  const lastAttemptAt = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+  const result = await handleQueueTask({
+    id: "task-retry-reg-1", action: "retry_idempotent_job",
+    target_type: "regulatory_source", target_id: "FR_REGAFI_REGISTER",
+    payload: { context: {
+      idempotent: true, retryable: true, attemptCount: 0,
+      lastAttemptAt, cooldownMs: 15 * 60 * 1000
+    } }
+  }, env, async () => { throw new Error("scanner injection should be used"); }, scanner);
+  assert.equal(call.env, env);
+  assert.equal(call.sourceKey, "FR_REGAFI_REGISTER");
+  assert.deepEqual(call.options, { requireFailed: true });
+  assert.equal(result.completed, true);
+  assert.match(result.summary, /"retry_status":"success"/);
+  assert.match(result.summary, /"licence_verification_claimed":false/);
+});
+
+test("retry_idempotent_job rejects unbounded or non-idempotent retry requests before scanning", async () => {
+  let calls = 0;
+  const scanner = async () => { calls++; throw new Error("must not scan"); };
+  const base = {
+    idempotent: true, retryable: true, attemptCount: 0,
+    lastAttemptAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
+    cooldownMs: 15 * 60 * 1000
+  };
+  const invalid = [
+    { context: { ...base, idempotent: false } },
+    { context: { ...base, retryable: false } },
+    { context: { ...base, attemptCount: 2 } },
+    { context: { ...base, cooldownMs: 1000 } },
+    { context: { ...base, extra: true } },
+    { context: { ...base, lastAttemptAt: "not-a-date" } },
+    { context: { ...base }, extra: true }
+  ];
+  for (const payload of invalid) {
+    await assert.rejects(handleQueueTask({
+      id: "task-retry-invalid", action: "retry_idempotent_job",
+      target_type: "regulatory_source", target_id: "FR_REGAFI_REGISTER", payload
+    }, env, async () => { throw new Error("must not fetch"); }, scanner), /retry_idempotent_job/);
+  }
+  await assert.rejects(handleQueueTask({
+    id: "task-retry-cooldown", action: "retry_idempotent_job",
+    target_type: "regulatory_source", target_id: "FR_REGAFI_REGISTER",
+    payload: { context: { ...base, lastAttemptAt: new Date().toISOString() } }
+  }, env, async () => { throw new Error("must not fetch"); }, scanner), /retry_idempotent_job/);
+  assert.equal(calls, 0);
+});
