@@ -857,6 +857,22 @@ test("single regulator scan accepts only active, official-domain-verified, autom
 });
 
 
+test("REGAFI entity query selects only fields from the entity dataset", async () => {
+  const { REGAFI_ENTITY_SELECT_FIELDS, parseRegafiInvestmentEntities } = await import("../workers/platform-profile-research-crawler/index.mjs");
+  assert.deepEqual(REGAFI_ENTITY_SELECT_FIELDS, [
+    "id_referentiel","denomination","type_entite","pays","categorie","indicateur_psi","lei","siren"
+  ]);
+  assert.equal(REGAFI_ENTITY_SELECT_FIELDS.includes("nature_autorisation"), false);
+  const rows = parseRegafiInvestmentEntities([{
+    id_referentiel: "445", denomination: "Boursorama", type_entite: "Personne morale",
+    pays: "FRANCE", categorie: ["Établissement de Crédit"], indicateur_psi: "True",
+    siren: "351058151", lei: "9695003SJ7Z9C9HIGV14"
+  }]);
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].permitted_activities, /Établissement de Crédit/);
+  assert.doesNotMatch(rows[0].permitted_activities, /Nature d'autorisation/);
+});
+
 test("REGAFI API key is sent only as a trimmed Apikey authorization header", async () => {
   const { buildRegafiApiHeaders } = await import("../workers/platform-profile-research-crawler/index.mjs");
   const withoutKey = buildRegafiApiHeaders(undefined);
