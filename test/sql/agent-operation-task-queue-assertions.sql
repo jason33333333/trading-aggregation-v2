@@ -570,3 +570,33 @@ BEGIN
   END;
 END $$;
 RESET ROLE;
+
+
+-- The admin console gets a staff-only projection, never the private registry table.
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+DO $$
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count
+  FROM public.agent_operation_handler_summaries
+  WHERE action IN ('read_health','read_public_source','flag_for_human_review',
+                   'draft_user_reply','verify_regulatory_source','retry_idempotent_job')
+    AND enabled=true;
+  IF v_count <> 6 THEN
+    RAISE EXCEPTION 'staff handler summary projection missing enabled actions, got %',v_count;
+  END IF;
+END $$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count FROM public.agent_operation_handler_summaries;
+  IF v_count <> 0 THEN RAISE EXCEPTION 'non-staff user can read handler status projection'; END IF;
+END $$;
+RESET ROLE;
