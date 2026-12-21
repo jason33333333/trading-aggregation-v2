@@ -427,7 +427,7 @@ async function createInternalTask(task, env, fetchImpl) {
   };
 }
 
-export async function handleQueueTask(task, env, fetchImpl = fetch) {
+export async function handleQueueTask(task, env, fetchImpl = fetch, regulatorScanner = scanSingleOfficialRegulatorSource) {
   if (!task || typeof task.id !== "string" || typeof task.action !== "string") {
     throw new Error("Invalid claimed task envelope");
   }
@@ -466,7 +466,11 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
     return readPublicSources(task, env, fetchImpl);
   }
 
-  if (task.action === "verify_regulatory_source") {\n    return verifyRegulatorySource(task, env);\n  }\n\n  if (task.action === "draft_user_reply") {
+  if (task.action === "verify_regulatory_source") {
+    return verifyRegulatorySource(task, env, regulatorScanner);
+  }
+
+  if (task.action === "draft_user_reply") {
     return draftUserReply(task, env, fetchImpl);
   }
 
