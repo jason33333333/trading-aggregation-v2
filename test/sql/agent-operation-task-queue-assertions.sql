@@ -186,11 +186,11 @@ SET ROLE service_role;
 SET request.jwt.claim.role = 'service_role';
 SELECT id AS nonadmin_approval_task_id
 FROM public.agent_operation_tasks
-WHERE idempotency_key='queue-runtime-risky-retry-1' \\gset
+WHERE idempotency_key='queue-runtime-risky-retry-1' \gset
 SELECT (public.enqueue_agent_operation_task(
   'queue-runtime-nonadmin-cancel-1','ci_agent','publish_exposure',
   NULL,NULL,'high','{"content":"held for approval"}'::jsonb
-)->>'task_id') AS nonadmin_cancel_task_id \\gset
+)->>'task_id') AS nonadmin_cancel_task_id \gset
 SELECT set_config('test.nonadmin_approval_task_id', :'nonadmin_approval_task_id', false);
 SELECT set_config('test.nonadmin_cancel_task_id', :'nonadmin_cancel_task_id', false);
 RESET ROLE;
