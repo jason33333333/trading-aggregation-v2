@@ -649,27 +649,45 @@ jobs:
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           root_body="$(mktemp)"
           wickline_body="$(mktemp)"
-          trap 'rm -f "$root_body" "$wickline_body"' EXIT
+          favicon_body="$(mktemp)"
+          trap 'rm -f "$root_body" "$wickline_body" "$favicon_body"' EXIT
+          expected_favicon_sha="$(sha256sum .open-next/assets/wickline/favicon.svg | awk '{print $1}')"
+          test -n "$expected_favicon_sha"
           ready=0
           for attempt in $(seq 1 12); do
             root_status="$(curl --silent --show-error --location --connect-timeout 2 --max-time 4 -H 'Cache-Control: no-cache' -o "$root_body" -w '%{http_code}' "$BASE_URL/?__ta_edge_ready=$attempt-$(date +%s)" || true)"
             wickline_status="$(curl --silent --show-error --location --connect-timeout 2 --max-time 4 -H 'Cache-Control: no-cache' -o "$wickline_body" -w '%{http_code}' "$BASE_URL/wickline/index.html?__ta_edge_ready=$attempt-$(date +%s)" || true)"
+            favicon_status="$(curl --silent --show-error --location --connect-timeout 2 --max-time 4 -H 'Cache-Control: no-cache' -o "$favicon_body" -w '%{http_code}' "$BASE_URL/wickline/favicon.svg?__ta_edge_ready=$attempt-$(date +%s)" || true)"
+            favicon_ready=0
+            if [[ "$favicon_status" == "200" ]] && grep -qi '<svg' "$favicon_body"; then favicon_ready=1; fi
             if [[ "$root_status" == "200" ]] && grep -qiE '<!doctype html|<html' "$root_body" &&
-               [[ "$wickline_status" == "200" ]] && grep -qiE '<!doctype html|<html' "$wickline_body"; then
-              echo "Cloudflare edge is serving the site root and Wickline entry HTML (attempt $attempt/12)."
+               [[ "$wickline_status" == "200" ]] && grep -qiE '<!doctype html|<html' "$wickline_body" &&
+               [[ "$favicon_ready" == "1" ]]; then
+              live_favicon_sha="$(sha256sum "$favicon_body" | awk '{print $1}')"
+              echo "Edge serves root, Wickline entry and SVG favicon (attempt $attempt/12)."
+              echo "Wickline favicon build SHA256: $expected_favicon_sha; live SHA256: $live_favicon_sha"
+              if [[ "$live_favicon_sha" != "$expected_favicon_sha" ]]; then
+                echo "::error::Live Wickline favicon differs from the built asset despite HTTP 200."
+                exit 1
+              fi
               ready=1
               break
             fi
-            echo "Edge propagation attempt $attempt/18: root HTTP $root_status; Wickline entry HTTP $wickline_status."
+            echo "Edge propagation attempt $attempt/12: root HTTP $root_status; Wickline entry HTTP $wickline_status; favicon HTTP $favicon_status."
             if [[ "$attempt" -lt 12 ]]; then sleep 5; fi
           done
           if [[ "$ready" -ne 1 ]]; then
-            echo "::error title=Cloudflare edge propagation timeout::Site root and Wickline entry did not both return valid HTML within the bounded probe window."
+            echo "::error title=Cloudflare edge propagation timeout::Site root, Wickline entry HTML and SVG favicon did not all become valid within the bounded probe window."
+            echo "Built Wickline favicon SHA256: $expected_favicon_sha"
             echo "Root response (first 500 bytes):"
             head -c 500 "$root_body" || true
             echo
             echo "Wickline response (first 500 bytes):"
             head -c 500 "$wickline_body" || true
+            echo
+            echo "Favicon response (first 500 bytes):"
+            head -c 500 "$favicon_body" || true
+            echo
             exit 1
           fi
 
@@ -994,30 +1012,40 @@ jobs:
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           for path in "/icon.svg" "/wickline/favicon.svg"; do
             body="$(mktemp)"
+            headers="$(mktemp)"
             status="000"
             attempt=1
-            # Allow a bounded 90-second edge propagation window after Worker deployment.
-            # The SVG body assertion remains strict; a persistent 404 is still a failure.
+            if [ "$path" = "/wickline/favicon.svg" ]; then built_asset=".open-next/assets/wickline/favicon.svg"; else built_asset=".open-next/assets/icon.svg"; fi
+            if [ -s "$built_asset" ]; then built_sha="$(sha256sum "$built_asset" | awk '{print $1}')"; else built_sha="MISSING"; fi
+            # Strict SVG validation is retained; diagnostics distinguish build omissions from edge mismatches.
             while [ "$attempt" -le 6 ]; do
               probe_url="$BASE_URL$path?__ta_favicon_probe=$attempt-$(date +%s)"
-              status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 6 -H 'Cache-Control: no-cache' -o "$body" -w '%{http_code}' "$probe_url" || true)"
-              if [ "$status" = "200" ] && [ -s "$body" ] && grep -qi '<svg' "$body"; then
-                break
-              fi
+              status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 6 -H 'Cache-Control: no-cache' -D "$headers" -o "$body" -w '%{http_code}' "$probe_url" || true)"
+              if [ "$status" = "200" ] && [ -s "$body" ] && grep -qi '<svg' "$body"; then break; fi
               if [ "$attempt" -lt 6 ]; then
                 echo "Attempt $attempt/6: favicon $path not ready (HTTP $status or invalid SVG); waiting 5 seconds."
                 sleep 3
               fi
               attempt=$((attempt + 1))
             done
+            live_sha="$(sha256sum "$body" 2>/dev/null | awk '{print $1}' || true)"
+            etag="$(awk 'BEGIN{IGNORECASE=1} /^etag:/ {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' "$headers")"
+            cf_ray="$(awk 'BEGIN{IGNORECASE=1} /^cf-ray:/ {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' "$headers")"
+            cf_cache="$(awk 'BEGIN{IGNORECASE=1} /^cf-cache-status:/ {sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' "$headers")"
+            echo "Favicon diagnostics $path: HTTP=$status built_sha256=$built_sha live_body_sha256=${live_sha:-unavailable} etag=${etag:-none} cf_ray=${cf_ray:-none} cf_cache_status=${cf_cache:-none}"
             if [ "$status" != "200" ] || [ ! -s "$body" ] || ! grep -qi '<svg' "$body"; then
               echo "::error::Favicon asset $path failed strict SVG validation after 6 bounded attempts (HTTP $status)."
               head -c 1000 "$body"
-              rm -f "$body"
+              rm -f "$body" "$headers"
+              exit 1
+            fi
+            if [ "$built_sha" != "MISSING" ] && [ "$path" = "/wickline/favicon.svg" ] && [ "$live_sha" != "$built_sha" ]; then
+              echo "::error::Live Wickline favicon content does not match the build artifact."
+              rm -f "$body" "$headers"
               exit 1
             fi
             echo "Verified SVG favicon $path (HTTP 200) after $attempt attempt(s)."
-            rm -f "$body"
+            rm -f "$body" "$headers"
           done
 
       - name: Verify Turnstile on the deployed login page
