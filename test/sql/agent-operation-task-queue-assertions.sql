@@ -597,7 +597,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
-END $;
+END $$;
 RESET ROLE;
 
 SET ROLE authenticated;
