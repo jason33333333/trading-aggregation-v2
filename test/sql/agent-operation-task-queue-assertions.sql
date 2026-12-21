@@ -14,7 +14,8 @@ DECLARE
   v_result jsonb;
   v_task_id uuid;
   v_logs_task_id uuid;
-  v_internal_task_id uuid;\n  v_public_source_task_id uuid;
+  v_internal_task_id uuid;
+  v_public_source_task_id uuid;
   v_status text;
 BEGIN
   v_result := public.enqueue_agent_operation_task(
