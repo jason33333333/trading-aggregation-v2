@@ -3,6 +3,7 @@
   "main": "workers/agent-operation-queue/index.mjs",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "ai": { "binding": "AI" },
   "triggers": {
     "crons": ["*/5 * * * *"]
   },
