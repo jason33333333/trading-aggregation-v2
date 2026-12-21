@@ -434,7 +434,11 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
     return readPublicSources(task, env, fetchImpl);
   }
 
-  if (task.action === "draft_user_reply") {\n    return draftUserReply(task, env, fetchImpl);\n  }\n\n  if (task.action === "flag_for_human_review") {
+  if (task.action === "draft_user_reply") {
+    return draftUserReply(task, env, fetchImpl);
+  }
+
+  if (task.action === "flag_for_human_review") {
     return flagForHumanReview(task, env, fetchImpl);
   }
 
