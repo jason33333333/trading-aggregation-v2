@@ -25,7 +25,7 @@ test("agent task payload is not readable by anon/authenticated or staff summarie
   assert.match(migration, /REVOKE ALL ON TABLE public\.agent_operation_tasks FROM PUBLIC, anon, authenticated/);
   const view = migration.match(/CREATE OR REPLACE VIEW public\.agent_operation_task_summaries[\s\S]*?WHERE public\.is_staff\(\);/)?.[0] || "";
   assert.ok(view, "staff-only summary view must exist");
-  assert.doesNotMatch(view, /\bpayload\b/i, "raw payload must not appear in staff summary view");
+  assert.doesNotMatch(view, /\b(payload|result_summary)\b/i, "raw payload and free-form result summary must not appear in staff summary view");
 });
 
 test("enqueue policy is default-deny and high-impact actions require human approval", () => {
