@@ -198,7 +198,7 @@ RESET ROLE;
 SET ROLE authenticated;
 SET request.jwt.claim.role = 'authenticated';
 SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
-DO $
+DO $$
 BEGIN
   BEGIN
     PERFORM public.approve_agent_operation_task(current_setting('test.nonadmin_approval_task_id')::uuid);
