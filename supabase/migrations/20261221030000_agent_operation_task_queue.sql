@@ -80,8 +80,10 @@ CREATE INDEX IF NOT EXISTS agent_operation_tasks_agent_created_idx
   ON public.agent_operation_tasks (agent_key, created_at DESC);
 
 ALTER TABLE public.agent_operation_tasks ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.agent_operation_tasks FROM PUBLIC, anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.agent_operation_tasks TO service_role;
+REVOKE ALL ON TABLE public.agent_operation_tasks FROM PUBLIC, anon, authenticated, service_role;
+-- Workers read through the claim RPC and may inspect queue rows, but cannot
+-- bypass enqueue/approval/state-transition guards with direct table writes.
+GRANT SELECT ON TABLE public.agent_operation_tasks TO service_role;
 DROP POLICY IF EXISTS agent_operation_tasks_service_role_all ON public.agent_operation_tasks;
 CREATE POLICY agent_operation_tasks_service_role_all
   ON public.agent_operation_tasks FOR ALL TO service_role
