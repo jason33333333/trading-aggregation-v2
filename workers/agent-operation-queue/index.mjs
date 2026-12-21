@@ -263,7 +263,7 @@ function parseInternalTaskPayload(payload, parentAgentKey) {
     || !/^[a-zA-Z0-9:_-]{8,180}$/.test(input.idempotency_key)) {
     throw new Error("create_internal_task idempotency_key is invalid");
   }
-  if (!["read_health", "read_queue", "read_logs"].includes(input.action)) {
+  if (!["read_health", "read_queue", "read_logs", "read_public_source"].includes(input.action)) {
     throw new Error("create_internal_task child action is not permitted");
   }
   const targetType = input.target_type === undefined ? null : input.target_type;
@@ -283,8 +283,10 @@ function parseInternalTaskPayload(payload, parentAgentKey) {
     if (Object.keys(childPayload).length !== 0) {
       throw new Error("create_internal_task read action does not accept payload fields");
     }
-  } else {
+  } else if (input.action === "read_logs") {
     parseReadLogsPayload(childPayload);
+  } else {
+    parsePublicSourcePayload(childPayload);
   }
   if (typeof parentAgentKey !== "string" || !/^[a-z][a-z0-9_-]{1,79}$/.test(parentAgentKey)) {
     throw new Error("create_internal_task parent agent identity is invalid");
