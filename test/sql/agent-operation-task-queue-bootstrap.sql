@@ -71,3 +71,20 @@ CREATE TABLE public.moderation_actions (
   reason text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+
+CREATE TABLE public.forum_posts (
+  id uuid PRIMARY KEY,
+  author_id uuid NOT NULL REFERENCES auth.users(id),
+  status text NOT NULL
+);
+CREATE TABLE public.forum_comments (
+  id uuid PRIMARY KEY,
+  post_id uuid NOT NULL REFERENCES public.forum_posts(id),
+  author_id uuid NOT NULL REFERENCES auth.users(id),
+  status text NOT NULL
+);
+INSERT INTO public.forum_posts(id,author_id,status) VALUES
+  ('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000002','approved');
+INSERT INTO public.forum_comments(id,post_id,author_id,status) VALUES
+  ('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000002','approved');
