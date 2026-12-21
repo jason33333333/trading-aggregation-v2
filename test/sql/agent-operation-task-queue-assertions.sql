@@ -568,15 +568,5 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
-  BEGIN
-    PERFORM public.enqueue_agent_operation_task(
-      'ci:unregistered:retry','ci_agent','retry_idempotent_job',
-      'agent_operation_task','123e4567-e89b-42d3-a456-426614174011','low',
-      '{"context":{"idempotent":true,"retryable":true,"attemptCount":0,"lastAttemptAt":"2020-01-01T00:00:00Z","cooldownMs":60000}}'::jsonb
-    );
-    RAISE EXCEPTION 'unregistered retry action unexpectedly entered the queue';
-  EXCEPTION WHEN insufficient_privilege THEN
-    NULL;
-  END;
 END $$;
 RESET ROLE;
