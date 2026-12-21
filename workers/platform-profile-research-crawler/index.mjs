@@ -937,7 +937,7 @@ async function scanRegafiInvestmentRegister(env,source) {
       try{
         const parsed=JSON.parse(body);
         detail=String(parsed?.message||parsed?.error||parsed?.error_code||"").slice(0,240);
-      }catch{detail=body.replace(/\\s+/g," ").slice(0,240);}
+      }catch{detail=body.replace(/\s+/g," ").slice(0,240);}
     }catch{}
     const authHint=response.status===401||response.status===403
       ?"; configure REGAFI_API_KEY as a Cloudflare Worker secret using an ACPR Open Data API key"
