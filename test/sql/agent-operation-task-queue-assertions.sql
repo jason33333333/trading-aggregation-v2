@@ -600,3 +600,15 @@ BEGIN
   IF v_count <> 0 THEN RAISE EXCEPTION 'non-staff user can read handler status projection'; END IF;
 END $$;
 RESET ROLE;
+
+
+DO $$
+DECLARE v_options text[];
+BEGIN
+  SELECT reloptions INTO v_options
+  FROM pg_class WHERE oid='public.agent_operation_task_summaries'::regclass;
+  IF NOT ('security_invoker=true'=ANY(v_options))
+     OR NOT ('security_barrier=true'=ANY(v_options)) THEN
+    RAISE EXCEPTION 'agent task summary view must preserve security invoker and barrier options, got %',v_options;
+  END IF;
+END $$;
