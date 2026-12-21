@@ -1911,6 +1911,54 @@ async function scanOfficialRegulatorSource(env,source,progress=async()=>{}){
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
     ok:true,candidates_received:candidatesReceived,candidates_added:candidatesAdded,public_platforms_added:publicPlatformsAdded,ai_status:aiStatus};
 }
+
+/**
+ * Run one explicitly selected, active and official-domain-verified regulator source.
+ * This discovers and stores evidence candidates; it does not verify an individual
+ * firm's current licence or change an existing platform's verification status.
+ */
+export async function scanSingleOfficialRegulatorSource(env, sourceKey, progress = async () => {}) {
+  if (!env?.SUPABASE_URL || !env?.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error("Missing Supabase configuration");
+  }
+  if (typeof sourceKey !== "string" || !/^[A-Z0-9_]{2,80}$/.test(sourceKey)) {
+    throw new Error("Invalid regulator source key");
+  }
+  const rows = await db(env,
+    "platform_regulatory_sources?source_key=eq." + encodeURIComponent(sourceKey) + "&limit=2"
+  );
+  if (!Array.isArray(rows) || rows.length !== 1) {
+    throw new Error("Regulator source was not found uniquely");
+  }
+  const source = rows[0];
+  if (source.source_status !== "active" || source.official_domain_verified !== true) {
+    throw new Error("Regulator source is not active and official-domain verified");
+  }
+  if (source.lookup_method === "manual_verification_required") {
+    throw new Error("Regulator source requires manual verification and cannot be scanned automatically");
+  }
+  const result = await withTimeout(
+    scanOfficialRegulatorSource(env, source, progress),
+    REGULATOR_SOURCE_TIMEOUT_MS,
+    "Regulator source " + sourceKey
+  );
+  if (!result || result.ok !== true) {
+    throw new Error("Regulator source scan did not complete successfully");
+  }
+  return {
+    source_key: source.source_key,
+    regulator_name: source.regulator_name,
+    jurisdiction: source.jurisdiction,
+    scan_status: "success",
+    candidates_received: Math.max(0, Number(result.candidates_received) || 0),
+    candidates_added: Math.max(0, Number(result.candidates_added) || 0),
+    public_unverified_profiles_added: Math.max(0, Number(result.public_platforms_added) || 0),
+    ai_status: typeof result.ai_status === "string" ? result.ai_status : null,
+    existing_platform_verification_changed: false,
+    licence_verification_claimed: false
+  };
+}
+
 async function scanOfficialRegulatorSources(env,sources,progress=async()=>false){
   const results=new Array(sources.length);
   let cursor=0;
