@@ -1943,6 +1943,9 @@ export async function scanSingleOfficialRegulatorSource(env, sourceKey, progress
     throw new Error("Regulator source was not found uniquely");
   }
   const source = validateOfficialRegulatorSourceRecord(rows[0]);
+  if (!shouldScanRegulatorSourceInWorker(source)) {
+    throw new Error("Regulator source is assigned to a dedicated ingestion workflow and cannot run in the queue Worker");
+  }
   const result = await withTimeout(
     scanOfficialRegulatorSource(env, source, progress),
     REGULATOR_SOURCE_TIMEOUT_MS,
