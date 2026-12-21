@@ -22,6 +22,7 @@ DECLARE
   v_public_source_task_id uuid;
   v_flag_task_id uuid;
   v_reply_task_id uuid;
+  v_reg_source_task_id uuid;
   v_status text;
 BEGIN
   v_result := public.enqueue_agent_operation_task(
@@ -57,6 +58,12 @@ BEGIN
     '{"idempotency_key":"ci:reply:post-010","recipient_user_id":"00000000-0000-0000-0000-000000000002","language":"en","subject":"A response to your post","body":"Thank you for raising this issue. Our staff will review the information and follow up."}'::jsonb
   );
   v_reply_task_id := (v_result->>'task_id')::uuid;
+
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-reg-source-1','ci_agent','verify_regulatory_source',
+    'regulatory_source','GB_FCA_REGISTER','low','{}'::jsonb
+  );
+  v_reg_source_task_id := (v_result->>'task_id')::uuid;
 
   -- The Worker handler creates a child task through this same guarded enqueue RPC.
   v_result := public.enqueue_agent_operation_task(
@@ -134,6 +141,11 @@ BEGIN
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_reply_task_id;
   IF v_status <> 'in_progress' THEN
     RAISE EXCEPTION 'registered draft_user_reply task should be claimed, got %', v_status;
+  END IF;
+
+  SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_reg_source_task_id;
+  IF v_status <> 'in_progress' THEN
+    RAISE EXCEPTION 'registered verify_regulatory_source task should be claimed, got %', v_status;
   END IF;
 
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_internal_task_id;
