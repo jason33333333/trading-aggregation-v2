@@ -48,14 +48,7 @@ async function countByStatus(env, fetchImpl) {
   const statuses = ["pending", "approved", "awaiting_approval", "in_progress", "completed", "failed", "cancelled"];
   const counts = {};
   for (const status of statuses) {
-    const response = await supabaseRequest(env,
-      "agent_operation_tasks?select=id&status=eq." + encodeURIComponent(status) + "&limit=1",
-      { method: "GET", fetchImpl, headers: { Prefer: "count=exact", Range: "0-0" } }
-    );
-    // The count is returned in Content-Range; this helper intentionally does not
-    // request or expose task payloads or user-submitted content.
-    void response;
-    // A minimal HEAD request below is more reliable than interpreting an empty body.
+    // A minimal HEAD request obtains an exact count without selecting task payloads.
     const url = supabaseUrl(env,
       "agent_operation_tasks?select=id&status=eq." + encodeURIComponent(status));
     const head = await fetchImpl(url, {
