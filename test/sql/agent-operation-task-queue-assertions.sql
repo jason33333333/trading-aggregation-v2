@@ -69,11 +69,17 @@ BEGIN
 END $$;
 
 RESET ROLE;
+-- Resolve the task ID with the service role, then pass only the UUID to the
+-- admin RPC. The authenticated admin never needs SELECT on the raw queue table.
+SET ROLE service_role;
+SELECT id AS approval_task_id
+FROM public.agent_operation_tasks
+WHERE idempotency_key='queue-runtime-approval-1' \\gset
+RESET ROLE;
 SET ROLE authenticated;
 SET request.jwt.claim.role = 'authenticated';
 SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
-SELECT public.approve_agent_operation_task(id)
-FROM public.agent_operation_tasks WHERE idempotency_key='queue-runtime-approval-1';
+SELECT public.approve_agent_operation_task(:'approval_task_id'::uuid);
 RESET ROLE;
 
 SET ROLE service_role;
