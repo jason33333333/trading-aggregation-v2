@@ -16,6 +16,7 @@ on:
       - "package-lock.json"
       - "scripts/wickline-browser-smoke.mjs"
       - "scripts/chart-proxy-e2e.mjs"
+      - "scripts/public-site-smoke-check.mjs"
       - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
 
