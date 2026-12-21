@@ -10,7 +10,7 @@ LANGUAGE sql STABLE
 AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 CREATE FUNCTION auth.role() RETURNS text
 LANGUAGE sql STABLE
-AS $ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $;
+AS $$ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $$;
 
 -- Supabase exposes auth.uid()/auth.role() to API roles through auth schema grants.
 GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
