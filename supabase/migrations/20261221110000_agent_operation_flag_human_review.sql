@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.agent_moderation_flags (
   status text NOT NULL DEFAULT 'pending',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  reviewed_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  reviewed_by uuid REFERENCES auth.users(id) ON DELETE RESTRICT,
   reviewed_at timestamptz,
   resolution_note text,
   CONSTRAINT agent_moderation_flags_target_type_check
@@ -71,9 +71,12 @@ BEGIN
      OR p_target_id IS NULL OR p_target_id !~ '^[a-zA-Z0-9:_-]{1,180}$'
      OR p_reason_code IS NULL OR p_reason_code NOT IN ('suspected_spam','harassment','personal_data','fraud_claim','legal_risk','evidence_check','other')
      OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 1000
-     OR p_evidence_urls IS NULL OR jsonb_typeof(p_evidence_urls) <> 'array'
-     OR jsonb_array_length(p_evidence_urls) > 10 THEN
+     OR p_evidence_urls IS NULL OR jsonb_typeof(p_evidence_urls) <> 'array' THEN
     RAISE EXCEPTION USING errcode='22023', message='Invalid agent moderation flag envelope';
+  END IF;
+
+  IF jsonb_array_length(p_evidence_urls) > 10 THEN
+    RAISE EXCEPTION USING errcode='22023', message='At most 10 evidence URLs are permitted';
   END IF;
 
   FOR v_url IN SELECT value FROM jsonb_array_elements_text(p_evidence_urls)
@@ -147,7 +150,7 @@ BEGIN
   IF v_actor IS NULL OR NOT public.is_staff() THEN
     RAISE EXCEPTION USING errcode='42501', message='Only active staff may resolve agent moderation flags';
   END IF;
-  IF p_decision NOT IN ('resolved','dismissed')
+  IF p_decision IS NULL OR p_decision NOT IN ('resolved','dismissed')
      OR length(coalesce(p_resolution_note,'')) > 2000 THEN
     RAISE EXCEPTION USING errcode='22023', message='Invalid moderation flag resolution';
   END IF;
