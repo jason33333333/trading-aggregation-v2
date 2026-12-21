@@ -855,3 +855,30 @@ test("single regulator scan accepts only active, official-domain-verified, autom
     assert.throws(() => validateOfficialRegulatorSourceRecord(invalid), /not eligible/);
   }
 });
+
+
+test("REGAFI API key is sent only as a trimmed Apikey authorization header", async () => {
+  const { buildRegafiApiHeaders } = await import("../workers/platform-profile-research-crawler/index.mjs");
+  const withoutKey = buildRegafiApiHeaders(undefined);
+  assert.equal(withoutKey.Accept, "application/json");
+  assert.equal(withoutKey.Authorization, undefined);
+  const withKey = buildRegafiApiHeaders("  test-secret-value  ");
+  assert.equal(withKey.Authorization, "Apikey test-secret-value");
+});
+
+test("REGAFI upstream diagnostics expose bounded errors without leaking the API key", async () => {
+  const { formatRegafiApiHttpError } = await import("../workers/platform-profile-research-crawler/index.mjs");
+  const badRequest = formatRegafiApiHttpError(400, JSON.stringify({ message: "Unknown field: old_column" }));
+  assert.match(badRequest, /HTTP 400/);
+  assert.match(badRequest, /Unknown field: old_column/);
+  assert.doesNotMatch(badRequest, /REGAFI_API_KEY/);
+  const unauthorized = formatRegafiApiHttpError(401, JSON.stringify({ error: "invalid test-secret-value" }), "test-secret-value");
+  assert.match(unauthorized, /HTTP 401/);
+  assert.match(unauthorized, /configure REGAFI_API_KEY/);
+  assert.doesNotMatch(unauthorized, /test-secret-value/);
+  const forbidden = formatRegafiApiHttpError(403, "forbidden");
+  assert.match(forbidden, /configure REGAFI_API_KEY/);
+  const serverError = formatRegafiApiHttpError(500, "  upstream   unavailable  ");
+  assert.match(serverError, /upstream unavailable/);
+  assert.doesNotMatch(serverError, /configure REGAFI_API_KEY/);
+});
