@@ -71,7 +71,7 @@ export default async function AgentOperationsPage({
         {(tasks ?? []).map((task) => {
           const handler = handlerByAction.get(task.action);
           const handlerEnabled = handler?.enabled === true;
-          const canApprove = task.status === "awaiting_approval" && task.requires_approval && handlerEnabled;
+          const canApprove = task.status === "awaiting_approval" && task.requires_approval && handlerEnabled && handler?.requires_approval === true;
           const canCancel = ["awaiting_approval", "approved", "pending"].includes(task.status);
           return (
             <article className="card" key={task.id}>
