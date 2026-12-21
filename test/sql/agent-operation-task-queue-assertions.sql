@@ -94,6 +94,7 @@ BEGIN
       AND environment IS DISTINCT FROM 'unknown'
   ) THEN
     RAISE EXCEPTION 'queue audit event must not be mislabeled as production outside production';
+
   END IF;
 END $;
 -- Resolve the task ID with the service role, then pass only the UUID to the
