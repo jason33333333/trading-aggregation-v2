@@ -22,7 +22,9 @@ test("agent task queue stores durable idempotency, lease, approval and bounded r
 });
 
 test("agent task payload is not readable by anon/authenticated or staff summaries", () => {
-  assert.match(migration, /REVOKE ALL ON TABLE public\.agent_operation_tasks FROM PUBLIC, anon, authenticated/);
+  assert.match(migration, /REVOKE ALL ON TABLE public\.agent_operation_tasks FROM PUBLIC, anon, authenticated, service_role/);
+  assert.match(migration, /GRANT SELECT ON TABLE public\.agent_operation_tasks TO service_role/);
+  assert.doesNotMatch(migration, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.agent_operation_tasks TO service_role/);
   const view = migration.match(/CREATE OR REPLACE VIEW public\.agent_operation_task_summaries[\s\S]*?WHERE public\.is_staff\(\);/)?.[0] || "";
   assert.ok(view, "staff-only summary view must exist");
   assert.doesNotMatch(view, /\b(payload|result_summary)\b/i, "raw payload and free-form result summary must not appear in staff summary view");
