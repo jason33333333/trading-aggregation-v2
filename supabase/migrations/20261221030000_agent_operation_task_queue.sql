@@ -241,7 +241,9 @@ BEGIN
     IF v_task.agent_key IS DISTINCT FROM p_agent_key
        OR v_task.action IS DISTINCT FROM v_action
        OR v_task.target_type IS DISTINCT FROM nullif(left(btrim(coalesce(p_target_type,'')),80),'')
-       OR v_task.target_id IS DISTINCT FROM nullif(left(btrim(coalesce(p_target_id,'')),180),'') THEN
+       OR v_task.target_id IS DISTINCT FROM nullif(left(btrim(coalesce(p_target_id,'')),180),'')
+       OR v_task.risk_level IS DISTINCT FROM v_risk
+       OR v_task.payload IS DISTINCT FROM v_payload THEN
       RAISE EXCEPTION USING errcode='23505', message='Idempotency key was already used for a different task';
     END IF;
     RETURN jsonb_build_object(
