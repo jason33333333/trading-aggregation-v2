@@ -191,21 +191,23 @@ SELECT (public.enqueue_agent_operation_task(
   'queue-runtime-nonadmin-cancel-1','ci_agent','publish_exposure',
   NULL,NULL,'high','{"content":"held for approval"}'::jsonb
 )->>'task_id') AS nonadmin_cancel_task_id \\gset
+SELECT set_config('test.nonadmin_approval_task_id', :'nonadmin_approval_task_id', false);
+SELECT set_config('test.nonadmin_cancel_task_id', :'nonadmin_cancel_task_id', false);
 RESET ROLE;
 
 SET ROLE authenticated;
 SET request.jwt.claim.role = 'authenticated';
 SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
-DO $$
+DO $
 BEGIN
   BEGIN
-    PERFORM public.approve_agent_operation_task(:'nonadmin_approval_task_id'::uuid);
+    PERFORM public.approve_agent_operation_task(current_setting('test.nonadmin_approval_task_id')::uuid);
     RAISE EXCEPTION 'non-admin unexpectedly approved a task';
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
   BEGIN
-    PERFORM public.cancel_agent_operation_task(:'nonadmin_cancel_task_id'::uuid);
+    PERFORM public.cancel_agent_operation_task(current_setting('test.nonadmin_cancel_task_id')::uuid);
     RAISE EXCEPTION 'non-admin unexpectedly cancelled a task';
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
