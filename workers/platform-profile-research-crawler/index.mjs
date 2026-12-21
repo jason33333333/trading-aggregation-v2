@@ -121,6 +121,11 @@ export function shouldScanRegulatorSourceInWorker(source) {
   const githubActionsOnlySourceKeys = new Set([
     "SE_FI_COMPANY_REGISTER",
     "CH_FINMA_REGISTER",
+    // The dedicated GitHub Actions importer parses these bulk PDF/TXT snapshots.
+    // The generic Worker HTML crawler cannot parse them and would repeatedly
+    // mark them failed (PDF) or run AI extraction against a listing page (SEC).
+    "IE_CBI_REGISTERS",
+    "US_SEC_ACTIVE_BROKER_DEALERS",
   ]);
   return source?.lookup_method !== "asic_afs_licensee_tsv" &&
     !githubActionsOnlySourceKeys.has(source?.source_key);
