@@ -10,7 +10,7 @@ async function runApproval(formData: FormData) {
   const { data: { user } } = await db.auth.getUser();
   if (!user) redirect("/login");
   const { data: profile } = await db.from("profiles").select("role,account_status").eq("id", user.id).maybeSingle();
-  if (!profile || !["admin", "moderator"].includes(profile.role) || profile.account_status !== "active") redirect("/forum");
+  if (!profile || profile.role !== "admin" || profile.account_status !== "active") redirect("/forum");
   const { error } = await db.rpc("approve_agent_operation_task", { p_task_id: taskId });
   revalidatePath("/admin/agent-operations");
   redirect("/admin/agent-operations?result=" + (error ? "error" : "success"));
