@@ -94,7 +94,7 @@ AS
 SELECT
   id, agent_key, action, target_type, target_id, risk_level, status,
   policy_reason, requires_approval, retryable, attempt_count, max_attempts,
-  next_attempt_at, lease_until, result_summary, error_code,
+  next_attempt_at, lease_until, error_code,
   approved_by, approved_at, created_at, updated_at, completed_at
 FROM public.agent_operation_tasks
 WHERE public.is_staff();
@@ -234,6 +234,12 @@ BEGIN
     v_policy_reason := 'high_risk_requires_human_approval';
   END IF;
 
+  -- Approval-gated tasks never auto-retry: each subsequent attempt needs a new review.
+  IF v_requires_approval THEN
+    v_retryable := false;
+    v_max_attempts := 1;
+  END IF;
+
   v_status := CASE WHEN v_requires_approval THEN 'awaiting_approval' ELSE 'pending' END;
 
   INSERT INTO public.agent_operation_tasks (
@@ -274,7 +280,7 @@ BEGIN
     'agent.operation_task.enqueued', 'agent', 'agent_operation_queue', 'enqueue',
     'agent_operation_task', v_task.id::text,
     CASE WHEN v_requires_approval THEN 'partial' ELSE 'started' END,
-    'production',
+    coalesce(nullif(current_setting('app.environment', true), ''), 'unknown'),
     jsonb_build_object(
       'agent_key', p_agent_key, 'action', v_action, 'risk_level', v_risk,
       'requires_approval', v_requires_approval, 'policy_reason', v_policy_reason
@@ -324,7 +330,7 @@ BEGIN
       status, environment, error_code, metadata
     ) VALUES (
       'agent.operation_task.failure', 'agent', 'agent_operation_queue', 'lease_expired',
-      'agent_operation_task', v_expired.id::text, 'failure', 'production',
+      'agent_operation_task', v_expired.id::text, 'failure', coalesce(nullif(current_setting('app.environment', true), ''), 'unknown'),
       'lease_expired_retry_exhausted',
       jsonb_build_object('agent_key',v_expired.agent_key,'action',v_expired.action)
     );
@@ -344,7 +350,7 @@ BEGIN
       status, environment, error_code, metadata
     ) VALUES (
       'agent.operation_task.retry_scheduled', 'agent', 'agent_operation_queue', 'lease_expired_retry',
-      'agent_operation_task', v_expired.id::text, 'partial', 'production',
+      'agent_operation_task', v_expired.id::text, 'partial', coalesce(nullif(current_setting('app.environment', true), ''), 'unknown'),
       'lease_expired_retry_scheduled',
       jsonb_build_object('agent_key',v_expired.agent_key,'action',v_expired.action,'attempt_count',v_expired.attempt_count)
     );
@@ -379,7 +385,7 @@ BEGIN
     )
     SELECT
       'agent.operation_task.claimed', 'agent', 'agent_operation_queue', 'claim',
-      'agent_operation_task', claimed.id::text, 'started', 'production',
+      'agent_operation_task', claimed.id::text, 'started', coalesce(nullif(current_setting('app.environment', true), ''), 'unknown'),
       jsonb_build_object(
         'agent_key',claimed.agent_key,'action',claimed.action,
         'attempt_count',claimed.attempt_count,'requires_approval',claimed.requires_approval
@@ -424,7 +430,7 @@ BEGIN
     status, environment, metadata
   ) VALUES (
     'agent.operation_task.completed', 'agent', 'agent_operation_queue', 'complete',
-    'agent_operation_task', v_task.id::text, 'success', 'production',
+    'agent_operation_task', v_task.id::text, 'success', coalesce(nullif(current_setting('app.environment', true), ''), 'unknown'),
     jsonb_build_object('agent_key',v_task.agent_key,'action',v_task.action,'attempt_count',v_task.attempt_count)
   );
   RETURN true;
@@ -478,7 +484,7 @@ BEGIN
     CASE WHEN v_requeued THEN 'agent.operation_task.retry_scheduled' ELSE 'agent.operation_task.failure' END,
     'agent', 'agent_operation_queue', CASE WHEN v_requeued THEN 'retry_schedule' ELSE 'fail' END,
     'agent_operation_task', v_task.id::text,
-    CASE WHEN v_requeued THEN 'partial' ELSE 'failure' END, 'production', p_error_code,
+    CASE WHEN v_requeued THEN 'partial' ELSE 'failure' END, coalesce(nullif(current_setting('app.environment', true), ''), 'unknown'), p_error_code,
     jsonb_build_object('agent_key',v_task.agent_key,'action',v_task.action,'attempt_count',v_task.attempt_count)
   );
   RETURN jsonb_build_object('task_id',v_task.id,'status',v_task.status,'retry_scheduled',v_requeued);
@@ -513,7 +519,7 @@ BEGIN
     status, environment, metadata
   ) VALUES (
     'agent.operation_task.approved', v_actor, 'admin', 'agent_operation_queue', 'approve',
-    'agent_operation_task', v_task.id::text, 'success', 'production',
+    'agent_operation_task', v_task.id::text, 'success', coalesce(nullif(current_setting('app.environment', true), ''), 'unknown'),
     jsonb_build_object('agent_key',v_task.agent_key,'action',v_task.action,'risk_level',v_task.risk_level)
   );
   RETURN true;
@@ -548,7 +554,7 @@ BEGIN
     status, environment, metadata
   ) VALUES (
     'agent.operation_task.cancelled', v_actor, 'admin', 'agent_operation_queue', 'cancel',
-    'agent_operation_task', v_task.id::text, 'success', 'production',
+    'agent_operation_task', v_task.id::text, 'success', coalesce(nullif(current_setting('app.environment', true), ''), 'unknown'),
     jsonb_build_object('agent_key',v_task.agent_key,'action',v_task.action)
   );
   RETURN true;
