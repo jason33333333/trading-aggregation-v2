@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS public.agent_operation_tasks (
   lease_until timestamptz,
   result_summary text,
   error_code text,
-  approved_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  approved_by uuid REFERENCES auth.users(id) ON DELETE RESTRICT,
   approved_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -51,14 +51,21 @@ CREATE TABLE IF NOT EXISTS public.agent_operation_tasks (
     CHECK ((lease_owner IS NULL AND lease_until IS NULL) OR
            (lease_owner IS NOT NULL AND lease_until IS NOT NULL)),
   CONSTRAINT agent_operation_tasks_approval_check
-    CHECK ((status <> 'awaiting_approval' AND approved_at IS NULL AND approved_by IS NULL)
-       OR (status = 'awaiting_approval' AND requires_approval = true)
-       OR (status IN ('approved','in_progress','completed','failed')
-           AND (requires_approval = false OR (approved_at IS NOT NULL AND approved_by IS NOT NULL)))
-       OR (status = 'cancelled' AND (
-           (approved_at IS NULL AND approved_by IS NULL)
-           OR (approved_at IS NOT NULL AND approved_by IS NOT NULL)
-       )),
+    CHECK (
+      (status = 'pending' AND requires_approval = false
+       AND approved_at IS NULL AND approved_by IS NULL)
+      OR (status = 'awaiting_approval' AND requires_approval = true
+          AND approved_at IS NULL AND approved_by IS NULL)
+      OR (status = 'approved' AND requires_approval = true
+          AND approved_at IS NOT NULL AND approved_by IS NOT NULL)
+      OR (status IN ('in_progress','completed','failed')
+          AND (requires_approval = false OR
+               (approved_at IS NOT NULL AND approved_by IS NOT NULL)))
+      OR (status = 'cancelled' AND (
+          (approved_at IS NULL AND approved_by IS NULL)
+          OR (approved_at IS NOT NULL AND approved_by IS NOT NULL)
+      ))
+    ),
   CONSTRAINT agent_operation_tasks_completion_check
     CHECK ((status = 'completed' AND completed_at IS NOT NULL)
        OR (status <> 'completed' AND completed_at IS NULL))
