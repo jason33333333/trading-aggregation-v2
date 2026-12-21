@@ -1946,6 +1946,9 @@ export async function scanSingleOfficialRegulatorSource(env, sourceKey, progress
   if (!shouldScanRegulatorSourceInWorker(source)) {
     throw new Error("Regulator source is assigned to a dedicated ingestion workflow and cannot run in the queue Worker");
   }
+  if (!selectDueRegulatorSources([source]).length) {
+    throw new Error("Regulator source is not due for another scan or is in its failure cooldown");
+  }
   const result = await withTimeout(
     scanOfficialRegulatorSource(env, source, progress),
     REGULATOR_SOURCE_TIMEOUT_MS,
