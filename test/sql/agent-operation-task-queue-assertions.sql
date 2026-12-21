@@ -16,6 +16,7 @@ DECLARE
   v_logs_task_id uuid;
   v_internal_task_id uuid;
   v_public_source_task_id uuid;
+  v_flag_task_id uuid;
   v_status text;
 BEGIN
   v_result := public.enqueue_agent_operation_task(
@@ -36,6 +37,13 @@ BEGIN
     'queue-runtime-read-public-source-1','ci_agent','read_public_source',NULL,NULL,'low','{}'::jsonb
   );
   v_public_source_task_id := (v_result->>'task_id')::uuid;
+
+  -- Human review flags are claimable, but the handler only creates a pending flag.
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-human-review-flag-1','ci_agent','flag_for_human_review','post','post-flag-001','low',
+    '{"idempotency_key":"ci:flag:post-001","reason_code":"evidence_check","reason":"Evidence needs staff verification."}'::jsonb
+  );
+  v_flag_task_id := (v_result->>'task_id')::uuid;
 
   -- The Worker handler creates a child task through this same guarded enqueue RPC.
   v_result := public.enqueue_agent_operation_task(
@@ -103,6 +111,11 @@ BEGIN
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_public_source_task_id;
   IF v_status <> 'in_progress' THEN
     RAISE EXCEPTION 'registered read_public_source task should be claimed, got %', v_status;
+  END IF;
+
+  SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_flag_task_id;
+  IF v_status <> 'in_progress' THEN
+    RAISE EXCEPTION 'registered flag_for_human_review task should be claimed, got %', v_status;
   END IF;
 
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_internal_task_id;
@@ -292,3 +305,91 @@ BEGIN
   END IF;
 END $$;
 RESET ROLE;
+
+
+-- Agent creates an idempotent pending flag; it cannot resolve it.
+SET ROLE service_role;
+SET request.jwt.claim.role = 'service_role';
+SELECT (public.create_agent_moderation_flag(
+  'ci:human-review:post-001','forum_agent','post','post-001',
+  'evidence_check','Please verify the submitted evidence.',
+  '["https://www.fca.org.uk/register"]'::jsonb
+)->>'flag_id') AS human_flag_id \gset
+SELECT set_config('test.human_flag_id', :'human_flag_id', false);
+DO $$
+DECLARE v_result jsonb;
+BEGIN
+  v_result := public.create_agent_moderation_flag(
+    'ci:human-review:post-001','forum_agent','post','post-001',
+    'evidence_check','Please verify the submitted evidence.',
+    '["https://www.fca.org.uk/register"]'::jsonb
+  );
+  IF v_result->>'deduplicated' <> 'true' THEN
+    RAISE EXCEPTION 'same idempotency key should deduplicate';
+  END IF;
+  BEGIN
+    PERFORM public.create_agent_moderation_flag(
+      'ci:human-review:post-001','forum_agent','post','post-001',
+      'legal_risk','different content',
+      '["https://www.fca.org.uk/register"]'::jsonb
+    );
+    RAISE EXCEPTION 'idempotency key reuse with different content unexpectedly succeeded';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+END $$;
+RESET ROLE;
+
+-- Non-staff users cannot see or resolve the queue.
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count FROM public.agent_moderation_flags;
+  IF v_count <> 0 THEN RAISE EXCEPTION 'non-staff user can read agent moderation flags'; END IF;
+  BEGIN
+    PERFORM public.resolve_agent_moderation_flag(
+      current_setting('test.human_flag_id')::uuid,'resolved','not allowed'
+    );
+    RAISE EXCEPTION 'non-staff user unexpectedly resolved a moderation flag';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $$;
+RESET ROLE;
+
+-- An active administrator resolves the flag; the update, moderation action,
+-- and audit event are part of one database transaction.
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+SELECT public.resolve_agent_moderation_flag(
+  current_setting('test.human_flag_id')::uuid,'resolved','Evidence checked by staff.'
+);
+RESET ROLE;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.agent_moderation_flags
+    WHERE id=current_setting('test.human_flag_id')::uuid
+      AND status='resolved'
+      AND reviewed_by='00000000-0000-0000-0000-000000000001'::uuid
+  ) THEN RAISE EXCEPTION 'staff resolution was not persisted'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.moderation_actions
+    WHERE moderator_id='00000000-0000-0000-0000-000000000001'::uuid
+      AND target_type='agent_flag'
+      AND action='resolve_report'
+  ) THEN RAISE EXCEPTION 'moderation action audit was not persisted'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.audit_events
+    WHERE event_type='agent.moderation_flag.created'
+  ) THEN RAISE EXCEPTION 'agent flag creation audit event missing'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.audit_events
+    WHERE event_type='agent.moderation_flag.resolved'
+  ) THEN RAISE EXCEPTION 'staff flag resolution audit event missing'; END IF;
+END $$;
