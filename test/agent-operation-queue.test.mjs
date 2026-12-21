@@ -207,7 +207,8 @@ test("queue cycle claims a bounded batch and completes each claimed task", async
   assert.equal(calls[0].body.p_lease_seconds, 90);
 });
 
-\ntest("read_public_source returns only active verified source metadata", async () => {
+
+test("read_public_source returns only active verified source metadata", async () => {
   let requested;
   const fetchImpl = async (url, init) => {
     requested = { url: new URL(url), init };
