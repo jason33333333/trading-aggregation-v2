@@ -587,7 +587,17 @@ BEGIN
   IF v_count <> 6 THEN
     RAISE EXCEPTION 'staff handler summary projection missing enabled actions, got %',v_count;
   END IF;
-END $$;
+  SELECT count(*) INTO v_count FROM public.agent_operation_task_summaries;
+  IF v_count < 1 THEN
+    RAISE EXCEPTION 'active staff cannot read the security-invoker task summary view';
+  END IF;
+  BEGIN
+    PERFORM payload FROM public.agent_operation_tasks LIMIT 1;
+    RAISE EXCEPTION 'staff can read raw task payload through base table';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $;
 RESET ROLE;
 
 SET ROLE authenticated;
