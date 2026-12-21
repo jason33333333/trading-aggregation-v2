@@ -37,7 +37,10 @@ test("enqueue policy is default-deny and high-impact actions require human appro
   assert.match(migration, /exact_duplicate_spam_payload/);
   assert.match(migration, /v_context->>'idempotent' = 'true'/);
   assert.match(migration, /v_context->>'retryable' = 'true'/);
-  assert.match(migration, /v_cooldown_elapsed/);
+  assert.match(migration, /v_cooldown_elapsed boolean := false/);
+  assert.match(migration, /v_attempts integer := 2/);
+  assert.match(migration, /nullif\(v_context->>'attemptCount',''\) IS NULL THEN[\s\S]*?v_attempts := 2/);
+  assert.match(migration, /nullif\(v_context->>'lastAttemptAt',''\) IS NOT NULL THEN/);
   assert.match(migration, /greatest\(60000,least\(86400000,v_cooldown_ms\)\)/);
 });
 
