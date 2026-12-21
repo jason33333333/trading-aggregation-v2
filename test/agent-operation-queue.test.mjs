@@ -206,3 +206,46 @@ test("queue cycle claims a bounded batch and completes each claimed task", async
   assert.equal(calls[0].body.p_limit, 2);
   assert.equal(calls[0].body.p_lease_seconds, 90);
 });
+
+\ntest("read_public_source returns only active verified source metadata", async () => {
+  let requested;
+  const fetchImpl = async (url, init) => {
+    requested = { url: new URL(url), init };
+    return response(JSON.stringify([{
+      source_key: "FCA_NEWS", name: "FCA News", name_en: "Financial Conduct Authority — News",
+      source_type: "regulator", country_code: "GB", website_url: "https://www.fca.org.uk/news",
+      feed_url: "https://www.fca.org.uk/news/rss.xml", verification_status: "verified", status: "active",
+      last_checked_at: "2026-12-21T07:00:00Z", last_success_at: "2026-12-21T07:00:00Z",
+      verification_evidence_url: "https://www.fca.org.uk/what-we-publish",
+      allowed_hosts: ["fca.org.uk"], access_notes: "internal", last_validation_error: "private"
+    }]));
+  };
+  const result = await handleQueueTask({
+    id: "task-public-source-1", action: "read_public_source",
+    payload: { limit: 5, source_type: "regulator", country_code: "GB" }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.equal(requested.url.pathname, "/rest/v1/information_sources");
+  assert.equal(requested.url.searchParams.get("status"), "eq.active");
+  assert.equal(requested.url.searchParams.get("verification_status"), "eq.verified");
+  assert.equal(requested.url.searchParams.get("source_type"), "eq.regulator");
+  assert.equal(requested.url.searchParams.get("country_code"), "eq.GB");
+  assert.doesNotMatch(requested.url.searchParams.get("select"), /allowed_hosts|access_notes|last_validation_error/);
+  assert.match(result.summary, /FCA_NEWS/);
+  assert.doesNotMatch(result.summary, /internal|private|allowed_hosts/);
+});
+
+test("read_public_source rejects unsafe filters and extra fields before network access", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; throw new Error("must not fetch"); };
+  for (const payload of [
+    { limit: 1000 }, { source_key: "FCA_NEWS,select=*" },
+    { source_type: "regulator&select=*" }, { country_code: "GB,US" }, { url: "https://attacker.invalid" }
+  ]) {
+    await assert.rejects(
+      handleQueueTask({ id: "task-public-source-2", action: "read_public_source", payload }, env, fetchImpl),
+      /read_public_source/
+    );
+  }
+  assert.equal(calls, 0);
+});
