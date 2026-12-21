@@ -265,8 +265,8 @@ BEGIN
     RAISE EXCEPTION USING errcode='42501', message='Service role is required to claim agent tasks';
   END IF;
   IF p_worker_id IS NULL OR length(btrim(p_worker_id)) NOT BETWEEN 1 AND 120
-     OR p_limit NOT BETWEEN 1 AND 20
-     OR p_lease_seconds NOT BETWEEN 30 AND 600 THEN
+     OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 20
+     OR p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 600 THEN
     RAISE EXCEPTION USING errcode='22023', message='Invalid worker lease parameters';
   END IF;
 
