@@ -3,7 +3,7 @@ import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
 const MAX_SUMMARY_LENGTH = 1000;
-const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "flag_for_human_review", "create_internal_task"]);
+const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "flag_for_human_review", "draft_user_reply", "create_internal_task"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -253,6 +253,74 @@ async function flagForHumanReview(task, env, fetchImpl) {
   };
 }
 
+
+function parseDraftReplyPayload(task) {
+  const input = task.payload && typeof task.payload === "object" && !Array.isArray(task.payload) ? task.payload : {};
+  const allowed = new Set(["idempotency_key", "recipient_user_id", "language", "subject", "body", "context_summary", "source_urls"]);
+  if (Object.keys(input).some(key => !allowed.has(key))) throw new Error("draft_user_reply payload contains unsupported fields");
+  if (typeof input.idempotency_key !== "string" || !/^[a-zA-Z0-9:_-]{8,180}$/.test(input.idempotency_key)) {
+    throw new Error("draft_user_reply idempotency_key is invalid");
+  }
+  if (typeof input.recipient_user_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.recipient_user_id)) {
+    throw new Error("draft_user_reply recipient_user_id is invalid");
+  }
+  if (!["forum_post", "forum_comment"].includes(task.target_type)
+    || typeof task.target_id !== "string"
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(task.target_id)) {
+    throw new Error("draft_user_reply target must be a forum post or comment UUID");
+  }
+  if (!["zh", "en"].includes(input.language)) throw new Error("draft_user_reply language must be zh or en");
+  if (typeof input.subject !== "string" || input.subject.trim().length < 3 || input.subject.length > 200) {
+    throw new Error("draft_user_reply subject must contain 3 to 200 characters");
+  }
+  if (typeof input.body !== "string" || input.body.trim().length < 10 || input.body.length > 8000) {
+    throw new Error("draft_user_reply body must contain 10 to 8000 characters");
+  }
+  const contextSummary = input.context_summary === undefined ? "" : input.context_summary;
+  if (typeof contextSummary !== "string" || contextSummary.length > 2000) {
+    throw new Error("draft_user_reply context_summary is invalid");
+  }
+  const sourceUrls = input.source_urls === undefined ? [] : input.source_urls;
+  if (!Array.isArray(sourceUrls) || sourceUrls.length > 10 || sourceUrls.some(value => {
+    if (typeof value !== "string" || value.length > 500) return true;
+    try { const url = new URL(value); return url.protocol !== "https:" || Boolean(url.username || url.password); }
+    catch { return true; }
+  })) throw new Error("draft_user_reply source_urls must be up to 10 HTTPS URLs");
+  if (typeof task.agent_key !== "string" || !/^[a-z][a-z0-9_-]{1,79}$/.test(task.agent_key)) {
+    throw new Error("draft_user_reply agent identity is invalid");
+  }
+  return {
+    idempotencyKey: input.idempotency_key, agentKey: task.agent_key,
+    targetType: task.target_type, targetId: task.target_id,
+    recipientUserId: input.recipient_user_id, language: input.language,
+    subject: input.subject.trim(), body: input.body.trim(),
+    contextSummary, sourceUrls
+  };
+}
+
+async function draftUserReply(task, env, fetchImpl) {
+  const draft = parseDraftReplyPayload(task);
+  const result = await rpc(env, "create_agent_reply_draft", {
+    p_idempotency_key: draft.idempotencyKey,
+    p_agent_key: draft.agentKey,
+    p_target_type: draft.targetType,
+    p_target_id: draft.targetId,
+    p_recipient_user_id: draft.recipientUserId,
+    p_language: draft.language,
+    p_subject: draft.subject,
+    p_body: draft.body,
+    p_context_summary: draft.contextSummary,
+    p_source_urls: draft.sourceUrls
+  }, fetchImpl);
+  if (!result || typeof result !== "object" || typeof result.draft_id !== "string" || typeof result.status !== "string") {
+    throw new Error("Reply draft RPC returned an invalid response");
+  }
+  return {
+    completed: true,
+    summary: JSON.stringify({ draft_id: result.draft_id, status: result.status, deduplicated: result.deduplicated === true })
+  };
+}
+
 function parseInternalTaskPayload(payload, parentAgentKey) {
   const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
   const allowed = new Set(["idempotency_key", "action", "target_type", "target_id", "payload"]);
@@ -366,7 +434,7 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
     return readPublicSources(task, env, fetchImpl);
   }
 
-  if (task.action === "flag_for_human_review") {
+  if (task.action === "draft_user_reply") {\n    return draftUserReply(task, env, fetchImpl);\n  }\n\n  if (task.action === "flag_for_human_review") {
     return flagForHumanReview(task, env, fetchImpl);
   }
 
