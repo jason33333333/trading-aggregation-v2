@@ -55,7 +55,7 @@ CREATE OR REPLACE FUNCTION private.create_agent_moderation_flag(
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path TO 'pg_catalog','public','auth','private'
+SET search_path = ''
 AS $function$
 DECLARE
   v_flag public.agent_moderation_flags%ROWTYPE;
@@ -138,7 +138,7 @@ CREATE OR REPLACE FUNCTION private.resolve_agent_moderation_flag(
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path TO 'pg_catalog','public','auth','private'
+SET search_path = ''
 AS $function$
 DECLARE
   v_actor uuid := auth.uid();
