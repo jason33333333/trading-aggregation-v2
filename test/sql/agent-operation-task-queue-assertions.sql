@@ -143,7 +143,11 @@ DECLARE v_count integer;
 BEGIN
   SELECT count(*) INTO v_count FROM public.agent_operation_task_summaries;
   IF v_count < 3 THEN RAISE EXCEPTION 'active admin cannot see task summaries'; END IF;
-  IF EXISTS (SELECT 1 FROM public.agent_operation_task_summaries WHERE result_summary IS NOT NULL) THEN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='agent_operation_task_summaries'
+      AND column_name='result_summary'
+  ) THEN
     RAISE EXCEPTION 'free-form result summaries must not be exposed to staff';
   END IF;
 END $$;
