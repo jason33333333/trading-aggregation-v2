@@ -366,8 +366,9 @@ function parseRetryJobPayload(task) {
     || context.idempotent !== true || context.retryable !== true
     || !Number.isInteger(context.attemptCount) || context.attemptCount < 0 || context.attemptCount > 1
     || typeof context.lastAttemptAt !== "string" || !Number.isFinite(Date.parse(context.lastAttemptAt))
-    || !Number.isInteger(context.cooldownMs) || context.cooldownMs < 60000 || context.cooldownMs > 86400000) {
-    throw new Error("retry_idempotent_job requires a bounded idempotent retry envelope");
+    || !Number.isInteger(context.cooldownMs) || context.cooldownMs < 60000 || context.cooldownMs > 86400000
+    || Date.now() - Date.parse(context.lastAttemptAt) < context.cooldownMs) {
+    throw new Error("retry_idempotent_job requires a bounded idempotent retry envelope after cooldown");
   }
   if (task.target_type !== "regulatory_source" || typeof task.target_id !== "string"
     || !/^[A-Z0-9_]{2,80}$/.test(task.target_id)) {
