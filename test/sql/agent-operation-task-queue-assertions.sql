@@ -1,0 +1,139 @@
+-- Runtime checks against a real PostgreSQL server, not regex-only migration tests.
+INSERT INTO auth.users(id) VALUES
+  ('00000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-000000000002');
+INSERT INTO public.profiles(id, role, account_status) VALUES
+  ('00000000-0000-0000-0000-000000000001','admin','active'),
+  ('00000000-0000-0000-0000-000000000002','member','active');
+
+SET ROLE service_role;
+SET request.jwt.claim.role = 'service_role';
+
+DO $$
+DECLARE
+  v_result jsonb;
+  v_task_id uuid;
+  v_status text;
+BEGIN
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-safe-1','ci_agent','read_health',NULL,NULL,'low','{"safe":true}'::jsonb
+  );
+  v_task_id := (v_result->>'task_id')::uuid;
+  SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_task_id;
+  IF v_status <> 'pending' THEN RAISE EXCEPTION 'safe task should be pending, got %', v_status; END IF;
+
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-approval-1','ci_agent','publish_content',NULL,NULL,'high','{"content":"test"}'::jsonb
+  );
+  SELECT status INTO v_status FROM public.agent_operation_tasks
+  WHERE id=(v_result->>'task_id')::uuid;
+  IF v_status <> 'awaiting_approval' THEN
+    RAISE EXCEPTION 'high-impact task must await approval, got %', v_status;
+  END IF;
+
+  BEGIN
+    PERFORM public.enqueue_agent_operation_task(
+      'queue-runtime-unknown-1','ci_agent','unknown_action',NULL,NULL,'low','{}'::jsonb
+    );
+    RAISE EXCEPTION 'unknown action was unexpectedly accepted';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO public.agent_operation_tasks(
+      idempotency_key,agent_key,action,risk_level,status,payload,policy_reason,
+      requires_approval,retryable,attempt_count,max_attempts
+    ) VALUES (
+      'queue-runtime-bypass-1','ci_agent','publish_content','high','pending','{}'::jsonb,
+      'attempted approval bypass',true,false,0,1
+    );
+    RAISE EXCEPTION 'approval-required pending task was unexpectedly accepted';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  SELECT id INTO v_task_id FROM public.agent_operation_tasks
+  WHERE idempotency_key='queue-runtime-safe-1';
+  SELECT status INTO v_status FROM public.claim_agent_operation_tasks('ci-worker',5,120)
+  WHERE id=v_task_id;
+  IF v_status <> 'in_progress' THEN RAISE EXCEPTION 'safe task was not claimed'; END IF;
+
+  BEGIN
+    PERFORM public.complete_agent_operation_task(v_task_id,'wrong-worker','should fail');
+    RAISE EXCEPTION 'wrong worker completed task';
+  EXCEPTION WHEN SQLSTATE '40001' THEN
+    NULL;
+  END;
+  PERFORM public.complete_agent_operation_task(v_task_id,'ci-worker','completed safely');
+END $$;
+
+RESET ROLE;
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+SELECT public.approve_agent_operation_task(id)
+FROM public.agent_operation_tasks WHERE idempotency_key='queue-runtime-approval-1';
+RESET ROLE;
+
+SET ROLE service_role;
+SET request.jwt.claim.role = 'service_role';
+DO $$
+DECLARE
+  v_task_id uuid;
+  v_status text;
+BEGIN
+  SELECT id INTO v_task_id FROM public.agent_operation_tasks
+  WHERE idempotency_key='queue-runtime-approval-1';
+  SELECT status INTO v_status FROM public.claim_agent_operation_tasks('ci-worker',5,120)
+  WHERE id=v_task_id;
+  IF v_status <> 'in_progress' THEN
+    RAISE EXCEPTION 'approved task was not claimable, got %', v_status;
+  END IF;
+  PERFORM public.complete_agent_operation_task(v_task_id,'ci-worker','approved task completed');
+END $$;
+
+RESET ROLE;
+DO $$
+BEGIN
+  BEGIN
+    DELETE FROM auth.users WHERE id='00000000-0000-0000-0000-000000000001';
+    RAISE EXCEPTION 'deleting an approval actor unexpectedly succeeded';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+END $$;
+
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count FROM public.agent_operation_task_summaries;
+  IF v_count <> 0 THEN RAISE EXCEPTION 'non-staff user can see task summaries'; END IF;
+END $$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+DO $$
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count FROM public.agent_operation_task_summaries;
+  IF v_count < 2 THEN RAISE EXCEPTION 'active admin cannot see task summaries'; END IF;
+END $$;
+RESET ROLE;
+
+SET ROLE anon;
+DO $$
+BEGIN
+  BEGIN
+    PERFORM count(*) FROM public.agent_operation_tasks;
+    RAISE EXCEPTION 'anon unexpectedly read raw task table';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $$;
+RESET ROLE;
