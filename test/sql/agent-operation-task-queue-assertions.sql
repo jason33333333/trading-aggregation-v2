@@ -178,3 +178,62 @@ BEGIN
   END;
 END $$;
 RESET ROLE;
+
+
+-- Non-admin authenticated users may not approve or cancel queued work, and
+-- authenticated users may not invoke worker-only claim RPCs.
+SET ROLE service_role;
+SET request.jwt.claim.role = 'service_role';
+SELECT id AS nonadmin_approval_task_id
+FROM public.agent_operation_tasks
+WHERE idempotency_key='queue-runtime-risky-retry-1' \\gset
+SELECT (public.enqueue_agent_operation_task(
+  'queue-runtime-nonadmin-cancel-1','ci_agent','publish_exposure',
+  NULL,NULL,'high','{"content":"held for approval"}'::jsonb
+)->>'task_id') AS nonadmin_cancel_task_id \\gset
+RESET ROLE;
+
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$
+BEGIN
+  BEGIN
+    PERFORM public.approve_agent_operation_task(:'nonadmin_approval_task_id'::uuid);
+    RAISE EXCEPTION 'non-admin unexpectedly approved a task';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  BEGIN
+    PERFORM public.cancel_agent_operation_task(:'nonadmin_cancel_task_id'::uuid);
+    RAISE EXCEPTION 'non-admin unexpectedly cancelled a task';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  BEGIN
+    PERFORM * FROM public.claim_agent_operation_tasks('nonadmin-worker',1,120);
+    RAISE EXCEPTION 'authenticated user unexpectedly invoked worker claim RPC';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $$;
+RESET ROLE;
+
+SET ROLE service_role;
+SET request.jwt.claim.role = 'service_role';
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.agent_operation_tasks
+    WHERE idempotency_key='queue-runtime-risky-retry-1' AND status='awaiting_approval'
+  ) THEN
+    RAISE EXCEPTION 'non-admin approval attempt changed task state';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.agent_operation_tasks
+    WHERE idempotency_key='queue-runtime-nonadmin-cancel-1' AND status='awaiting_approval'
+  ) THEN
+    RAISE EXCEPTION 'non-admin cancellation attempt changed task state';
+  END IF;
+END $$;
+RESET ROLE;
