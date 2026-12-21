@@ -2,7 +2,7 @@ import test from "node:test";
 import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray, parseAfmInvestmentFirmsXml, shouldScanRegulatorSourceInWorker } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
-import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
+import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse, validateOfficialRegulatorSourceRecord } from "../workers/platform-profile-research-crawler/index.mjs";
 
 test("MAS FID parser extracts only official capital-markets securities licensee candidates", () => {
   const html = `
@@ -835,4 +835,23 @@ test("bulk ASIC, FI, FINMA, CBI and SEC snapshots are excluded from the CPU-limi
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "esma_solr_m2m" }), true);
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "bafin_company_database" }), true);
   assert.equal(shouldScanRegulatorSourceInWorker({}), true);
+});
+
+test("single regulator scan accepts only active, official-domain-verified, automatable source records", () => {
+  const source = {
+    source_key: "GB_FCA_REGISTER",
+    source_status: "active",
+    official_domain_verified: true,
+    lookup_method: "esma_solr_m2m"
+  };
+  assert.equal(validateOfficialRegulatorSourceRecord(source), source);
+  for (const invalid of [
+    { ...source, source_status: "disabled" },
+    { ...source, official_domain_verified: false },
+    { ...source, lookup_method: "manual_verification_required" },
+    { ...source, source_key: "bad;select=*" },
+    null
+  ]) {
+    assert.throws(() => validateOfficialRegulatorSourceRecord(invalid), /not eligible/);
+  }
 });
