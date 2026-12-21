@@ -11,7 +11,7 @@ const ESMA_PAGE_SIZE = 500;
 const ESMA_PAGES_PER_RUN = 1;
 const ESMA_MAX_PUBLIC_ADDITIONS_PER_RUN = 3;
 const ESMA_MAX_PUBLICATION_ATTEMPTS_PER_RUN = 5;
-const REGAFI_PAGE_SIZE = 50;
+const REGAFI_PAGE_SIZE = 500;
 const DB_PAGE_SIZE = 1000;
 const MAX_PAGES = 4;
 const MAX_HTML_BYTES = 2_000_000;
@@ -942,31 +942,62 @@ export function formatRegafiApiHttpError(status,body,apiKey="") {
   return "REGAFI official API HTTP "+status+(detail?"; "+detail:"")+authHint;
 }
 
+export function buildRegafiExportUrl(offset=0,limit=REGAFI_PAGE_SIZE) {
+  const params=new URLSearchParams({
+    limit:String(Math.max(1,Math.min(5000,Math.floor(Number(limit)||REGAFI_PAGE_SIZE)))),
+    offset:String(Math.max(0,Math.floor(Number(offset)||0))),
+    select:REGAFI_ENTITY_SELECT_FIELDS.join(",")
+  });
+  return "https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/exports/json?"+params.toString();
+}
+
+export function normalizeRegafiExportPayload(payload) {
+  if(Array.isArray(payload)) return payload;
+  if(Array.isArray(payload?.results)) return payload.results;
+  if(Array.isArray(payload?.records)) return payload.records;
+  throw new Error("REGAFI export returned an unexpected JSON shape; refusing to advance the register cursor");
+}
+
 async function scanRegafiInvestmentRegister(env,source) {
   let cursor=Math.max(0,Number(source.adapter_cursor)||0);
   let total=Math.max(0,Number(source.adapter_total)||0);
-  if(total>0&&cursor>=total)cursor=0;
-  const params=new URLSearchParams({
-    limit:String(REGAFI_PAGE_SIZE),offset:String(cursor),
-    select:REGAFI_ENTITY_SELECT_FIELDS.join(",")
-  });
-  const apiUrl="https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/records?"+params.toString();
-  // ACPR's current OpenData portal uses the Huwise/Explore API key scheme.
-  // Keep the credential in a Worker secret; never put it in the URL or logs.
   const headers=buildRegafiApiHeaders(env.REGAFI_API_KEY);
-  const response=await fetch(apiUrl,{headers,signal:AbortSignal.timeout(25000)});
+  const timeout=()=>AbortSignal.timeout(25000);
+
+  // The records endpoint has a hard offset+limit ceiling of 10,000.
+  // Read only one row to refresh total_count, then page through the unlimited exports endpoint.
+  const countParams=new URLSearchParams({
+    limit:"1",offset:"0",select:REGAFI_ENTITY_SELECT_FIELDS[0]
+  });
+  const countUrl="https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/records?"+countParams.toString();
+  const countResponse=await fetch(countUrl,{headers,signal:timeout()});
+  if(!countResponse.ok){
+    let body="";
+    try{body=await countResponse.text();}catch{}
+    throw new Error(formatRegafiApiHttpError(countResponse.status,body,env.REGAFI_API_KEY));
+  }
+  const countPayload=await countResponse.json();
+  if(!Array.isArray(countPayload?.results)||!Number.isFinite(Number(countPayload?.total_count)))
+    throw new Error("REGAFI count probe returned an unexpected response; refusing to advance the register cursor");
+  total=Math.max(0,Number(countPayload.total_count));
+  if(cursor>=total) cursor=0;
+
+  const apiUrl=buildRegafiExportUrl(cursor,REGAFI_PAGE_SIZE);
+  const response=await fetch(apiUrl,{headers,signal:timeout()});
   if(!response.ok){
     let body="";
     try{body=await response.text();}catch{}
     throw new Error(formatRegafiApiHttpError(response.status,body,env.REGAFI_API_KEY));
   }
   const payload=await response.json();
-  if(!Array.isArray(payload?.results)||!Number.isFinite(Number(payload?.total_count)))
-    throw new Error("REGAFI API returned an unexpected response; refusing to advance the register cursor");
-  total=Math.max(0,Number(payload.total_count));
-  const records=payload.results;
+  const records=normalizeRegafiExportPayload(payload);
+  if(records.length>REGAFI_PAGE_SIZE)
+    throw new Error("REGAFI export exceeded the requested page size; refusing to advance the register cursor");
   if(!records.length&&cursor<total)
-    throw new Error("REGAFI API returned an empty page before the reported end of the register");
+    throw new Error("REGAFI export returned an empty page before the reported end of the register");
+  if(records.length<REGAFI_PAGE_SIZE&&cursor+records.length<total)
+    throw new Error("REGAFI export page ended before the reported total; refusing to skip records");
+
   const candidates=parseRegafiInvestmentEntities(records);
   if(candidates.length){
     const now=new Date().toISOString();
@@ -976,9 +1007,12 @@ async function scanRegafiInvestmentRegister(env,source) {
       registration_number:item.registration_number,permitted_activities:item.permitted_activities,
       evidence_quote:item.evidence_quote,source_url:item.source_url,last_seen_at:now,updated_at:now
     }));
-    await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
-      method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:rows
-    });
+    // Keep each PostgREST upsert bounded. Replays are safe because the conflict key is stable.
+    for(let index=0;index<rows.length;index+=100){
+      await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
+        method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:rows.slice(index,index+100)
+      });
+    }
   }
   const nextCursor=Math.min(cursor+records.length,total);
   const now=new Date().toISOString();
@@ -989,7 +1023,7 @@ async function scanRegafiInvestmentRegister(env,source) {
     }
   });
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
-    ok:true,adapter:"regafi_explore_api_v2_1",records_total:total,records_scanned:records.length,
+    ok:true,adapter:"regafi_explore_api_v2_1_exports",records_total:total,records_scanned:records.length,
     candidates_received:candidates.length,candidates_added:candidates.length,next_cursor:nextCursor,sync_complete:nextCursor>=total,
     public_platforms_added:0};
 }
