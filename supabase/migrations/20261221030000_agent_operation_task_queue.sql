@@ -120,6 +120,9 @@ DECLARE
   v_confidence numeric;
   v_has_spam_signal boolean := false;
   v_attempts integer := 0;
+  v_last_attempt_at timestamptz;
+  v_cooldown_ms integer := 900000;
+  v_cooldown_elapsed boolean := true;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN
     RAISE EXCEPTION USING errcode='42501', message='Service role is required to enqueue agent tasks';
@@ -169,9 +172,29 @@ BEGIN
     EXCEPTION WHEN OTHERS THEN
       v_attempts := 2;
     END;
+    IF nullif(v_context->>'lastAttemptAt','') IS NOT NULL THEN
+      BEGIN
+        v_last_attempt_at := (v_context->>'lastAttemptAt')::timestamptz;
+      EXCEPTION WHEN OTHERS THEN
+        v_last_attempt_at := NULL;
+        v_cooldown_elapsed := false;
+      END;
+      IF v_last_attempt_at IS NULL THEN
+        v_cooldown_elapsed := false;
+      ELSE
+        BEGIN
+          v_cooldown_ms := coalesce(nullif((v_context->>'cooldownMs')::integer,0),900000);
+        EXCEPTION WHEN OTHERS THEN
+          v_cooldown_ms := 900000;
+        END;
+        v_cooldown_ms := greatest(60000,least(86400000,v_cooldown_ms));
+        v_cooldown_elapsed := now() - v_last_attempt_at >= make_interval(secs => (v_cooldown_ms::numeric / 1000)::double precision);
+      END IF;
+    END IF;
     IF v_context->>'idempotent' = 'true'
        AND v_context->>'retryable' = 'true'
-       AND v_attempts BETWEEN 0 AND 1 THEN
+       AND v_attempts BETWEEN 0 AND 1
+       AND v_cooldown_elapsed THEN
       v_retryable := true;
       v_max_attempts := 2;
       v_policy_reason := 'bounded_idempotent_retry';
