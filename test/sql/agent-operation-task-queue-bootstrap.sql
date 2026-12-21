@@ -22,8 +22,12 @@ CREATE TABLE public.profiles (
   role text NOT NULL,
   account_status text NOT NULL
 );
+
+-- Match the privileged helper behavior used by Supabase policies: callers can
+-- check their own staff status without receiving direct profiles-table access.
 CREATE FUNCTION public.is_staff() RETURNS boolean
-LANGUAGE sql STABLE
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, auth
 AS $$ SELECT EXISTS (
   SELECT 1 FROM public.profiles
   WHERE id = auth.uid()
@@ -31,7 +35,8 @@ AS $$ SELECT EXISTS (
     AND account_status = 'active'
 ) $$;
 CREATE FUNCTION public.is_admin() RETURNS boolean
-LANGUAGE sql STABLE
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, auth
 AS $$ SELECT EXISTS (
   SELECT 1 FROM public.profiles
   WHERE id = auth.uid()
