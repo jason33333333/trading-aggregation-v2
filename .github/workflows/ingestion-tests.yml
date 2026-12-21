@@ -90,6 +90,14 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           PGDATABASE: postgres
+      - name: Apply public source handler registration migration to ephemeral PostgreSQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221100000_agent_operation_read_public_source_handler.sql
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
       - name: Verify queue approval, worker lease, RLS and audit behavior
         run: psql -v ON_ERROR_STOP=1 -f test/sql/agent-operation-task-queue-assertions.sql
         env:
