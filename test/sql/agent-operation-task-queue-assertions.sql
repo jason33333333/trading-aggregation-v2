@@ -17,6 +17,7 @@ DECLARE
   v_internal_task_id uuid;
   v_public_source_task_id uuid;
   v_flag_task_id uuid;
+  v_reply_task_id uuid;
   v_status text;
 BEGIN
   v_result := public.enqueue_agent_operation_task(
@@ -44,6 +45,14 @@ BEGIN
     '{"idempotency_key":"ci:flag:post-001","reason_code":"evidence_check","reason":"Evidence needs staff verification."}'::jsonb
   );
   v_flag_task_id := (v_result->>'task_id')::uuid;
+
+  -- Reply drafts are low-risk only because the handler cannot send or publish.
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-draft-reply-1','ci_agent','draft_user_reply','forum_post',
+    '00000000-0000-0000-0000-000000000010','low',
+    '{"idempotency_key":"ci:reply:post-010","recipient_user_id":"00000000-0000-0000-0000-000000000002","language":"en","subject":"A response to your post","body":"Thank you for raising this issue. Our staff will review the information and follow up."}'::jsonb
+  );
+  v_reply_task_id := (v_result->>'task_id')::uuid;
 
   -- The Worker handler creates a child task through this same guarded enqueue RPC.
   v_result := public.enqueue_agent_operation_task(
@@ -116,6 +125,11 @@ BEGIN
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_flag_task_id;
   IF v_status <> 'in_progress' THEN
     RAISE EXCEPTION 'registered flag_for_human_review task should be claimed, got %', v_status;
+  END IF;
+
+  SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_reply_task_id;
+  IF v_status <> 'in_progress' THEN
+    RAISE EXCEPTION 'registered draft_user_reply task should be claimed, got %', v_status;
   END IF;
 
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_internal_task_id;
@@ -392,4 +406,112 @@ BEGIN
     SELECT 1 FROM public.audit_events
     WHERE event_type='agent.moderation_flag.resolved'
   ) THEN RAISE EXCEPTION 'staff flag resolution audit event missing'; END IF;
+END $$;
+
+
+-- Reply drafts must target an approved forum item and the actual author.
+SET ROLE service_role;
+SET request.jwt.claim.role = 'service_role';
+SELECT (public.create_agent_reply_draft(
+  'ci:reply:draft:post-010','forum_agent','forum_post',
+  '00000000-0000-0000-0000-000000000010',
+  '00000000-0000-0000-0000-000000000002'::uuid,
+  'en','A response to your post',
+  'Thank you for raising this issue. Our staff will review the information and follow up.',
+  'User asked about a broker license.',
+  '["https://www.fca.org.uk/register"]'::jsonb
+)->>'draft_id') AS reply_draft_id \gset
+SELECT set_config('test.reply_draft_id', :'reply_draft_id', false);
+DO $$
+DECLARE v_result jsonb;
+BEGIN
+  v_result := public.create_agent_reply_draft(
+    'ci:reply:draft:post-010','forum_agent','forum_post',
+    '00000000-0000-0000-0000-000000000010',
+    '00000000-0000-0000-0000-000000000002'::uuid,
+    'en','A response to your post',
+    'Thank you for raising this issue. Our staff will review the information and follow up.',
+    'User asked about a broker license.',
+    '["https://www.fca.org.uk/register"]'::jsonb
+  );
+  IF v_result->>'deduplicated' <> 'true' THEN
+    RAISE EXCEPTION 'same reply draft idempotency key should deduplicate';
+  END IF;
+  BEGIN
+    PERFORM public.create_agent_reply_draft(
+      'ci:reply:draft:post-010','forum_agent','forum_post',
+      '00000000-0000-0000-0000-000000000010',
+      '00000000-0000-0000-0000-000000000002'::uuid,
+      'en','A response to your post',
+      'Different body text that should not overwrite the original draft.',
+      'User asked about a broker license.',
+      '["https://www.fca.org.uk/register"]'::jsonb
+    );
+    RAISE EXCEPTION 'reply draft idempotency key reuse unexpectedly succeeded';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+  BEGIN
+    PERFORM public.create_agent_reply_draft(
+      'ci:reply:draft:wrong-owner','forum_agent','forum_post',
+      '00000000-0000-0000-0000-000000000010',
+      '00000000-0000-0000-0000-000000000001'::uuid,
+      'en','A response to your post',
+      'This recipient does not own the approved forum post.',
+      '', '[]'::jsonb
+    );
+    RAISE EXCEPTION 'draft for a non-owner recipient unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count FROM public.agent_reply_drafts;
+  IF v_count <> 0 THEN RAISE EXCEPTION 'non-staff user can read agent reply drafts'; END IF;
+  BEGIN
+    PERFORM public.resolve_agent_reply_draft(
+      current_setting('test.reply_draft_id')::uuid,'approved_ready','not allowed'
+    );
+    RAISE EXCEPTION 'non-staff user unexpectedly reviewed a reply draft';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $$;
+RESET ROLE;
+
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+SELECT public.resolve_agent_reply_draft(
+  current_setting('test.reply_draft_id')::uuid,'approved_ready','Approved for later sending; not sent.'
+);
+RESET ROLE;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.agent_reply_drafts
+    WHERE id=current_setting('test.reply_draft_id')::uuid
+      AND status='approved_ready'
+      AND reviewed_by='00000000-0000-0000-0000-000000000001'::uuid
+  ) THEN RAISE EXCEPTION 'staff reply draft approval was not persisted'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.audit_events
+    WHERE event_type='agent.reply_draft.created'
+  ) THEN RAISE EXCEPTION 'reply draft creation audit event missing'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.audit_events
+    WHERE event_type='agent.reply_draft.reviewed'
+  ) THEN RAISE EXCEPTION 'reply draft review audit event missing'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.audit_events
+    WHERE event_type='agent.reply_draft.sent'
+  ) THEN RAISE EXCEPTION 'draft approval must not be represented as a sent reply'; END IF;
 END $$;
