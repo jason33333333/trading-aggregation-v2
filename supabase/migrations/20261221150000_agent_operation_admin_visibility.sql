@@ -1,18 +1,4 @@
 -- Publish a staff-safe projection of enabled Agent handlers for the approval console.
--- A security-invoker view needs caller SELECT privileges on its source table.
--- Grant only the metadata columns used by the view; raw payload/result fields remain inaccessible.
-GRANT SELECT (
-  id, agent_key, action, target_type, target_id, risk_level, status,
-  policy_reason, requires_approval, retryable, attempt_count, max_attempts,
-  next_attempt_at, lease_until, error_code, approved_by, approved_at,
-  created_at, updated_at, completed_at
-) ON TABLE public.agent_operation_tasks TO authenticated;
-
-DROP POLICY IF EXISTS agent_operation_tasks_staff_select ON public.agent_operation_tasks;
-CREATE POLICY agent_operation_tasks_staff_select
-  ON public.agent_operation_tasks FOR SELECT TO authenticated
-  USING (public.is_staff());
-
 CREATE TABLE IF NOT EXISTS public.agent_operation_handler_summaries (
   action text PRIMARY KEY,
   enabled boolean NOT NULL,
