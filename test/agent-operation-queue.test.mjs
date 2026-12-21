@@ -318,3 +318,22 @@ test("flag_for_human_review rejects invalid targets, reasons and non-HTTPS evide
   }
   assert.equal(calls, 0);
 });
+
+test("create_internal_task permits the bounded read_public_source child handler", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body) };
+    return response(JSON.stringify({ task_id: "child-source-1", status: "pending", deduplicated: false }));
+  };
+  const result = await handleQueueTask({
+    id: "parent-source-task", action: "create_internal_task", agent_key: "research_agent",
+    payload: {
+      idempotency_key: "research:publicsource:001",
+      action: "read_public_source",
+      payload: { limit: 10, source_type: "regulator", country_code: "GB" }
+    }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.equal(request.body.p_action, "read_public_source");
+  assert.deepEqual(request.body.p_payload, { limit: 10, source_type: "regulator", country_code: "GB" });
+});
