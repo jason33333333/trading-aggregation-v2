@@ -52,6 +52,7 @@ test("worker RPCs are service-role only and completion requires the active lease
   assert.match(migration, /lease_until > now\(\)/);
   assert.match(migration, /lease_expired_retry_exhausted/);
   assert.match(migration, /next_attempt_at=now\(\) \+ interval '60 seconds'/);
+  assert.match(migration, /status = 'cancelled' AND \([\s\S]*approved_at IS NULL AND approved_by IS NULL[\s\S]*approved_at IS NOT NULL AND approved_by IS NOT NULL/);
 });
 
 test("audit events record task lifecycle metadata without serializing task payload", () => {
