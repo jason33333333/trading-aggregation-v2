@@ -4,7 +4,7 @@ import { scanSingleOfficialRegulatorSource } from "../platform-profile-research-
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
 const MAX_SUMMARY_LENGTH = 1000;
-const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "flag_for_human_review", "draft_user_reply", "verify_regulatory_source", "create_internal_task"]);
+const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "flag_for_human_review", "draft_user_reply", "verify_regulatory_source", "retry_idempotent_job", "create_internal_task"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -353,6 +353,48 @@ async function verifyRegulatorySource(task, env, scanner = scanSingleOfficialReg
   };
 }
 
+
+function parseRetryJobPayload(task) {
+  const payload = task.payload && typeof task.payload === "object" && !Array.isArray(task.payload) ? task.payload : {};
+  if (Object.keys(payload).some(key => key !== "context")) {
+    throw new Error("retry_idempotent_job payload contains unsupported fields");
+  }
+  const context = payload.context && typeof payload.context === "object" && !Array.isArray(payload.context)
+    ? payload.context : {};
+  const allowed = new Set(["idempotent", "retryable", "attemptCount", "lastAttemptAt", "cooldownMs"]);
+  if (Object.keys(context).some(key => !allowed.has(key))
+    || context.idempotent !== true || context.retryable !== true
+    || !Number.isInteger(context.attemptCount) || context.attemptCount < 0 || context.attemptCount > 1
+    || typeof context.lastAttemptAt !== "string" || !Number.isFinite(Date.parse(context.lastAttemptAt))
+    || !Number.isInteger(context.cooldownMs) || context.cooldownMs < 60000 || context.cooldownMs > 86400000) {
+    throw new Error("retry_idempotent_job requires a bounded idempotent retry envelope");
+  }
+  if (task.target_type !== "regulatory_source" || typeof task.target_id !== "string"
+    || !/^[A-Z0-9_]{2,80}$/.test(task.target_id)) {
+    throw new Error("retry_idempotent_job only supports a registered regulatory source job");
+  }
+  return { sourceKey: task.target_id };
+}
+
+async function retryIdempotentJob(task, env, scanner = scanSingleOfficialRegulatorSource) {
+  const retry = parseRetryJobPayload(task);
+  const result = await scanner(env, retry.sourceKey, undefined, { requireFailed: true });
+  if (!result || result.scan_status !== "success" || result.existing_platform_verification_changed !== false) {
+    throw new Error("Idempotent regulatory source retry returned an invalid result");
+  }
+  return {
+    completed: true,
+    summary: JSON.stringify({
+      source_key: result.source_key,
+      retry_status: "success",
+      candidates_added: result.candidates_added,
+      public_unverified_profiles_added: result.public_unverified_profiles_added,
+      existing_platform_verification_changed: false,
+      licence_verification_claimed: false
+    })
+  };
+}
+
 function parseInternalTaskPayload(payload, parentAgentKey) {
   const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
   const allowed = new Set(["idempotency_key", "action", "target_type", "target_id", "payload"]);
@@ -464,6 +506,10 @@ export async function handleQueueTask(task, env, fetchImpl = fetch, regulatorSca
 
   if (task.action === "read_public_source") {
     return readPublicSources(task, env, fetchImpl);
+  }
+
+  if (task.action === "retry_idempotent_job") {
+    return retryIdempotentJob(task, env, regulatorScanner);
   }
 
   if (task.action === "verify_regulatory_source") {
