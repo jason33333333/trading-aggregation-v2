@@ -37,6 +37,8 @@ test("enqueue policy is default-deny and high-impact actions require human appro
   assert.match(migration, /exact_duplicate_spam_payload/);
   assert.match(migration, /v_context->>'idempotent' = 'true'/);
   assert.match(migration, /v_context->>'retryable' = 'true'/);
+  assert.match(migration, /v_cooldown_elapsed/);
+  assert.match(migration, /greatest\(60000,least\(86400000,v_cooldown_ms\)\)/);
 });
 
 test("worker RPCs are service-role only and completion requires the active lease owner", () => {
