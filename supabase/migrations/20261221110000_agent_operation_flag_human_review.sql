@@ -67,9 +67,9 @@ BEGIN
   END IF;
   IF p_idempotency_key IS NULL OR p_idempotency_key !~ '^[a-zA-Z0-9:_-]{8,180}$'
      OR p_agent_key IS NULL OR p_agent_key !~ '^[a-z][a-z0-9_-]{1,79}$'
-     OR p_target_type NOT IN ('post','comment','platform','platform_evidence','regulatory_candidate')
+     OR p_target_type IS NULL OR p_target_type NOT IN ('post','comment','platform','platform_evidence','regulatory_candidate')
      OR p_target_id IS NULL OR p_target_id !~ '^[a-zA-Z0-9:_-]{1,180}$'
-     OR p_reason_code NOT IN ('suspected_spam','harassment','personal_data','fraud_claim','legal_risk','evidence_check','other')
+     OR p_reason_code IS NULL OR p_reason_code NOT IN ('suspected_spam','harassment','personal_data','fraud_claim','legal_risk','evidence_check','other')
      OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 3 AND 1000
      OR p_evidence_urls IS NULL OR jsonb_typeof(p_evidence_urls) <> 'array'
      OR jsonb_array_length(p_evidence_urls) > 10 THEN
@@ -78,7 +78,7 @@ BEGIN
 
   FOR v_url IN SELECT value FROM jsonb_array_elements_text(p_evidence_urls)
   LOOP
-    IF length(v_url) > 500 OR v_url !~ '^https://[^[:space:]]+$' THEN
+    IF v_url IS NULL OR length(v_url) > 500 OR v_url !~ '^https://[^[:space:]]+$' THEN
       RAISE EXCEPTION USING errcode='22023', message='Evidence URLs must be bounded HTTPS URLs';
     END IF;
   END LOOP;
