@@ -82,7 +82,19 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
 
 // Administrative workspaces must reject anonymous access. Check every staff-only route.
 const protectedPaths = [
+  "/admin",
+  "/admin/news",
+  "/admin/news-comments",
+  "/admin/operations",
+  "/admin/batch-workspace",
+  "/admin/copilot",
+  "/admin/platforms",
+  "/admin/platform-classification",
+  "/admin/platform-coverage",
+  "/admin/platform-monitoring",
+  "/admin/platform-regulatory",
   "/admin/platform-regulatory-candidates",
+  "/admin/platform-research-runs",
   "/admin/platform-reviews"
 ];
 for (const path of protectedPaths) {
