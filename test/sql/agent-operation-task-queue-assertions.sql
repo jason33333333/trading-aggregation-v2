@@ -74,7 +74,7 @@ RESET ROLE;
 SET ROLE service_role;
 SELECT id AS approval_task_id
 FROM public.agent_operation_tasks
-WHERE idempotency_key='queue-runtime-approval-1' \\gset
+WHERE idempotency_key='queue-runtime-approval-1' \gset
 RESET ROLE;
 SET ROLE authenticated;
 SET request.jwt.claim.role = 'authenticated';
