@@ -1,9 +1,10 @@
 import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
+import { scanSingleOfficialRegulatorSource } from "../platform-profile-research-crawler/index.mjs";
 
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
 const MAX_SUMMARY_LENGTH = 1000;
-const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "flag_for_human_review", "draft_user_reply", "create_internal_task"]);
+const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "flag_for_human_review", "draft_user_reply", "verify_regulatory_source", "create_internal_task"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -321,6 +322,37 @@ async function draftUserReply(task, env, fetchImpl) {
   };
 }
 
+
+function parseRegulatorySourceTask(task) {
+  const payload = task.payload && typeof task.payload === "object" && !Array.isArray(task.payload) ? task.payload : {};
+  if (Object.keys(payload).length !== 0) throw new Error("verify_regulatory_source does not accept arbitrary payload fields");
+  if (task.target_type !== "regulatory_source" || typeof task.target_id !== "string"
+    || !/^[A-Z0-9_]{2,80}$/.test(task.target_id)) {
+    throw new Error("verify_regulatory_source requires a registered regulator source key");
+  }
+  return task.target_id;
+}
+
+async function verifyRegulatorySource(task, env, scanner = scanSingleOfficialRegulatorSource) {
+  const sourceKey = parseRegulatorySourceTask(task);
+  const result = await scanner(env, sourceKey);
+  if (!result || result.scan_status !== "success" || result.existing_platform_verification_changed !== false) {
+    throw new Error("Regulator source scan returned an invalid or unsafe result");
+  }
+  return {
+    completed: true,
+    summary: JSON.stringify({
+      source_key: result.source_key,
+      scan_status: result.scan_status,
+      candidates_received: result.candidates_received,
+      candidates_added: result.candidates_added,
+      public_unverified_profiles_added: result.public_unverified_profiles_added,
+      existing_platform_verification_changed: false,
+      licence_verification_claimed: false
+    })
+  };
+}
+
 function parseInternalTaskPayload(payload, parentAgentKey) {
   const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
   const allowed = new Set(["idempotency_key", "action", "target_type", "target_id", "payload"]);
@@ -434,7 +466,7 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
     return readPublicSources(task, env, fetchImpl);
   }
 
-  if (task.action === "draft_user_reply") {
+  if (task.action === "verify_regulatory_source") {\n    return verifyRegulatorySource(task, env);\n  }\n\n  if (task.action === "draft_user_reply") {
     return draftUserReply(task, env, fetchImpl);
   }
 
