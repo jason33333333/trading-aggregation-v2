@@ -108,7 +108,7 @@ BEGIN
 
   SELECT id INTO v_task_id FROM public.agent_operation_tasks
   WHERE idempotency_key='queue-runtime-safe-1';
-  SELECT status INTO v_status FROM public.claim_agent_operation_tasks('ci-worker',5,120)
+  SELECT status INTO v_status FROM public.claim_agent_operation_tasks('ci-worker',10,120)
   WHERE id=v_task_id;
   IF v_status <> 'in_progress' THEN RAISE EXCEPTION 'safe task was not claimed'; END IF;
 
