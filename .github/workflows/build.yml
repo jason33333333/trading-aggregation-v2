@@ -5,9 +5,9 @@ on:
   push:
     branches:
       - main
+  # Run CI for stacked pull requests too; restricting this to main silently
+  # skipped checks when a PR targeted another open feature branch.
   pull_request:
-    branches:
-      - main
 
 jobs:
   quality:
