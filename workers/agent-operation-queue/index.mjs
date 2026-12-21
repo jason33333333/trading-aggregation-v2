@@ -333,9 +333,30 @@ function parseRegulatorySourceTask(task) {
   return task.target_id;
 }
 
+function regulatoryScanSkipCode(error) {
+  const message = String(error?.message || error);
+  if (message.includes("not due for another scan") || message.includes("failure cooldown")) return "source_cooldown";
+  if (message.includes("not in a failed state")) return "source_not_failed";
+  if (message.includes("dedicated ingestion workflow")) return "dedicated_ingestion_required";
+  if (message.includes("not eligible for automated scanning")) return "source_not_eligible";
+  return null;
+}
+
 async function verifyRegulatorySource(task, env, scanner = scanSingleOfficialRegulatorSource) {
   const sourceKey = parseRegulatorySourceTask(task);
-  const result = await scanner(env, sourceKey);
+  let result;
+  try {
+    result = await scanner(env, sourceKey);
+  } catch (error) {
+    const skipCode = regulatoryScanSkipCode(error);
+    if (skipCode) {
+      return { completed: true, summary: JSON.stringify({
+        source_key: sourceKey, scan_status: "skipped", reason_code: skipCode,
+        existing_platform_verification_changed: false, licence_verification_claimed: false
+      }) };
+    }
+    throw error;
+  }
   if (!result || result.scan_status !== "success" || result.existing_platform_verification_changed !== false) {
     throw new Error("Regulator source scan returned an invalid or unsafe result");
   }
@@ -379,7 +400,19 @@ function parseRetryJobPayload(task) {
 
 async function retryIdempotentJob(task, env, scanner = scanSingleOfficialRegulatorSource) {
   const retry = parseRetryJobPayload(task);
-  const result = await scanner(env, retry.sourceKey, undefined, { requireFailed: true });
+  let result;
+  try {
+    result = await scanner(env, retry.sourceKey, undefined, { requireFailed: true });
+  } catch (error) {
+    const skipCode = regulatoryScanSkipCode(error);
+    if (skipCode) {
+      return { completed: true, summary: JSON.stringify({
+        source_key: retry.sourceKey, retry_status: "skipped", reason_code: skipCode,
+        existing_platform_verification_changed: false, licence_verification_claimed: false
+      }) };
+    }
+    throw error;
+  }
   if (!result || result.scan_status !== "success" || result.existing_platform_verification_changed !== false) {
     throw new Error("Idempotent regulatory source retry returned an invalid result");
   }
