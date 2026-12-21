@@ -123,10 +123,10 @@ DECLARE
   v_inserted integer := 0;
   v_confidence numeric;
   v_has_spam_signal boolean := false;
-  v_attempts integer := 0;
+  v_attempts integer := 2;
   v_last_attempt_at timestamptz;
   v_cooldown_ms integer := 900000;
-  v_cooldown_elapsed boolean := true;
+  v_cooldown_elapsed boolean := false;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN
     RAISE EXCEPTION USING errcode='42501', message='Service role is required to enqueue agent tasks';
@@ -171,11 +171,15 @@ BEGIN
       v_policy_reason := 'spam_evidence_or_reversibility_threshold_not_met';
     END IF;
   ELSIF v_action = 'retry_idempotent_job' THEN
-    BEGIN
-      v_attempts := coalesce((v_context->>'attemptCount')::integer, 0);
-    EXCEPTION WHEN OTHERS THEN
+    IF nullif(v_context->>'attemptCount','') IS NULL THEN
       v_attempts := 2;
-    END;
+    ELSE
+      BEGIN
+        v_attempts := (v_context->>'attemptCount')::integer;
+      EXCEPTION WHEN OTHERS THEN
+        v_attempts := 2;
+      END;
+    END IF;
     IF nullif(v_context->>'lastAttemptAt','') IS NOT NULL THEN
       BEGIN
         v_last_attempt_at := (v_context->>'lastAttemptAt')::timestamptz;
