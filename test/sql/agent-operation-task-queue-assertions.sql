@@ -25,6 +25,8 @@ DECLARE
   v_reg_source_task_id uuid;
   v_retry_task_id uuid;
   v_status text;
+  v_retryable boolean;
+  v_max_attempts integer;
 BEGIN
   v_result := public.enqueue_agent_operation_task(
     'queue-runtime-safe-1','ci_agent','read_health',NULL,NULL,'low','{"safe":true}'::jsonb
@@ -159,6 +161,11 @@ BEGIN
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_retry_task_id;
   IF v_status <> 'in_progress' THEN
     RAISE EXCEPTION 'registered retry_idempotent_job task should be claimed, got %', v_status;
+  END IF;
+  SELECT retryable,max_attempts INTO v_retryable,v_max_attempts
+  FROM public.agent_operation_tasks WHERE id=v_retry_task_id;
+  IF v_retryable IS DISTINCT FROM false OR v_max_attempts <> 1 THEN
+    RAISE EXCEPTION 'retry request itself must be single-attempt, got retryable=% max_attempts=%',v_retryable,v_max_attempts;
   END IF;
 
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_internal_task_id;
