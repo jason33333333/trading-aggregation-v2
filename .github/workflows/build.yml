@@ -5,9 +5,8 @@ on:
   push:
     branches:
       - main
+  # Stacked PRs may target feature branches; run the same safety suite for them.
   pull_request:
-    branches:
-      - main
 
 jobs:
   quality:
