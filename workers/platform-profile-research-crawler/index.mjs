@@ -914,6 +914,28 @@ export function parseRegafiInvestmentEntities(records=[]) {
   return rows;
 }
 
+export function buildRegafiApiHeaders(apiKey) {
+  const headers={Accept:"application/json","User-Agent":"TradingAggregationOfficialRegisterResearch/1.0"};
+  if(typeof apiKey==="string"&&apiKey.trim()) headers.Authorization="Apikey "+apiKey.trim();
+  return headers;
+}
+
+export function formatRegafiApiHttpError(status,body,apiKey="") {
+  let detail="";
+  const raw=typeof body==="string"?body:"";
+  try {
+    const parsed=JSON.parse(raw);
+    detail=String(parsed?.message||parsed?.error||parsed?.error_code||"").slice(0,240);
+  } catch {
+    detail=raw.replace(/\\s+/g," ").slice(0,240);
+  }
+  if(typeof apiKey==="string"&&apiKey.trim()) detail=detail.split(apiKey.trim()).join("[redacted]");
+  const authHint=status===401||status===403
+    ?"; configure REGAFI_API_KEY as a Cloudflare Worker secret using an ACPR Open Data API key"
+    :"";
+  return "REGAFI official API HTTP "+status+(detail?"; "+detail:"")+authHint;
+}
+
 async function scanRegafiInvestmentRegister(env,source) {
   let cursor=Math.max(0,Number(source.adapter_cursor)||0);
   let total=Math.max(0,Number(source.adapter_total)||0);
@@ -923,27 +945,14 @@ async function scanRegafiInvestmentRegister(env,source) {
     select:"id_referentiel,denomination,type_entite,pays,categorie,nature_autorisation,indicateur_psi,lei,siren"
   });
   const apiUrl="https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/records?"+params.toString();
-  const headers={Accept:"application/json","User-Agent":"TradingAggregationOfficialRegisterResearch/1.0"};
   // ACPR's current OpenData portal uses the Huwise/Explore API key scheme.
   // Keep the credential in a Worker secret; never put it in the URL or logs.
-  if(typeof env.REGAFI_API_KEY==="string"&&env.REGAFI_API_KEY.trim()){
-    headers.Authorization="Apikey "+env.REGAFI_API_KEY.trim();
-  }
+  const headers=buildRegafiApiHeaders(env.REGAFI_API_KEY);
   const response=await fetch(apiUrl,{headers,signal:AbortSignal.timeout(25000)});
   if(!response.ok){
-    let detail="";
-    try{
-      const body=await response.text();
-      try{
-        const parsed=JSON.parse(body);
-        detail=String(parsed?.message||parsed?.error||parsed?.error_code||"").slice(0,240);
-      }catch{detail=body.replace(/\s+/g," ").slice(0,240);}
-    }catch{}
-    const authHint=response.status===401||response.status===403
-      ?"; configure REGAFI_API_KEY as a Cloudflare Worker secret using an ACPR Open Data API key"
-      :"";
-    throw new Error("REGAFI official API HTTP "+response.status+
-      (detail?"; "+detail:"")+authHint);
+    let body="";
+    try{body=await response.text();}catch{}
+    throw new Error(formatRegafiApiHttpError(response.status,body,env.REGAFI_API_KEY));
   }
   const payload=await response.json();
   if(!Array.isArray(payload?.results)||!Number.isFinite(Number(payload?.total_count)))
