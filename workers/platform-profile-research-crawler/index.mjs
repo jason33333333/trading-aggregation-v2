@@ -1929,7 +1929,7 @@ export function validateOfficialRegulatorSourceRecord(source) {
  * This discovers and stores evidence candidates; it does not verify an individual
  * firm's current licence or change an existing platform's verification status.
  */
-export async function scanSingleOfficialRegulatorSource(env, sourceKey, progress = async () => {}) {
+export async function scanSingleOfficialRegulatorSource(env, sourceKey, progress = async () => {}, options = {}) {
   if (!env?.SUPABASE_URL || !env?.SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error("Missing Supabase configuration");
   }
@@ -1943,19 +1943,38 @@ export async function scanSingleOfficialRegulatorSource(env, sourceKey, progress
     throw new Error("Regulator source was not found uniquely");
   }
   const source = validateOfficialRegulatorSourceRecord(rows[0]);
+  if (options.requireFailed === true && source.last_scan_status !== "failed") {
+    throw new Error("Regulator source is not in a failed state and cannot be retried");
+  }
   if (!shouldScanRegulatorSourceInWorker(source)) {
     throw new Error("Regulator source is assigned to a dedicated ingestion workflow and cannot run in the queue Worker");
   }
   if (!selectDueRegulatorSources([source]).length) {
     throw new Error("Regulator source is not due for another scan or is in its failure cooldown");
   }
-  const result = await withTimeout(
-    scanOfficialRegulatorSource(env, source, progress),
-    REGULATOR_SOURCE_TIMEOUT_MS,
-    "Regulator source " + sourceKey
-  );
-  if (!result || result.ok !== true) {
-    throw new Error("Regulator source scan did not complete successfully");
+  let result;
+  try {
+    result = await withTimeout(
+      scanOfficialRegulatorSource(env, source, progress),
+      REGULATOR_SOURCE_TIMEOUT_MS,
+      "Regulator source " + sourceKey
+    );
+    if (!result || result.ok !== true) {
+      throw new Error("Regulator source scan did not complete successfully");
+    }
+  } catch (error) {
+    const errorText = String(error?.message || error).slice(0, 500);
+    try {
+      await db(env, "platform_regulatory_sources?source_key=eq." + encodeURIComponent(sourceKey), {
+        method: "PATCH", prefer: "return=minimal",
+        body: { last_checked_at: new Date().toISOString(), last_scan_status: "failed",
+          last_scan_error: errorText, updated_at: new Date().toISOString() }
+      });
+    } catch (persistError) {
+      console.error("could not persist single regulator scan failure", sourceKey,
+        String(persistError?.message || persistError).slice(0, 160));
+    }
+    throw error;
   }
   return {
     source_key: source.source_key,
