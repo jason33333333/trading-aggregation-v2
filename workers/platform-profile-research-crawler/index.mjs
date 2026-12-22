@@ -1877,7 +1877,7 @@ async function scanOfficialRegulatorSource(env,source,progress=async()=>{}){
   if (source.lookup_method === "cysec_approved_domains_html") return scanCysecApprovedDomainsRegister(env, source);
   if (source.lookup_method === "cysec_investment_firms_html") return scanCysecInvestmentFirmRegister(env, source);
   if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
-  if(source.lookup_method==="regafi_explore_api_v2_1")return scanRegafiInvestmentRegister(env,source);
+  if(source.lookup_method==="regafi_explore_api_v2_1"||source.lookup_method==="regafi_explore_api_v2_1_keyset")return scanRegafiInvestmentRegister(env,source);
   if(source.lookup_method==="bafin_company_database")return scanBafinCompanyDatabase(env,source);
   if(source.lookup_method==="mas_fid_capital_markets_securities_html")return scanMasFidDirectory(env,source);
   const url=new URL(source.registry_url);
