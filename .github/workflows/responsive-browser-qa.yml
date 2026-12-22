@@ -1,0 +1,111 @@
+name: Responsive browser QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "components/**"
+      - "scripts/responsive-browser-qa.mjs"
+      - ".github/workflows/responsive-browser-qa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  responsive-browser-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Check out pinned Wickline assets for build-time module imports
+        uses: actions/checkout@v4
+        with:
+          repository: keptaduona/wickline
+          ref: 1fc0b7c35abba60d600c247eea07c8d75abffc99
+          path: .upstream/wickline
+          persist-credentials: false
+      - name: Generate required Wickline modules for Next.js build
+        run: |
+          set -euo pipefail
+          mkdir -p public/wickline/data
+          cp .upstream/wickline/public/index.html public/wickline/index.html
+          cp .upstream/wickline/public/data/us-stocks.json public/wickline/data/us-stocks.json
+          cp .upstream/wickline/public/data/us-etfs.json public/wickline/data/us-etfs.json
+          cp .upstream/wickline/public/favicon.svg public/wickline/favicon.svg
+          python - <<'PY'
+          import base64, json
+          from pathlib import Path
+          root = Path("public/wickline")
+          html = base64.b64encode((root / "index.html").read_bytes()).decode("ascii")
+          Path("lib/wickline-html.ts").write_text('export const wicklineHtmlBase64 = "' + html + '";' + chr(10), encoding="utf-8")
+          assets = {}
+          for relative, content_type in (
+              ("data/us-stocks.json", "application/json; charset=utf-8"),
+              ("data/us-etfs.json", "application/json; charset=utf-8"),
+              ("favicon.svg", "image/svg+xml"),
+          ):
+              file = root / relative
+              if not file.is_file() or file.stat().st_size == 0:
+                  raise SystemExit("Missing required Wickline asset: " + relative)
+              assets[relative] = {"base64": base64.b64encode(file.read_bytes()).decode("ascii"), "contentType": content_type}
+          Path("lib/wickline-static-assets.ts").write_text(
+              "export const wicklineStaticAssets: Readonly<Record<string, { base64: string; contentType: string }>> = "
+              + json.dumps(assets, separators=(",", ":")) + ";" + chr(10),
+              encoding="utf-8",
+          )
+          PY
+          test -s lib/wickline-html.ts
+          test -s lib/wickline-static-assets.ts
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Build Next.js application
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+      - name: Start production-mode Next.js server
+        run: |
+          npm exec next start -- -p 3000 > /tmp/next-start.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:3000/ > /dev/null; then
+              echo "Next.js server is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/next-start.log
+          exit 1
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+      - name: Run 4-viewport browser QA and capture screenshots
+        run: node scripts/responsive-browser-qa.mjs
+      # Production Wickline acceptance belongs to deploy-site.yml, which runs
+      # immediately after a main-branch deployment and verifies the newly built
+      # Worker, its embedded fallbacks, public aliases, hashes and browser behavior.
+      # Running it on pull_request only tests the pre-existing production version,
+      # not this PR's candidate build, and can deadlock a recovery deployment.
+      - name: Verify live Wickline edge assets, hashes, diagnostics and Chromium
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/wickline-live-edge-qa.mjs
+        env:
+          SITE_BASE_URL: https://trading-aggregation-v2.bruno19353883732.workers.dev
+      - name: Upload responsive QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: responsive-browser-qa-screenshots
+          path: artifacts/responsive-qa/
+          if-no-files-found: warn
+          retention-days: 14
