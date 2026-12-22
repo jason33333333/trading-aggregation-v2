@@ -36,8 +36,8 @@ export default async function Home() {
           .eq("published", true).eq("category", category)
       ),
       db.from("platforms").select("id", { count: "exact", head: true }).eq("published", true),
-      db.from("information_sources").select("id", { count: "exact", head: true })
-        .eq("status", "active").eq("verification_status", "verified"),
+      db.from("platform_regulatory_sources").select("id", { count: "exact", head: true })
+        .neq("source_status", "retired").eq("official_domain_verified", true),
     ]);
     if (error) throw error;
     featured = data ?? [];
@@ -102,7 +102,7 @@ export default async function Home() {
         <div className="hero-bottom-line"><span>GLOBAL MARKETS</span><span>INDEPENDENT RESEARCH</span><span>EDUCATION & COMMUNITY</span></div>
         <div className="hero-stats section-shell" aria-label="平台与来源统计">
           <div><b>{publishedTotal === null ? "—" : publishedTotal.toLocaleString("zh-CN")}</b><span>已发布平台档案</span></div>
-          <div><b>{verifiedSourceCount === null ? "—" : verifiedSourceCount.toLocaleString("zh-CN")}</b><span>已核验且启用的信息来源</span></div>
+          <div><b>{verifiedSourceCount === null ? "—" : verifiedSourceCount.toLocaleString("zh-CN")}</b><span>官方域名已核验的监管来源</span></div>
           <div><b>5</b><span>覆盖市场类别</span></div>
         </div>
       </section>
