@@ -48,109 +48,40 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Install PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Locate PostgreSQL service container
+        shell: bash
+        run: |
+          set -euo pipefail
+          postgres_container_id="$(docker ps --format '{{.ID}} {{.Image}}' | awk '$2 ~ /^postgres:17([@:]|$)/ { print $1; exit }')"
+          if [ -z "$postgres_container_id" ]; then
+            echo "::error::PostgreSQL 17 service container was not found"
+            docker ps --format 'table {{.ID}}\t{{.Image}}\t{{.Names}}'
+            exit 1
+          fi
+          echo "POSTGRES_CONTAINER_ID=$postgres_container_id" >> "$GITHUB_ENV"
       - name: Create minimal Supabase auth and audit fixtures
-        run: psql -v ON_ERROR_STOP=1 -f test/sql/agent-operation-task-queue-bootstrap.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-task-queue-bootstrap.sql
       - name: Apply queue migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221030000_agent_operation_task_queue.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221030000_agent_operation_task_queue.sql
       - name: Apply task summary security invoker migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221052459_agent_operation_task_summary_security_invoker.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221052459_agent_operation_task_summary_security_invoker.sql
       - name: Apply action handler registry migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221060000_agent_operation_action_handler_registry.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221060000_agent_operation_action_handler_registry.sql
       - name: Apply read_logs handler registration migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221080000_agent_operation_read_logs_handler.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221080000_agent_operation_read_logs_handler.sql
       - name: Apply internal task handler registration migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221090000_agent_operation_create_internal_task_handler.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221090000_agent_operation_create_internal_task_handler.sql
       - name: Apply public source handler registration migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221100000_agent_operation_read_public_source_handler.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221100000_agent_operation_read_public_source_handler.sql
       - name: Apply human review flag handler migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221110000_agent_operation_flag_human_review.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221110000_agent_operation_flag_human_review.sql
       - name: Apply reply draft handler migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221120000_agent_operation_draft_user_reply.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221120000_agent_operation_draft_user_reply.sql
       - name: Apply regulator source scan handler migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221130000_agent_operation_verify_regulatory_source_handler.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221130000_agent_operation_verify_regulatory_source_handler.sql
       - name: Apply enabled handler registry gate migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221140000_agent_operation_handler_registry_gate.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221140000_agent_operation_handler_registry_gate.sql
       - name: Apply Agent admin visibility migration to ephemeral PostgreSQL
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221150000_agent_operation_admin_visibility.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261221150000_agent_operation_admin_visibility.sql
       - name: Verify queue approval, worker lease, RLS and audit behavior
-        run: psql -v ON_ERROR_STOP=1 -f test/sql/agent-operation-task-queue-assertions.sql
-        env:
-          PGHOST: localhost
-          PGPORT: 5432
-          PGUSER: postgres
-          PGPASSWORD: postgres
-          PGDATABASE: postgres
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-task-queue-assertions.sql
