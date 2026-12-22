@@ -149,6 +149,23 @@ button,a{-webkit-tap-highlight-color:transparent}
 .tag{display:inline-block;padding:4px 10px;background:#eaf5f2;border-radius:99px;color:#21786e;font-size:var(--fs-sm)}
 .section-title{margin:42px 0 10px;font-size:25px}
 .notice{padding:14px 16px;background:#fff8eb;border:1px solid #f0e1c4;border-radius:9px;color:#765b2b}
+/* Community content reporting */
+.forum-post-actions{display:flex;justify-content:flex-end;margin-top:.8rem;padding-top:.7rem;border-top:1px solid var(--border,#dbe3e8)}
+.content-report{display:grid;gap:.45rem}
+.content-report-trigger{min-height:36px;padding:.35rem .7rem;font-size:.86rem}
+.content-report-form{display:grid;gap:.65rem;padding:.8rem;border:1px solid var(--border,#dbe3e8);border-radius:10px;background:var(--card,#fff)}
+.content-report-form label{display:grid;gap:.35rem;font-size:.88rem;font-weight:650}
+.content-report-form select,.content-report-form textarea{width:100%;min-width:0;padding:.55rem .65rem;border:1px solid var(--border,#dbe3e8);border-radius:8px;background:var(--card,#fff);color:inherit;font:inherit}
+.content-report-notice{margin:0;font-size:.82rem}
+.content-report-admin-card{display:grid;gap:.55rem}
+.content-report-admin-card h2{font-size:1.12rem;margin:.1rem 0}
+.report-target-body{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.7rem;border-radius:8px;background:var(--surface-subtle,#f5f7f8)}
+.report-reason{padding:.65rem;border-left:3px solid var(--brand-teal,#0f766e);background:var(--surface-subtle,#f5f7f8)}
+@media(max-width:640px){
+ .content-report-form .actions{display:grid;grid-template-columns:1fr}
+ .content-report-form .actions .btn{width:100%;justify-content:center}
+}
+
 .form{max-width:540px;display:grid;gap:14px}
 .form label{display:grid;gap:6px;font-weight:600}
 .form input,.form textarea,.form select{width:100%;padding:12px;border:1px solid #d5dfe3;border-radius:7px;font:inherit;background:#fff}
