@@ -113,6 +113,7 @@ export default async function Platforms() {
     console.error("Global platform directory query failed",error);
   }
   return <main className="container content-page content-platforms">
+    <span className="content-page-eyebrow">TRADING AGGREGATION / INDEPENDENT RESEARCH</span>
     <h1>全球交易平台排名与搜索</h1>
     <p className="muted">按市场展示交易量、用户数量和综合排名。平台档案不设数量上限；首页不再铺开平台目录列表，用户可通过排名或搜索查询进入平台详情。数据仅采用可追溯来源，不接受付费排名或平台广告。</p>
     <p><a className="btn secondary" href="/platform-sources">全球金融监管官方查询入口 →</a></p>
