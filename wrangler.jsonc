@@ -13,11 +13,7 @@
     "not_found_handling": "none",
     "run_worker_first": [
       "/wickline",
-      "/wickline/",
-      "/wickline/favicon.svg",
-      "/wickline/api/*",
-      "/wickline/entry.html",
-      "/wickline/js/entry-html-data.js"
+      "/wickline/*"
     ]
   },
   "ai": {

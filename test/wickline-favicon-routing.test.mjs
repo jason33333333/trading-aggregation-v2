@@ -11,8 +11,8 @@ test("Wickline fallback serves pinned data and favicon when the Cloudflare asset
   ]);
   const config = JSON.parse(configText);
   assert.ok(
-    config.assets?.run_worker_first?.includes("/wickline/favicon.svg"),
-    "the favicon path must explicitly use run_worker_first"
+    config.assets?.run_worker_first?.includes("/wickline/*"),
+    "all Wickline paths, including pinned fallback data and favicon assets, must pass through the Worker first"
   );
   assert.match(route, /assets\.fetch\(assetRequest\)/);
   assert.match(route, /wicklineStaticAssets\[routePath\]/);
