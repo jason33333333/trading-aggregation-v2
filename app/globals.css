@@ -158,6 +158,36 @@ button,a{-webkit-tap-highlight-color:transparent}
 .btn.secondary{background:#edf2f3;color:#334b58}
 .btn.secondary:hover{background:#e1e9eb}
 .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+/* Official news discovery, filters and editorial card hierarchy */
+.news-feed{display:grid;gap:1.1rem}
+.news-filter-panel{display:grid;gap:.9rem}
+.news-filter-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.news-filter-heading h2{margin:.2rem 0}
+.news-category-filters{display:flex;flex-wrap:wrap;gap:.5rem}
+.news-filter-controls{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(180px,1fr) minmax(220px,1.5fr);gap:.8rem}
+.news-filter-controls label{display:grid;gap:.35rem;font-weight:650;font-size:.9rem}
+.news-filter-controls select,.news-filter-controls input{width:100%;min-height:42px;padding:.55rem .7rem;border:1px solid var(--border,#dbe3e8);border-radius:9px;background:var(--card,#fff);color:inherit;font:inherit}
+.news-filter-note{margin:0;font-size:.82rem}
+.news-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
+.news-item-card{display:flex;flex-direction:column;gap:.55rem;min-width:0}
+.news-item-meta{display:flex;flex-wrap:wrap;gap:.4rem}
+.news-source-name{margin:0;font-size:.86rem;font-weight:700}
+.news-item-card h2{font-size:1.18rem;line-height:1.45;margin:.1rem 0}
+.news-item-summary{line-height:1.75;margin:.1rem 0}
+.news-item-dates{display:grid;gap:.2rem;color:var(--muted,#64748b);font-size:.78rem}
+.news-item-links{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin:.2rem 0}
+.news-item-links .btn{min-height:38px}
+@media(max-width:760px){
+ .news-filter-controls{grid-template-columns:1fr 1fr}
+ .news-keyword-filter{grid-column:1/-1}
+ .news-results{grid-template-columns:1fr}
+}
+@media(max-width:440px){
+ .news-filter-controls{grid-template-columns:1fr}
+ .news-keyword-filter{grid-column:auto}
+ .news-category-filters .btn{flex:1 1 auto}
+}
+
 .news-engagement{border-top:1px solid #e2e8f0;margin-top:18px;padding-top:14px}
 .engagement-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .comment-form{display:grid;gap:8px;margin:10px 0}
