@@ -858,17 +858,17 @@ test("bulk ASIC, FI, FINMA, CBI and SEC snapshots are excluded from the CPU-limi
 test("REGAFI entity query selects only fields from the entity dataset", async () => {
   const { REGAFI_ENTITY_SELECT_FIELDS, parseRegafiInvestmentEntities } = await import("../workers/platform-profile-research-crawler/index.mjs");
   assert.deepEqual(REGAFI_ENTITY_SELECT_FIELDS, [
-    "id_referentiel","denomination","type_entite","pays","categorie","indicateur_psi","lei","siren"
+    "id_referentiel","denomination","type_entite","pays","categorie","indicateur_psi","nature_autorisation","lei","siren"
   ]);
-  assert.equal(REGAFI_ENTITY_SELECT_FIELDS.includes("nature_autorisation"), false);
+  assert.equal(REGAFI_ENTITY_SELECT_FIELDS.includes("nature_autorisation"), true);
   const rows = parseRegafiInvestmentEntities([{
     id_referentiel: "445", denomination: "Boursorama", type_entite: "Personne morale",
-    pays: "FRANCE", categorie: ["Établissement de Crédit"], indicateur_psi: "True",
+    pays: "FRANCE", categorie: ["Établissement de Crédit"], indicateur_psi: "True", nature_autorisation: "Agrément",
     siren: "351058151", lei: "9695003SJ7Z9C9HIGV14"
   }]);
   assert.equal(rows.length, 1);
   assert.match(rows[0].permitted_activities, /Établissement de Crédit/);
-  assert.doesNotMatch(rows[0].permitted_activities, /Nature d'autorisation/);
+  assert.match(rows[0].permitted_activities, /Nature d'autorisation: Agrément/);
 });
 
 test("REGAFI uses the documented full JSON export without unsupported pagination parameters", async () => {
@@ -877,7 +877,7 @@ test("REGAFI uses the documented full JSON export without unsupported pagination
   assert.equal(url.pathname, "/api/explore/v2.1/catalog/datasets/prd-banque-entites/exports/json");
   assert.equal(url.searchParams.has("offset"), false);
   assert.equal(url.searchParams.has("limit"), false);
-  assert.equal(url.searchParams.get("select").includes("nature_autorisation"), false);
+  assert.equal(url.searchParams.get("select").includes("nature_autorisation"), true);
   assert.deepEqual(normalizeRegafiExportPayload([{ denomination: "Example" }]), [{ denomination: "Example" }]);
   assert.deepEqual(normalizeRegafiExportPayload({ results: [{ denomination: "Example" }] }), [{ denomination: "Example" }]);
   assert.deepEqual(normalizeRegafiExportPayload({ records: [{ denomination: "Example" }] }), [{ denomination: "Example" }]);
