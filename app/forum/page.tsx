@@ -28,6 +28,7 @@ export default async function ForumPage() {
 
   return <main className="container content-page content-forum">
     <SectionSearch placeholder="搜索主题、帖子内容或关键词…" />
+    <span className="content-page-eyebrow">TRADING AGGREGATION / INDEPENDENT RESEARCH</span>
     <h1>交易者论坛</h1>
     <p className="muted">完成邮箱验证后方可发帖；平台曝光、投诉或风险指控必须经人工审核后发布。用户可举报不当内容，举报由管理员人工处理。</p>
     <div className="grid">
