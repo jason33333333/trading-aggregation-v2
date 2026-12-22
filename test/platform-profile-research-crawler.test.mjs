@@ -452,7 +452,7 @@ test("REGAFI pagination uses a stable numeric keyset instead of the 10,000-row o
  assert.equal(resumed.searchParams.has("offset"),false);
  const now="2026-12-22T12:00:00.000Z";
  const due=selectDueRegulatorSources([{
-  source_key:"FR_REGAFI_REGISTER",lookup_method:"regafi_explore_api_v2_1_keyset",
+  source_key:"FR_REGAFI_REGISTER",lookup_method:"regafi_explore_api_v2_1",
   adapter_cursor:12034,adapter_total:0,last_scan_status:"success",last_checked_at:now
  }],Date.parse(now),86_400_000);
  assert.equal(due.length,1);
