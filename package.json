@@ -17,7 +17,8 @@
     "react-dom": "^19.1.0",
     "mammoth": "^1.9.1",
     "pdfjs-dist": "^5.4.394",
-    "xlsx": "^0.18.5"
+    "xlsx": "^0.18.5",
+    "lucide-react": "^0.468.0"
   },
   "devDependencies": {
     "@opennextjs/cloudflare": "^1.6.5",
