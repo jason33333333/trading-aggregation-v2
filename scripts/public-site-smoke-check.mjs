@@ -114,7 +114,7 @@ const wicklineChecks = [
     path: "/wickline/favicon.svg",
     validate: (body, response) => {
       const contentType = response.headers.get("content-type") || "";
-      return /image\\/svg\\+xml/i.test(contentType) && /<svg[\\s>]/i.test(body)
+      return /image\/svg\+xml/i.test(contentType) && /<svg[\s>]/i.test(body)
         ? ""
         : `expected SVG content-type and an SVG document; received ${contentType || "(missing content-type)"}`;
     }
