@@ -16,11 +16,9 @@ for (const path of paths) {
         headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
       });
       const body = await response.text();
-      if (!response.ok) {
-        lastError = `HTTP ${response.status}`;
-      } else if (body.length < 100) {
-        lastError = `response body unexpectedly small (${body.length} bytes)`;
-      } else {
+      if (!response.ok) lastError = `HTTP ${response.status}`;
+      else if (body.length < 100) lastError = `response body unexpectedly small (${body.length} bytes)`;
+      else {
         console.log(`PASS ${path} -> HTTP ${response.status}; ${body.length} bytes`);
         passed = true;
         break;
@@ -37,7 +35,6 @@ for (const path of paths) {
   }
 }
 
-// Verify every published market-profile detail page, not just the directory shell.
 const marketProfileSlugs = [
   "coinbase", "kraken", "exness", "ig", "oanda", "pepperstone", "cmc-markets",
   "plus500", "xtb", "amp-futures", "charles-schwab", "ninjatrader",
@@ -60,7 +57,6 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
         if (!response.ok) lastError = `HTTP ${response.status}`;
         else if (body.length < 100) lastError = `response body unexpectedly small (${body.length} bytes)`;
         else {
-          // React escapes ampersands in raw HTML; compare visible text, not encoded source.
           const normalizedBody = body.replace(/&amp;/g, "&").replace(/&#38;|&#x26;/gi, "&");
           const missing = detailMarkers.filter((marker) => !normalizedBody.includes(marker));
           if (missing.length) lastError = `missing detail markers: ${missing.join(", ")}`;
@@ -80,11 +76,10 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
   failures += results.filter((result) => !result.passed).length;
 }
 
-// Wickline static assets must remain reachable and structurally valid on the deployed Worker.
 const wicklineChecks = [
   {
     path: "/wickline/index.html",
-    validate: (body) => /<title>Wickline<\/title>/i.test(body) && /\bid=["\']symbol-btn["\']/.test(body) && /\bid=["\']charts["\']/.test(body) && /src=["\']js\/app\.js["\']/.test(body) ? "" : "missing Wickline application shell markers (title, symbol control, chart root, or app module)"
+    validate: (body) => /<title>Wickline<\\/title>/i.test(body) && /\\bid=["\\']symbol-btn["\\']/.test(body) && /\\bid=["\\']charts["\\']/.test(body) && /src=["\\']js\\/app\\.js["\\']/.test(body) ? "" : "missing Wickline application shell markers (title, symbol control, chart root, or app module)"
   },
   {
     path: "/wickline/data/us-stocks.json",
@@ -93,9 +88,7 @@ const wicklineChecks = [
         const value = JSON.parse(body);
         const count = Array.isArray(value) ? value.length : value && typeof value === "object" ? Object.keys(value).length : 0;
         return count > 0 ? "" : "JSON payload is empty or not a collection";
-      } catch {
-        return "response is not valid JSON";
-      }
+      } catch { return "response is not valid JSON"; }
     }
   },
   {
@@ -105,18 +98,15 @@ const wicklineChecks = [
         const value = JSON.parse(body);
         const count = Array.isArray(value) ? value.length : value && typeof value === "object" ? Object.keys(value).length : 0;
         return count > 0 ? "" : "JSON payload is empty or not a collection";
-      } catch {
-        return "response is not valid JSON";
-      }
+      } catch { return "response is not valid JSON"; }
     }
   },
   {
     path: "/wickline/favicon.svg",
     validate: (body, response) => {
       const contentType = response.headers.get("content-type") || "";
-      return /image\/svg\+xml/i.test(contentType) && /<svg[\s>]/i.test(body)
-        ? ""
-        : `expected SVG content-type and an SVG document; received ${contentType || "(missing content-type)"}`;
+      return /image\\/svg\\+xml/i.test(contentType) && /<svg[\\s>]/i.test(body)
+        ? "" : `expected SVG content-type and an SVG document; received ${contentType || "(missing content-type)"}`;
     }
   }
 ];
@@ -151,11 +141,11 @@ for (const check of wicklineChecks) {
   }
 }
 
-// Administrative workspaces must reject anonymous access. Check every staff-only route.
 const protectedPaths = [
   "/admin",
   "/admin/news",
   "/admin/news-comments",
+  "/admin/forum-comments",
   "/admin/operations",
   "/admin/batch-workspace",
   "/admin/copilot",
