@@ -136,7 +136,6 @@ export function Header() {
           )}
         </div>
       </div>
-      <div className="header-subline"><span>独立信息平台</span><i></i><span>证据优先</span><i></i><span>不接受平台付费排名</span></div>
     </header>
   );
 }
