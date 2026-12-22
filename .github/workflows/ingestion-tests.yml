@@ -49,7 +49,21 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Install PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y postgresql-client; then
+              echo "PostgreSQL client installed successfully on attempt ${attempt}"
+              exit 0
+            fi
+            echo "::warning::PostgreSQL client installation attempt ${attempt}/3 failed"
+            if [ "${attempt}" -lt 3 ]; then
+              sleep 10
+            fi
+          done
+          echo "::error::PostgreSQL client installation failed after 3 attempts"
+          exit 1
       - name: Create minimal Supabase auth and audit fixtures
         run: psql -v ON_ERROR_STOP=1 -f test/sql/agent-operation-task-queue-bootstrap.sql
         env:
