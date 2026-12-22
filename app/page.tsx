@@ -22,6 +22,7 @@ export default async function Home() {
   let featured: any[] = [];
   let platformReadError = false;
   let verifiedSourceCount: number | null = null;
+  let publishedTotal: number | null = null;
   const categoryCounts: Record<string, number | null> = {
     forex: null, gold: null, stocks: null, futures: null, crypto: null,
   };
@@ -55,7 +56,6 @@ export default async function Home() {
     verifiedSourceCount = null;
   }
 
-  let publishedTotal: number | null = null;
 
   const labels: Record<string, string> = {
     forex: "外汇", gold: "黄金", stocks: "股票", futures: "期货", crypto: "数字资产", other: "其他",
