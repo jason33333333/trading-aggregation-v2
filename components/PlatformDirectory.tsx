@@ -278,9 +278,9 @@ function PlatformQuickView({platform,metrics=[]}:{platform:Platform;metrics?:Ran
         <button type="button" className="btn secondary" onClick={closeAll}>关闭</button>
       </div>
       <p className="muted" style={{fontSize:".8rem",marginTop:0}}>悬停或点击任一属性查看详细资料；点击后详情固定。右键可取消详情固定。手机端请点击操作。</p>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(min(100%, 300px), 1fr))",gap:".85rem",alignItems:"start"}}>
-      <div style={{overflowX:"auto",minWidth:0}}>
-        <table style={{width:"100%",borderCollapse:"collapse",textAlign:"left",fontSize:".88rem"}}>
+      <div className="platform-quick-view-layout" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(min(100%, 300px), 1fr))",gap:".85rem",alignItems:"start"}}>
+      <div className="platform-attribute-table-wrap" style={{overflowX:"auto",minWidth:0}}>
+        <table className="platform-attribute-table" style={{width:"100%",borderCollapse:"collapse",textAlign:"left",fontSize:".88rem"}}>
           <thead><tr><th style={{padding:".5rem",borderBottom:"1px solid var(--border, #ddd)"}}>平台属性</th><th style={{padding:".5rem",borderBottom:"1px solid var(--border, #ddd)"}}>内容</th><th style={{padding:".5rem",borderBottom:"1px solid var(--border, #ddd)"}}>操作</th></tr></thead>
           <tbody>{rows.map(row=>{
             const text=detailText(row.value);
