@@ -46,7 +46,7 @@ jobs:
           from pathlib import Path
           root = Path("public/wickline")
           html = base64.b64encode((root / "index.html").read_bytes()).decode("ascii")
-          Path("lib/wickline-html.ts").write_text('export const wicklineHtmlBase64 = "' + html + '";\n', encoding="utf-8")
+          Path("lib/wickline-html.ts").write_text('export const wicklineHtmlBase64 = "' + html + '";\\n', encoding="utf-8")
           assets = {}
           for relative, content_type in (
               ("data/us-stocks.json", "application/json; charset=utf-8"),
@@ -59,7 +59,7 @@ jobs:
               assets[relative] = {"base64": base64.b64encode(file.read_bytes()).decode("ascii"), "contentType": content_type}
           Path("lib/wickline-static-assets.ts").write_text(
               "export const wicklineStaticAssets: Readonly<Record<string, { base64: string; contentType: string }>> = "
-              + json.dumps(assets, separators=(",", ":")) + ";\n",
+              + json.dumps(assets, separators=(",", ":")) + ";\\n",
               encoding="utf-8",
           )
           PY
@@ -91,8 +91,13 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
       - name: Run 4-viewport browser QA and capture screenshots
         run: node scripts/responsive-browser-qa.mjs
+      # Production Wickline acceptance belongs to deploy-site.yml, which runs
+      # immediately after a main-branch deployment and verifies the newly built
+      # Worker, its embedded fallbacks, public aliases, hashes and browser behavior.
+      # Running it on pull_request only tests the pre-existing production version,
+      # not this PR's candidate build, and can deadlock a recovery deployment.
       - name: Verify live Wickline edge assets, hashes, diagnostics and Chromium
-        if: always()
+        if: github.event_name == 'workflow_dispatch'
         run: node scripts/wickline-live-edge-qa.mjs
         env:
           SITE_BASE_URL: https://trading-aggregation-v2.bruno19353883732.workers.dev
