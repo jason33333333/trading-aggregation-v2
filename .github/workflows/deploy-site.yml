@@ -782,7 +782,7 @@ jobs:
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           body="$(mktemp)"
           trap 'rm -f "$body"' EXIT
-          status="$(curl --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 20 --retry-all-errors --connect-timeout 3 --max-time 10 -o "$body" -w '%{http_code}' "$BASE_URL/wickline/api/health?assets=1&__ta_bundle_probe=$(date +%s)" || true)"
+          status="$(curl --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 20 --retry-all-errors --connect-timeout 3 --max-time 8 -o "$body" -w '%{http_code}' "$BASE_URL/wickline/api/health?assets=1&__ta_bundle_probe=$(date +%s)" || true)"
           if [ "$status" != "200" ]; then
             echo "::error::Wickline runtime bundle diagnostics returned HTTP $status."
             cat "$body"
