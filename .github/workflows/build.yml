@@ -25,6 +25,8 @@ jobs:
         run: node --check scripts/archive-audit-events.mjs
       - name: Check public site smoke script syntax
         run: node --check scripts/public-site-smoke-check.mjs
+      - name: Check Wickline Worker bundle verifier syntax
+        run: node --check scripts/verify-wickline-worker-bundle.mjs
       - name: Check archive outcome audit script syntax
         run: node --check scripts/audit-archive-outcome.mjs
       - name: Check deployment audit exporter syntax
@@ -119,6 +121,8 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+      - name: Verify Wickline fallback payloads in compiled Worker bundles
+        run: node scripts/verify-wickline-worker-bundle.mjs
       - name: Validate Cloudflare site Worker bundle without deploying
         run: npx wrangler deploy --dry-run --outdir /tmp/wickline-fallback-worker --config wrangler.jsonc
         env:
