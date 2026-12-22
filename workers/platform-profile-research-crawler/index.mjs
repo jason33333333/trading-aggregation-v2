@@ -141,8 +141,9 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     const adapterCursor=Math.max(0,Number(source.adapter_cursor)||0);
     const adapterTotal=Math.max(0,Number(source.adapter_total)||0);
     const cysecCursor=source.lookup_method==="cysec_investment_firms_html"&&Math.max(0,Number(source.discovery_offset)||0)>0;
+    const regafiKeysetCursor=source.lookup_method==="regafi_explore_api_v2_1_keyset"&&adapterCursor>0;
     if(adapterTotal>0&&adapterCursor<adapterTotal)return true;
-    if(cysecCursor)return true;
+    if(cysecCursor||regafiKeysetCursor)return true;
     // BaFin uses a resumable letter/page/row cursor, not a reliable total-record count.
     if(source.lookup_method==="bafin_company_database"&&adapterCursor>0)return true;
     if(source.last_scan_status==="never_scanned"||!source.last_checked_at)return true;
@@ -153,7 +154,8 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     const asicInitial=source=>source.lookup_method==="asic_afs_licensee_tsv"&&source.last_scan_status==="never_scanned";
     const hasCursor=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
       (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
-      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||sfcInitial(source)||asicInitial(source);
+      (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||
+      (source.lookup_method==="regafi_explore_api_v2_1_keyset"&&Number(source.adapter_cursor)>0)||sfcInitial(source)||asicInitial(source);
     const priority=source=>asicInitial(source)?-3:sfcInitial(source)?-2:(source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)?-1:hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
     const priorityDiff=priority(a)-priority(b);
     if(priorityDiff!==0)return priorityDiff;
@@ -177,6 +179,7 @@ export function selectRegulatorSourceBatch(sources,limit) {
   const isResumable=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
     (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
     (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||
+    (source.lookup_method==="regafi_explore_api_v2_1_keyset"&&Number(source.adapter_cursor)>0)||
     (source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned")||
     (source.lookup_method==="asic_afs_licensee_tsv"&&source.last_scan_status==="never_scanned");
   const resumable=ordered.filter(isResumable);
@@ -882,6 +885,17 @@ async function scanBafinCompanyDatabase(env,source){
     sync_complete:syncComplete,next_cursor:nextCursor};
 }
 
+export function buildRegafiRecordsUrl(cursor=0) {
+  const lastId=Math.max(0,Math.floor(Number(cursor)||0));
+  const params=new URLSearchParams({
+    limit:String(REGAFI_PAGE_SIZE),
+    order_by:"id_referentiel asc",
+    select:"id_referentiel,denomination,type_entite,pays,categorie,nature_autorisation,indicateur_psi,lei,siren"
+  });
+  if(lastId>0)params.set("where","id_referentiel > "+lastId);
+  return "https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/records?"+params.toString();
+}
+
 export function parseRegafiInvestmentEntities(records=[]) {
   const rows=[];
   for(const record of Array.isArray(records)?records:[]){
@@ -915,14 +929,12 @@ export function parseRegafiInvestmentEntities(records=[]) {
 }
 
 async function scanRegafiInvestmentRegister(env,source) {
-  let cursor=Math.max(0,Number(source.adapter_cursor)||0);
-  let total=Math.max(0,Number(source.adapter_total)||0);
-  if(total>0&&cursor>=total)cursor=0;
-  const params=new URLSearchParams({
-    limit:String(REGAFI_PAGE_SIZE),offset:String(cursor),
-    select:"id_referentiel,denomination,type_entite,pays,categorie,nature_autorisation,indicateur_psi,lei,siren"
-  });
-  const apiUrl="https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/records?"+params.toString();
+  // The previous adapter used offset pagination. Explore API records requests
+  // reject limit + offset above 10,000, so resume once from the beginning and
+  // switch to a stable id_referentiel keyset cursor. Candidate upserts are idempotent.
+  const isKeyset=source.lookup_method==="regafi_explore_api_v2_1_keyset";
+  const cursor=isKeyset?Math.max(0,Number(source.adapter_cursor)||0):0;
+  const apiUrl=buildRegafiRecordsUrl(cursor);
   const response=await fetch(apiUrl,{
     headers:{Accept:"application/json","User-Agent":"TradingAggregationOfficialRegisterResearch/1.0"},
     signal:AbortSignal.timeout(25000)
@@ -931,10 +943,15 @@ async function scanRegafiInvestmentRegister(env,source) {
   const payload=await response.json();
   if(!Array.isArray(payload?.results)||!Number.isFinite(Number(payload?.total_count)))
     throw new Error("REGAFI API returned an unexpected response; refusing to advance the register cursor");
-  total=Math.max(0,Number(payload.total_count));
+  const remaining=Math.max(0,Number(payload.total_count));
   const records=payload.results;
-  if(!records.length&&cursor<total)
+  if(!records.length&&remaining>0)
     throw new Error("REGAFI API returned an empty page before the reported end of the register");
+  const lastId=records.length?Number(records[records.length-1]?.id_referentiel):cursor;
+  if(records.length&&(!Number.isSafeInteger(lastId)||lastId<=cursor))
+    throw new Error("REGAFI API returned a missing or non-increasing id_referentiel; refusing to advance the register cursor");
+  const syncComplete=records.length>=remaining;
+  const nextCursor=syncComplete?0:lastId;
   const candidates=parseRegafiInvestmentEntities(records);
   if(candidates.length){
     const now=new Date().toISOString();
@@ -948,17 +965,16 @@ async function scanRegafiInvestmentRegister(env,source) {
       method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:rows
     });
   }
-  const nextCursor=Math.min(cursor+records.length,total);
   const now=new Date().toISOString();
   await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
     method:"PATCH",prefer:"return=minimal",body:{
-      adapter_cursor:nextCursor,adapter_total:total,last_checked_at:now,
+      lookup_method:"regafi_explore_api_v2_1_keyset",adapter_cursor:nextCursor,adapter_total:0,last_checked_at:now,
       last_scan_status:"success",last_scan_error:null,updated_at:now
     }
   });
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
-    ok:true,adapter:"regafi_explore_api_v2_1",records_total:total,records_scanned:records.length,
-    candidates_received:candidates.length,candidates_added:candidates.length,next_cursor:nextCursor,sync_complete:nextCursor>=total,
+    ok:true,adapter:"regafi_explore_api_v2_1_keyset",records_remaining:remaining,records_scanned:records.length,
+    candidates_received:candidates.length,candidates_added:candidates.length,next_cursor:nextCursor,sync_complete:syncComplete,
     public_platforms_added:0};
 }
 
