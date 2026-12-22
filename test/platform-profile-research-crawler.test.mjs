@@ -873,22 +873,18 @@ test("REGAFI entity query selects only fields from the entity dataset", async ()
   assert.doesNotMatch(rows[0].permitted_activities, /Nature d'autorisation/);
 });
 
-test("REGAFI export pagination supports offsets beyond the records endpoint ceiling", async () => {
-  const {
-    buildRegafiExportUrl,
-    normalizeRegafiExportPayload
-  } = await import("../workers/platform-profile-research-crawler/index.mjs");
-  const url = new URL(buildRegafiExportUrl(10000, 500));
+test("REGAFI uses the documented full JSON export without unsupported pagination parameters", async () => {
+  const { buildRegafiExportUrl, normalizeRegafiExportPayload } = await import("../workers/platform-profile-research-crawler/index.mjs");
+  const url = new URL(buildRegafiExportUrl());
   assert.equal(url.pathname, "/api/explore/v2.1/catalog/datasets/prd-banque-entites/exports/json");
-  assert.equal(url.searchParams.get("offset"), "10000");
-  assert.equal(url.searchParams.get("limit"), "500");
+  assert.equal(url.searchParams.has("offset"), false);
+  assert.equal(url.searchParams.has("limit"), false);
   assert.equal(url.searchParams.get("select").includes("nature_autorisation"), false);
   assert.deepEqual(normalizeRegafiExportPayload([{ denomination: "Example" }]), [{ denomination: "Example" }]);
   assert.deepEqual(normalizeRegafiExportPayload({ results: [{ denomination: "Example" }] }), [{ denomination: "Example" }]);
   assert.deepEqual(normalizeRegafiExportPayload({ records: [{ denomination: "Example" }] }), [{ denomination: "Example" }]);
   assert.throws(() => normalizeRegafiExportPayload({ items: [] }), /unexpected JSON shape/);
 });
-
 test("REGAFI API key is sent only as a trimmed Apikey authorization header", async () => {
   const { buildRegafiApiHeaders } = await import("../workers/platform-profile-research-crawler/index.mjs");
   const withoutKey = buildRegafiApiHeaders(undefined);
