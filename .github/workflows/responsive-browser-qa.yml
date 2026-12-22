@@ -27,6 +27,45 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Check out pinned Wickline assets for build-time module imports
+        uses: actions/checkout@v4
+        with:
+          repository: keptaduona/wickline
+          ref: 1fc0b7c35abba60d600c247eea07c8d75abffc99
+          path: .upstream/wickline
+          persist-credentials: false
+      - name: Generate required Wickline modules for Next.js build
+        run: |
+          set -euo pipefail
+          mkdir -p public/wickline/data
+          cp .upstream/wickline/public/index.html public/wickline/index.html
+          cp .upstream/wickline/public/data/us-stocks.json public/wickline/data/us-stocks.json
+          cp .upstream/wickline/public/data/us-etfs.json public/wickline/data/us-etfs.json
+          cp .upstream/wickline/public/favicon.svg public/wickline/favicon.svg
+          python - <<'PY'
+          import base64, json
+          from pathlib import Path
+          root = Path("public/wickline")
+          html = base64.b64encode((root / "index.html").read_bytes()).decode("ascii")
+          Path("lib/wickline-html.ts").write_text('export const wicklineHtmlBase64 = "' + html + '";\\n', encoding="utf-8")
+          assets = {}
+          for relative, content_type in (
+              ("data/us-stocks.json", "application/json; charset=utf-8"),
+              ("data/us-etfs.json", "application/json; charset=utf-8"),
+              ("favicon.svg", "image/svg+xml"),
+          ):
+              file = root / relative
+              if not file.is_file() or file.stat().st_size == 0:
+                  raise SystemExit("Missing required Wickline asset: " + relative)
+              assets[relative] = {"base64": base64.b64encode(file.read_bytes()).decode("ascii"), "contentType": content_type}
+          Path("lib/wickline-static-assets.ts").write_text(
+              "export const wicklineStaticAssets: Readonly<Record<string, { base64: string; contentType: string }>> = "
+              + json.dumps(assets, separators=(",", ":")) + ";\\n",
+              encoding="utf-8",
+          )
+          PY
+          test -s lib/wickline-html.ts
+          test -s lib/wickline-static-assets.ts
       - name: Install Playwright and Chromium
         run: |
           npm install --no-save --package-lock=false playwright
