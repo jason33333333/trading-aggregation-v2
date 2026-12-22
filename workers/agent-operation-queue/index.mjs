@@ -3,7 +3,7 @@ import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
 const MAX_SUMMARY_LENGTH = 1000;
-const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "create_internal_task"]);
+const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "create_internal_task"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -117,6 +117,67 @@ async function readAuditLogs(task, env, fetchImpl) {
   };
 }
 
+function parsePublicSourcePayload(payload) {
+  const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const allowed = new Set(["limit", "source_key", "source_type", "country_code"]);
+  if (Object.keys(input).some(key => !allowed.has(key))) {
+    throw new Error("read_public_source payload contains unsupported fields");
+  }
+  const limit = input.limit === undefined ? 20 : input.limit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+    throw new Error("read_public_source limit must be an integer from 1 to 50");
+  }
+  const sourceKey = input.source_key === undefined ? "" : input.source_key;
+  if (sourceKey !== "" && (typeof sourceKey !== "string" || !/^[A-Z0-9_]{2,80}$/.test(sourceKey))) {
+    throw new Error("read_public_source source_key is invalid");
+  }
+  const sourceType = input.source_type === undefined ? "" : input.source_type;
+  if (sourceType !== "" && (typeof sourceType !== "string" || !/^[a-z][a-z0-9_-]{1,39}$/.test(sourceType))) {
+    throw new Error("read_public_source source_type is invalid");
+  }
+  const countryCode = input.country_code === undefined ? "" : input.country_code;
+  if (countryCode !== "" && (typeof countryCode !== "string" || !/^[A-Z]{2,3}$/.test(countryCode))) {
+    throw new Error("read_public_source country_code is invalid");
+  }
+  return { limit, sourceKey, sourceType, countryCode };
+}
+
+async function readPublicSources(task, env, fetchImpl) {
+  const { limit, sourceKey, sourceType, countryCode } = parsePublicSourcePayload(task.payload);
+  const params = new URLSearchParams({
+    select: "source_key,name,name_en,source_type,country_code,website_url,feed_url,verification_status,status,last_checked_at,last_success_at,verification_evidence_url",
+    status: "eq.active",
+    verification_status: "eq.verified",
+    order: "source_type.asc,name.asc",
+    limit: String(limit)
+  });
+  if (sourceKey) params.set("source_key", "eq." + sourceKey);
+  if (sourceType) params.set("source_type", "eq." + sourceType);
+  if (countryCode) params.set("country_code", "eq." + countryCode);
+  const rows = await supabaseRequest(env, "information_sources?" + params.toString(), { fetchImpl });
+  if (!Array.isArray(rows)) throw new Error("Public source query returned an invalid response");
+  const sources = rows.slice(0, limit).map(row => ({
+    source_key: typeof row.source_key === "string" ? row.source_key.slice(0, 80) : null,
+    name: typeof row.name === "string" ? row.name.slice(0, 160) : null,
+    name_en: typeof row.name_en === "string" ? row.name_en.slice(0, 200) : null,
+    source_type: typeof row.source_type === "string" ? row.source_type.slice(0, 40) : null,
+    country_code: typeof row.country_code === "string" ? row.country_code.slice(0, 3) : null,
+    website_url: typeof row.website_url === "string" ? row.website_url.slice(0, 500) : null,
+    feed_url: typeof row.feed_url === "string" ? row.feed_url.slice(0, 500) : null,
+    verification_status: "verified",
+    status: "active",
+    last_checked_at: typeof row.last_checked_at === "string" ? row.last_checked_at.slice(0, 40) : null,
+    last_success_at: typeof row.last_success_at === "string" ? row.last_success_at.slice(0, 40) : null,
+    verification_evidence_url: typeof row.verification_evidence_url === "string" ? row.verification_evidence_url.slice(0, 500) : null
+  }));
+  return {
+    completed: true,
+    summary: JSON.stringify({ count: sources.length, filters: {
+      source_key: sourceKey || null, source_type: sourceType || null, country_code: countryCode || null
+    }, sources })
+  };
+}
+
 function parseInternalTaskPayload(payload, parentAgentKey) {
   const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
   const allowed = new Set(["idempotency_key", "action", "target_type", "target_id", "payload"]);
@@ -214,6 +275,10 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
 
   if (task.action === "read_logs") {
     return readAuditLogs(task, env, fetchImpl);
+  }
+
+  if (task.action === "read_public_source") {
+    return readPublicSources(task, env, fetchImpl);
   }
 
   if (task.action === "create_internal_task") {
