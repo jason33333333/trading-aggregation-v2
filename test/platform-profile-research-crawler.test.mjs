@@ -440,6 +440,25 @@ test("REGAFI records with a non-French home country or no explicit PSI flag are 
 });
 
 
+test("REGAFI pagination uses a stable numeric keyset instead of the 10,000-row offset ceiling",async()=>{
+ const {buildRegafiRecordsUrl,selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const first=new URL(buildRegafiRecordsUrl(0));
+ assert.equal(first.searchParams.get("limit"),"50");
+ assert.equal(first.searchParams.get("order_by"),"id_referentiel asc");
+ assert.equal(first.searchParams.has("offset"),false);
+ assert.equal(first.searchParams.has("where"),false);
+ const resumed=new URL(buildRegafiRecordsUrl(10000));
+ assert.equal(resumed.searchParams.get("where"),"id_referentiel > 10000");
+ assert.equal(resumed.searchParams.has("offset"),false);
+ const now="2026-12-22T12:00:00.000Z";
+ const due=selectDueRegulatorSources([{
+  source_key:"FR_REGAFI_REGISTER",lookup_method:"regafi_explore_api_v2_1_keyset",
+  adapter_cursor:12034,adapter_total:0,last_scan_status:"success",last_checked_at:now
+ }],Date.parse(now),86_400_000);
+ assert.equal(due.length,1);
+ assert.equal(due[0].source_key,"FR_REGAFI_REGISTER");
+});
+
 test("ESMA scan batch stays within a bounded subrequest budget", async () => {
  const {getEsmaBatchLimits}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.deepEqual(getEsmaBatchLimits(), {
