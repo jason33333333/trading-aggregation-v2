@@ -142,7 +142,7 @@ export default async function Home() {
           <div><span className="section-kicker">OUR PRINCIPLES</span><h2>信息透明，<br />立场独立。</h2><p>交易聚合不接受交易平台付费广告、付费排名或隐性推广。资料缺失时标注未知，未经证实的风险指控不作为事实传播。</p><Link className="principle-link" href="/forum">了解社区规则 <span>→</span></Link></div>
           <div className="principle-list">
             <div><span>01</span><section><b>来源可追溯</b><p>尽可能链接监管机构、交易所及服务商原始披露。</p></section><span className="principle-check"><Check size={18} strokeWidth={2} aria-hidden="true" /></span></div>
-            <div><span>02</span><section><b>事实与观点分开</b><p>清楚区分已核验事实、用户反馈与待核实信息。</p></section><span className="principle-check">✓</span></div>
+            <div><span>02</span><section><b>事实与观点分开</b><p>清楚区分已核验事实、用户反馈与待核实信息。</p></section><span className="principle-check"><Check size={18} strokeWidth={2} aria-hidden="true" /></span></div>
             <div><span>03</span><section><b>风险优先</b><p>不承诺收益，不以营销内容替代风险说明。</p></section><span className="principle-check">✓</span></div>
           </div>
         </div>
@@ -151,7 +151,7 @@ export default async function Home() {
       <section className="section-shell featured-section">
         <div className="section-heading-row"><div><span className="section-kicker">DIRECTORY UPDATE</span><h2>最新平台档案</h2><p>仅展示已发布的档案；具体信息请查看来源与核验状态。</p></div><Link className="text-link" href="/platforms">查看全部平台 ↗</Link></div>
         {platformReadError ? <div className="empty-state"><span>!</span><b>平台档案暂时无法读取</b><p>数据库连接或读取权限需要检查。当前不展示未经确认的平台数据。</p></div> :
-          featured.length === 0 ? <div className="empty-state"><span>⌕</span><b>平台目录正在建立中</b><p>当前没有可展示的已发布平台档案。资料完成来源核验后才会在这里出现。</p><Link href="/platforms">浏览目录说明 →</Link></div> :
+          featured.length === 0 ? <div className="empty-state"><span><Search size={20} strokeWidth={1.8} aria-hidden="true" /></span><b>平台目录正在建立中</b><p>当前没有可展示的已发布平台档案。资料完成来源核验后才会在这里出现。</p><Link href="/platforms">浏览目录说明 →</Link></div> :
           <div className="featured-grid">{featured.map((platform) => <article className="featured-card" key={platform.id}>
             <div className="featured-card-top"><span className="market-symbol small">{labels[platform.category] ?? platform.category}</span><span className="verification-pill">{platform.verification_status === "verified" ? "已核验" : platform.verification_status === "partially_verified" ? "部分核验" : platform.verification_status === "unverified" ? "待核验" : "状态待确认"}</span></div>
             <h3>{platform.name}</h3><p>{platform.description_zh || "平台介绍待补充。"}</p><div className="featured-card-bottom"><span>{platform.region || "服务地区待核实"}</span><Link href="/platforms">查看档案 ↗</Link></div>
