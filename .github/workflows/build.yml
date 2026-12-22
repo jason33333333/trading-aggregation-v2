@@ -83,7 +83,7 @@ jobs:
               raise SystemExit("Required Wickline HTML fallback is missing or empty")
           encoded_html = base64.b64encode(html_path.read_bytes()).decode("ascii")
           Path("lib/wickline-html.ts").write_text(
-              'export const wicklineHtmlBase64 = "' + encoded_html + '";\\n',
+              'export const wicklineHtmlBase64 = "' + encoded_html + '";\n',
               encoding="utf-8",
           )
           assets = {}
