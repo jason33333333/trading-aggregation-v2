@@ -409,3 +409,20 @@ main .card[hidden],main .grid>article[hidden],main [data-searchable][hidden]{dis
  }
  .platform-attribute-table tbody td:last-of-type .btn{min-height:36px;padding:.35rem .65rem;white-space:nowrap}
 }
+
+/* Community content reporting */
+.forum-post-actions{display:flex;justify-content:flex-end;margin-top:.8rem;padding-top:.7rem;border-top:1px solid var(--border,#dbe3e8)}
+.content-report{display:grid;gap:.45rem}
+.content-report-trigger{min-height:36px;padding:.35rem .7rem;font-size:.86rem}
+.content-report-form{display:grid;gap:.65rem;padding:.8rem;border:1px solid var(--border,#dbe3e8);border-radius:10px;background:var(--card,#fff)}
+.content-report-form label{display:grid;gap:.35rem;font-size:.88rem;font-weight:650}
+.content-report-form select,.content-report-form textarea{width:100%;min-width:0;padding:.55rem .65rem;border:1px solid var(--border,#dbe3e8);border-radius:8px;background:var(--card,#fff);color:inherit;font:inherit}
+.content-report-notice{margin:0;font-size:.82rem}
+.content-report-admin-card{display:grid;gap:.55rem}
+.content-report-admin-card h2{font-size:1.12rem;margin:.1rem 0}
+.report-target-body{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.7rem;border-radius:8px;background:var(--surface-subtle,#f5f7f8)}
+.report-reason{padding:.65rem;border-left:3px solid var(--brand-teal,#0f766e);background:var(--surface-subtle,#f5f7f8)}
+@media(max-width:640px){
+ .content-report-form .actions{display:grid;grid-template-columns:1fr}
+ .content-report-form .actions .btn{width:100%;justify-content:center}
+}
