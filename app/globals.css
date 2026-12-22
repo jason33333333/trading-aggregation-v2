@@ -155,7 +155,7 @@ button,a{-webkit-tap-highlight-color:transparent}
 .forum-comment p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .forum-comment-meta{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin-top:.55rem}
 .forum-comment-meta .content-report-trigger{min-height:30px;padding:.25rem .55rem;font-size:.78rem}
-.forum-comment-form{max-width:none;margin-top:.25rem}
+.form.forum-comment-form{max-width:none;margin-top:.25rem}
 .forum-comment-form textarea{min-height:76px}
 /* Community content reporting */
 .forum-post-actions{display:flex;justify-content:flex-end;margin-top:.8rem;padding-top:.7rem;border-top:1px solid var(--border,#dbe3e8)}
