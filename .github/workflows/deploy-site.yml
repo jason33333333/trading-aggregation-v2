@@ -544,7 +544,7 @@ jobs:
               raise SystemExit("Wickline HTML source is missing immediately before build")
           encoded_html = base64.b64encode(html_path.read_bytes()).decode("ascii")
           Path("lib/wickline-html.ts").write_text(
-              'export const wicklineHtmlBase64 = "' + encoded_html + '";\\n',
+              'export const wicklineHtmlBase64 = "' + encoded_html + '";\n',
               encoding="utf-8",
           )
 
@@ -564,7 +564,7 @@ jobs:
           generated = (
               "export const wicklineStaticAssets: Readonly<Record<string, "
               "{ base64: string; contentType: string }>> = "
-              + json.dumps(assets, separators=(",", ":")) + ";\\n"
+              + json.dumps(assets, separators=(",", ":")) + ";\n"
           )
           Path("lib/wickline-static-assets.ts").write_text(generated, encoding="utf-8")
           print("Regenerated Worker fallback modules immediately before build.")
