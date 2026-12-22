@@ -3,12 +3,14 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { ForumPostForm } from "@/components/ForumPostForm";
 import { ContentReportButton } from "@/components/ContentReportButton";
+import { ForumComments } from "@/components/ForumComments";
 
 export default async function ForumPage() {
   let posts: any[] = [];
   let signedIn = false;
   let verified = false;
   let ready = false;
+  let commentsByPost: Record<string, any[]> = {};
   try {
     const db = await createClient();
     const { data: { user } } = await db.auth.getUser();
@@ -21,6 +23,19 @@ export default async function ForumPage() {
       .limit(30);
     if (error) throw error;
     posts = data ?? [];
+    if (posts.length > 0) {
+      const { data: commentRows, error: commentsError } = await db.from("forum_comments")
+        .select("id,post_id,body,created_at")
+        .in("post_id", posts.map(post => post.id))
+        .eq("status", "approved")
+        .order("created_at", { ascending: true });
+      if (!commentsError && commentRows) {
+        commentsByPost = commentRows.reduce((groups: Record<string, any[]>, comment: any) => {
+          (groups[comment.post_id] ??= []).push(comment);
+          return groups;
+        }, {});
+      }
+    }
     ready = true;
   } catch {
     // Keep the public forum shell visible when the database is unavailable.
@@ -56,6 +71,7 @@ export default async function ForumPage() {
         <p>{post.body}</p>
         <small className="muted">{new Date(post.created_at).toLocaleString("zh-CN")}</small>
         <div className="forum-post-actions"><ContentReportButton targetType="post" targetId={post.id} /></div>
+        <ForumComments postId={post.id} comments={commentsByPost[post.id] ?? []} canComment={signedIn && verified} />
       </article>)}
     </section>
   </main>;

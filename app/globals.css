@@ -147,6 +147,16 @@ button,a{-webkit-tap-highlight-color:transparent}
 .tag{display:inline-block;padding:4px 10px;background:#eaf5f2;border-radius:99px;color:#21786e;font-size:var(--fs-sm)}
 .section-title{margin:42px 0 10px;font-size:25px}
 .notice{padding:14px 16px;background:#fff8eb;border:1px solid #f0e1c4;border-radius:9px;color:#765b2b}
+/* Moderated forum comment threads */
+.forum-comments{display:grid;gap:.7rem;margin-top:1rem;padding-top:.85rem;border-top:1px solid var(--border,#dbe3e8)}
+.forum-comments h4{margin:0;font-size:1rem}
+.forum-comment-list{list-style:none;padding:0;margin:0;display:grid;gap:.55rem}
+.forum-comment{min-width:0;padding:.7rem .8rem;border:1px solid var(--border,#dbe3e8);border-radius:8px;background:var(--surface-subtle,#f7f9fa)}
+.forum-comment p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.forum-comment-meta{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin-top:.55rem}
+.forum-comment-meta .content-report-trigger{min-height:30px;padding:.25rem .55rem;font-size:.78rem}
+.form.forum-comment-form{max-width:none;margin-top:.25rem}
+.forum-comment-form textarea{min-height:76px}
 /* Community content reporting */
 .forum-post-actions{display:flex;justify-content:flex-end;margin-top:.8rem;padding-top:.7rem;border-top:1px solid var(--border,#dbe3e8)}
 .content-report{display:grid;gap:.45rem}
