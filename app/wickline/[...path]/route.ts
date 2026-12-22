@@ -1,5 +1,6 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { wicklineHtmlBase64 } from "../../../lib/wickline-html";
+import { wicklineStaticAssets } from "../../../lib/wickline-static-assets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,15 +48,9 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
     });
   }
 
+  const bundledAsset = wicklineStaticAssets[routePath];
   const { env } = await getCloudflareContext({ async: true });
   const assets = (env as unknown as { ASSETS?: { fetch(input: Request): Promise<Response> } }).ASSETS;
-  if (!assets) {
-    console.error("[wickline-assets] Cloudflare ASSETS binding is unavailable", { path: requestedPath });
-    return new Response("Chart assets are temporarily unavailable", {
-      status: 503,
-      headers: { "Cache-Control": "no-store" },
-    });
-  }
 
   // Use the request's own origin and a normalized path. Do not forward the browser's
   // HTML Accept negotiation to the static binding; the extension sets Content-Type.
@@ -66,7 +61,30 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
     method: request.method,
     headers: { Accept: "*/*", "Cache-Control": "no-cache", Pragma: "no-cache" },
   });
-  let response = await assets.fetch(assetRequest);
+  let response = assets
+    ? await assets.fetch(assetRequest)
+    : new Response("Chart assets are temporarily unavailable", {
+        status: 503,
+        headers: { "Cache-Control": "no-store" },
+      });
+
+  // A small, explicit set of pinned Wickline static files is bundled into the
+  // Worker as a fail-safe. Production diagnostics found these exact paths in the
+  // build output while the live ASSETS binding returned 404. Keep the native
+  // asset response as the first choice and use the embedded copy only on failure.
+  if (!response.ok && bundledAsset) {
+    const binary = atob(bundledAsset.base64);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    response = new Response(request.method === "HEAD" ? null : bytes, {
+      status: 200,
+      headers: {
+        "Content-Type": bundledAsset.contentType,
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        "X-Content-Type-Options": "nosniff",
+        "X-Wickline-Asset-Fallback": "worker-bundled-static-asset",
+      },
+    });
+  }
   // Cloudflare's asset manifest omits the .html aliases (and did not expose a
   // .txt alias either). The deployment stages the same HTML as a JavaScript data
   // asset, a type already present in the manifest; decode it here and serve HTML.
@@ -85,7 +103,7 @@ async function serveWicklineAsset(request: Request, context: RouteContext) {
   }
   const responseHeaders = new Headers(response.headers);
   responseHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
-  responseHeaders.set("X-Wickline-Asset-Route", "worker-assets-binding-catchall-v2");
+  responseHeaders.set("X-Wickline-Asset-Route", response.headers.get("X-Wickline-Asset-Fallback") ? "worker-bundled-static-asset-fallback" : "worker-assets-binding-catchall-v2");
   if (requestedPath[requestedPath.length - 1] === "index.html") responseHeaders.set("Cache-Control", "no-cache");
 
   if (!response.ok) {
