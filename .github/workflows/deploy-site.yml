@@ -514,7 +514,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -n "$GH_ISSUES_TOKEN" ]; then
-            printf '%s' "$GH_ISSUES_TOKEN" | npx wrangler secret put GITHUB_ISSUES_TOKEN --name trading-aggregation-v2
+            # Stage secrets on a Worker version without triggering an immediate deploy.
+            printf '%s' "$GH_ISSUES_TOKEN" | npx wrangler versions secret put GITHUB_ISSUES_TOKEN --name trading-aggregation-v2
           else
             echo "GitHub Issues integration token not configured; handoff endpoint will remain disabled."
           fi
@@ -527,7 +528,8 @@ jobs:
         run: |
           set -eu
           test -n "$TURNSTILE_SITE_KEY" || { echo "::error::Missing Turnstile public site key; refusing to deploy auth without verification."; exit 1; }
-          printf '%s' "$TURNSTILE_SITE_KEY" | npx wrangler secret put NEXT_PUBLIC_TURNSTILE_SITE_KEY --name trading-aggregation-v2
+          # Stage the secret on a version; the deployment step below publishes code and secrets together.
+          printf '%s' "$TURNSTILE_SITE_KEY" | npx wrangler versions secret put NEXT_PUBLIC_TURNSTILE_SITE_KEY --name trading-aggregation-v2
           echo "Configured the Turnstile site key in the Worker runtime as well as the build environment."
 
       - name: Regenerate Wickline Worker fallback modules immediately before build
