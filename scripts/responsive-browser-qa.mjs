@@ -47,7 +47,7 @@ try {
           horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
         }));
         if (layout.horizontalOverflow) throw new Error("Horizontal overflow: " + JSON.stringify(layout));
-        if (viewport.width <= 760) {
+        if (viewport.width <= 800) {
           const toggle = page.locator(".mobile-menu-toggle");
           await toggle.waitFor({ state: "visible", timeout: 5000 });
           await toggle.click();
