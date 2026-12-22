@@ -69,6 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p public/wickline/data
+          cp .upstream/wickline/public/index.html public/wickline/index.html
           cp .upstream/wickline/public/data/us-stocks.json public/wickline/data/us-stocks.json
           cp .upstream/wickline/public/data/us-etfs.json public/wickline/data/us-etfs.json
           cp .upstream/wickline/public/favicon.svg public/wickline/favicon.svg
