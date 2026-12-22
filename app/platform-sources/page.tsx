@@ -78,7 +78,7 @@ export default async function PlatformSourcesPage() {
     <div style={{display:"grid",gap:".8rem"}}>
       {groupedSources.map(([country, countrySources], index) => <details className="card" key={country} open={index === 0}>
         <summary style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:".7rem",flexWrap:"wrap",cursor:"pointer",fontWeight:750}}>
-          <span>{country} · {countrySources[0]?.jurisdiction || "监管来源"}</span>
+          <span>国家/地区：{country}</span>
           <span className="muted" style={{fontSize:".82rem"}}>{countrySources.length} 个官方来源</span>
         </summary>
         <div style={{display:"grid",gap:".7rem",marginTop:".85rem"}}>
