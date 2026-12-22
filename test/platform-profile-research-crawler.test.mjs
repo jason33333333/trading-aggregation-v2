@@ -413,6 +413,12 @@ test("unfinished BaFin alphabetical pagination remains due after a recent scan",
 // The BaFin parser fixtures cover explicit register categories and resumable letter/page rotation.
 
 
+test("REGAFI full export requests the authorization field used in candidate evidence",async()=>{
+ const {REGAFI_ENTITY_SELECT_FIELDS,buildRegafiExportUrl}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.ok(REGAFI_ENTITY_SELECT_FIELDS.includes("nature_autorisation"));
+ const url=new URL(buildRegafiExportUrl());
+ assert.ok(url.searchParams.get("select").split(",").includes("nature_autorisation"));
+});
 test("REGAFI parser keeps only French legal persons explicitly flagged as investment-services providers",async()=>{
  const {parseRegafiInvestmentEntities}=await import("../workers/platform-profile-research-crawler/index.mjs");
  const rows=parseRegafiInvestmentEntities([

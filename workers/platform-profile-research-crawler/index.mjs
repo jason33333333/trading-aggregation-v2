@@ -885,7 +885,7 @@ async function scanBafinCompanyDatabase(env,source){
 }
 
 export const REGAFI_ENTITY_SELECT_FIELDS = Object.freeze([
-  "id_referentiel","denomination","type_entite","pays","categorie","indicateur_psi","lei","siren"
+  "id_referentiel","denomination","type_entite","pays","categorie","indicateur_psi","nature_autorisation","lei","siren"
 ]);
 
 export function parseRegafiInvestmentEntities(records=[]) {
