@@ -386,3 +386,26 @@ main .card[hidden],main .grid>article[hidden],main [data-searchable][hidden]{dis
  .market-copy small{overflow-wrap:anywhere}
  .hero-stats{width:90%}
 }
+
+/* Platform directory: transform the attribute comparison table into touch-friendly cards on phones. */
+@media(max-width:640px){
+ .platform-quick-view-layout{grid-template-columns:minmax(0,1fr)!important}
+ .platform-attribute-table-wrap{overflow:visible!important}
+ .platform-attribute-table{display:block;width:100%}
+ .platform-attribute-table thead{display:none}
+ .platform-attribute-table tbody{display:grid;gap:.55rem}
+ .platform-attribute-table tbody tr{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.4rem .65rem;
+  padding:.65rem;border:1px solid var(--border,#dbe3e8);border-radius:10px;background:var(--card,#fff)
+ }
+ .platform-attribute-table tbody th{
+  grid-column:1/-1;white-space:normal!important;padding:0!important;border:0!important;font-weight:750
+ }
+ .platform-attribute-table tbody td:first-of-type{
+  min-width:0;max-width:none!important;padding:0!important;border:0!important;overflow-wrap:anywhere;line-height:1.5
+ }
+ .platform-attribute-table tbody td:last-of-type{
+  padding:0!important;border:0!important;align-self:start
+ }
+ .platform-attribute-table tbody td:last-of-type .btn{min-height:36px;padding:.35rem .65rem;white-space:nowrap}
+}
