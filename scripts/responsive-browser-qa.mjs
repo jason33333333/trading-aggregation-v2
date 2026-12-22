@@ -37,6 +37,9 @@ try {
         await page.waitForTimeout(300);
         const heading = (await page.locator("h1").first().innerText()).trim();
         if (!heading.includes(route.heading)) throw new Error("Unexpected page heading: " + heading);
+        const file = path.join(outputDir, route.path === "/" ? "home" : route.path.slice(1).replaceAll("/", "-"), viewport.name + ".png");
+        await mkdir(path.dirname(file), { recursive: true });
+        await page.screenshot({ path: file, fullPage: true, animations: "disabled" });
         const layout = await page.evaluate(() => ({
           viewportWidth: window.innerWidth,
           documentWidth: document.documentElement.scrollWidth,
@@ -52,9 +55,6 @@ try {
           await page.locator(".primary-nav.is-open").waitFor({ state: "visible", timeout: 3000 });
         }
         if (pageErrors.length) throw new Error("Uncaught browser page errors: " + pageErrors.join(" | "));
-        const file = path.join(outputDir, route.path === "/" ? "home" : route.path.slice(1).replaceAll("/", "-"), viewport.name + ".png");
-        await mkdir(path.dirname(file), { recursive: true });
-        await page.screenshot({ path: file, fullPage: true, animations: "disabled" });
         results.push({ route: route.path, viewport: viewport.name, status: response?.status(), heading, layout, screenshot: file });
       } catch (error) {
         failures.push({ route: route.path, viewport: viewport.name, status: response?.status() ?? null, error: String(error?.stack || error), pageErrors });
