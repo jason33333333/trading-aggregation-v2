@@ -84,7 +84,7 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
 const wicklineChecks = [
   {
     path: "/wickline/index.html",
-    validate: (body) => /Wickline/i.test(body) && /BTCUSDT/i.test(body) ? "" : "missing Wickline/BTCUSDT page markers"
+    validate: (body) => /<title>Wickline<\/title>/i.test(body) && /\bid=["\']symbol-btn["\']/.test(body) && /\bid=["\']charts["\']/.test(body) && /src=["\']js\/app\.js["\']/.test(body) ? "" : "missing Wickline application shell markers (title, symbol control, chart root, or app module)"
   },
   {
     path: "/wickline/data/us-stocks.json",
