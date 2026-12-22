@@ -584,31 +584,7 @@ jobs:
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
 
       - name: Verify generated Wickline fallbacks are embedded in the Worker bundle
-        run: |
-          node --input-type=module - <<'NODE'
-          import fs from "node:fs";
-          const htmlSource = fs.readFileSync("lib/wickline-html.ts", "utf8");
-          const html = htmlSource.match(/wicklineHtmlBase64 = "([^"]+)"/)?.[1] ?? "";
-          const fallbackSource = fs.readFileSync("lib/wickline-static-assets.ts", "utf8");
-          const worker = fs.readFileSync(".open-next/worker.js", "utf8");
-          if (html.length < 1000) throw new Error("Generated Wickline HTML fallback is empty before Worker bundling");
-          if (!worker.includes(html.slice(0, 128))) {
-            throw new Error("Compiled Worker does not contain the generated Wickline HTML fallback");
-          }
-          for (const asset of ["data/us-stocks.json", "data/us-etfs.json", "favicon.svg"]) {
-            if (!fallbackSource.includes(asset)) throw new Error("Generated fallback module is missing " + asset);
-          }
-          const encodedFallbacks = [...fallbackSource.matchAll(/"base64":"([^"]+)"/g)].map((match) => match[1]);
-          if (encodedFallbacks.length !== 3 || encodedFallbacks.some((value) => value.length < 100)) {
-            throw new Error("Generated Wickline static fallback payloads are incomplete");
-          }
-          for (const value of encodedFallbacks) {
-            if (!worker.includes(value.slice(0, 96))) {
-              throw new Error("Compiled Worker is missing a generated Wickline static fallback payload");
-            }
-          }
-          console.log("Verified generated HTML and all three static fallback payloads are embedded in .open-next/worker.js");
-          NODE
+        run: node scripts/verify-wickline-worker-bundle.mjs
 
       - name: Ensure Wickline files are in the Cloudflare static asset bundle
         run: |
