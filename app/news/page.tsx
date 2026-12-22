@@ -35,7 +35,8 @@ export default async function NewsPage() {
         <section className="grid">
           {items.map((item) => (
             <article className="card" key={item.id}>
-              <span className="tag">官方来源：{item.source_name_snapshot}</span>\n              <p className="muted">官方原文转载摘要 · 请以来源机构原文为准，读者自行判断</p>
+              <span className="tag">官方来源：{item.source_name_snapshot}</span>
+              <p className="muted">官方原文转载摘要 · 请以来源机构原文为准，读者自行判断</p>
               <h3>{item.title}</h3>
               <p>{item.summary || "请打开原文查看完整公告。"}</p>
               <p className="muted">发布时间：{item.published_at ? new Date(item.published_at).toLocaleString("zh-CN") : "未注明"} · 收录：{new Date(item.fetched_at).toLocaleDateString("zh-CN")}</p>
