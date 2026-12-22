@@ -2064,8 +2064,13 @@ async function run(env, progress = async () => false){
     await progress("scan_regulator_sources","started");
     regulatorSourceResults=regulatorSources.length?await scanOfficialRegulatorSources(env,regulatorSources,progress):[];
     await progress("scan_regulator_sources",regulatorSourceResults.some(item=>!item.ok)?"partial":"success");
-    await progress("finalize_history","started");
+    // Emit a durable boundary before summary/finalization. If a scheduled invocation
+    // is terminated after source scanning, the audit trail can identify whether it
+    // entered summary construction or stalled before the final history write.
+    await progress("prepare_final_summary","started");
     const summary={checked:results.length,candidates_available:(allPlatforms||[]).length,pages_seen:results.reduce((n,x)=>n+(x.pages_seen||0),0),evidence_added:results.reduce((n,x)=>n+(x.evidence_added||0),0),duplicates:results.reduce((n,x)=>n+(x.duplicates||0),0),failed_pages:results.reduce((n,x)=>n+(x.failed||0),0),partial_pages:results.reduce((n,x)=>n+(x.partial_pages||0),0),results};
+    await progress("prepare_final_summary","success");
+    await progress("finalize_history","started");
     const candidatesAdded=results.reduce((n,x)=>n+(x.regulatory_candidates_added||0),0)+regulatorSourceResults.reduce((n,x)=>n+(x.candidates_added||0),0);
     const aiError=results.some(x=>x.ai_extraction_status==="ai_error"||x.ai_extraction_status==="ai_binding_unavailable");
     const aiExtractionStatus=getAiExtractionStatus({aiAvailable:Boolean(env.AI&&typeof env.AI.run==="function"),aiError,platformResults:results,regulatorResults:regulatorSourceResults});
