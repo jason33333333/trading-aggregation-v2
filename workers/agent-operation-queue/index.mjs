@@ -3,7 +3,7 @@ import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
 const MAX_SUMMARY_LENGTH = 1000;
-const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs"]);
+const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "create_internal_task"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -117,6 +117,78 @@ async function readAuditLogs(task, env, fetchImpl) {
   };
 }
 
+function parseInternalTaskPayload(payload, parentAgentKey) {
+  const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const allowed = new Set(["idempotency_key", "action", "target_type", "target_id", "payload"]);
+  if (Object.keys(input).some(key => !allowed.has(key))) {
+    throw new Error("create_internal_task payload contains unsupported fields");
+  }
+  if (typeof input.idempotency_key !== "string"
+    || !/^[a-zA-Z0-9:_-]{8,180}$/.test(input.idempotency_key)) {
+    throw new Error("create_internal_task idempotency_key is invalid");
+  }
+  if (!["read_health", "read_queue", "read_logs"].includes(input.action)) {
+    throw new Error("create_internal_task child action is not permitted");
+  }
+  const targetType = input.target_type === undefined ? null : input.target_type;
+  const targetId = input.target_id === undefined ? null : input.target_id;
+  if (targetType !== null && (typeof targetType !== "string" || !/^[a-z][a-z0-9_.-]{0,59}$/.test(targetType))) {
+    throw new Error("create_internal_task target_type is invalid");
+  }
+  if (targetId !== null && (typeof targetId !== "string" || targetId.length > 120 || !/^[a-zA-Z0-9:_-]+$/.test(targetId))) {
+    throw new Error("create_internal_task target_id is invalid");
+  }
+  const childPayload = input.payload === undefined ? {} : input.payload;
+  if (!childPayload || typeof childPayload !== "object" || Array.isArray(childPayload)
+    || new TextEncoder().encode(JSON.stringify(childPayload)).length > 8192) {
+    throw new Error("create_internal_task child payload must be a small JSON object");
+  }
+  if (input.action === "read_health" || input.action === "read_queue") {
+    if (Object.keys(childPayload).length !== 0) {
+      throw new Error("create_internal_task read action does not accept payload fields");
+    }
+  } else {
+    parseReadLogsPayload(childPayload);
+  }
+  if (typeof parentAgentKey !== "string" || !/^[a-z][a-z0-9_-]{1,79}$/.test(parentAgentKey)) {
+    throw new Error("create_internal_task parent agent identity is invalid");
+  }
+  return {
+    idempotencyKey: input.idempotency_key,
+    action: input.action,
+    targetType,
+    targetId,
+    payload: childPayload,
+    agentKey: parentAgentKey
+  };
+}
+
+async function createInternalTask(task, env, fetchImpl) {
+  const child = parseInternalTaskPayload(task.payload, task.agent_key);
+  const result = await rpc(env, "enqueue_agent_operation_task", {
+    p_idempotency_key: child.idempotencyKey,
+    p_agent_key: child.agentKey,
+    p_action: child.action,
+    p_target_type: child.targetType,
+    p_target_id: child.targetId,
+    p_risk_level: "low",
+    p_payload: child.payload
+  }, fetchImpl);
+  if (!result || typeof result !== "object" || typeof result.task_id !== "string"
+    || typeof result.status !== "string") {
+    throw new Error("Internal task enqueue returned an invalid response");
+  }
+  return {
+    completed: true,
+    summary: JSON.stringify({
+      child_task_id: result.task_id,
+      child_status: result.status,
+      deduplicated: result.deduplicated === true,
+      child_action: child.action
+    })
+  };
+}
+
 export async function handleQueueTask(task, env, fetchImpl = fetch) {
   if (!task || typeof task.id !== "string" || typeof task.action !== "string") {
     throw new Error("Invalid claimed task envelope");
@@ -142,6 +214,10 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
 
   if (task.action === "read_logs") {
     return readAuditLogs(task, env, fetchImpl);
+  }
+
+  if (task.action === "create_internal_task") {
+    return createInternalTask(task, env, fetchImpl);
   }
 
   if (task.action === "read_queue") {
