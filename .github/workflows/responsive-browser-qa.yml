@@ -91,6 +91,10 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
       - name: Run 4-viewport browser QA and capture screenshots
         run: node scripts/responsive-browser-qa.mjs
+      - name: Verify live Wickline edge assets, hashes, diagnostics and Chromium
+        run: node scripts/wickline-live-edge-qa.mjs
+        env:
+          SITE_BASE_URL: https://trading-aggregation-v2.bruno19353883732.workers.dev
       - name: Upload responsive QA screenshots
         if: always()
         uses: actions/upload-artifact@v4
