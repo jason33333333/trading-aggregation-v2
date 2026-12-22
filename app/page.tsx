@@ -143,7 +143,7 @@ export default async function Home() {
           <div className="principle-list">
             <div><span>01</span><section><b>来源可追溯</b><p>尽可能链接监管机构、交易所及服务商原始披露。</p></section><span className="principle-check"><Check size={18} strokeWidth={2} aria-hidden="true" /></span></div>
             <div><span>02</span><section><b>事实与观点分开</b><p>清楚区分已核验事实、用户反馈与待核实信息。</p></section><span className="principle-check"><Check size={18} strokeWidth={2} aria-hidden="true" /></span></div>
-            <div><span>03</span><section><b>风险优先</b><p>不承诺收益，不以营销内容替代风险说明。</p></section><span className="principle-check">✓</span></div>
+            <div><span>03</span><section><b>风险优先</b><p>不承诺收益，不以营销内容替代风险说明。</p></section><span className="principle-check"><Check size={18} strokeWidth={2} aria-hidden="true" /></span></div>
           </div>
         </div>
       </section>
