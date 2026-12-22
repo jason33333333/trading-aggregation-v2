@@ -32,6 +32,7 @@ try {
       let response;
       try {
         response = await page.goto(baseUrl + route.path, { waitUntil: "domcontentloaded", timeout: 45000 });
+        if (!response?.ok()) throw new Error("Route returned HTTP " + (response?.status() ?? "no response"));
         await page.locator("h1").first().waitFor({ state: "visible", timeout: 15000 });
         await page.waitForTimeout(300);
         const heading = (await page.locator("h1").first().innerText()).trim();
