@@ -440,21 +440,13 @@ test("REGAFI records with a non-French home country or no explicit PSI flag are 
 });
 
 
-test("REGAFI pagination uses a stable numeric keyset instead of the 10,000-row offset ceiling",async()=>{
- const {buildRegafiRecordsUrl,selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
- const first=new URL(buildRegafiRecordsUrl(0));
- assert.equal(first.searchParams.get("limit"),"50");
- assert.equal(first.searchParams.get("order_by"),"id_referentiel asc");
- assert.equal(first.searchParams.has("offset"),false);
- assert.equal(first.searchParams.has("where"),false);
- const resumed=new URL(buildRegafiRecordsUrl(10000));
- assert.equal(resumed.searchParams.get("where"),"id_referentiel > 10000");
- assert.equal(resumed.searchParams.has("offset"),false);
- const now="2026-12-22T12:00:00.000Z";
- const due=selectDueRegulatorSources([{
-  source_key:"FR_REGAFI_REGISTER",lookup_method:"regafi_explore_api_v2_1",
-  adapter_cursor:12034,adapter_total:0,last_scan_status:"success",last_checked_at:now
- }],Date.parse(now),86_400_000);
+test("REGAFI full-export source is due daily after a completed snapshot, not treated as a partial cursor",async()=>{
+ const {selectDueRegulatorSources}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ const now=Date.parse("2026-12-22T12:00:00.000Z");
+ const source={source_key:"FR_REGAFI_REGISTER",lookup_method:"regafi_explore_api_v2_1",
+  adapter_cursor:26013,adapter_total:26013,last_scan_status:"success",last_checked_at:new Date(now).toISOString()};
+ assert.equal(selectDueRegulatorSources([source],now,86_400_000).length,0);
+ const due=selectDueRegulatorSources([source],now+86_400_001,86_400_000);
  assert.equal(due.length,1);
  assert.equal(due[0].source_key,"FR_REGAFI_REGISTER");
 });
@@ -854,4 +846,60 @@ test("bulk ASIC, FI, FINMA, CBI and SEC snapshots are excluded from the CPU-limi
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "esma_solr_m2m" }), true);
   assert.equal(shouldScanRegulatorSourceInWorker({ lookup_method: "bafin_company_database" }), true);
   assert.equal(shouldScanRegulatorSourceInWorker({}), true);
+});
+
+
+test("REGAFI entity query selects only fields from the entity dataset", async () => {
+  const { REGAFI_ENTITY_SELECT_FIELDS, parseRegafiInvestmentEntities } = await import("../workers/platform-profile-research-crawler/index.mjs");
+  assert.deepEqual(REGAFI_ENTITY_SELECT_FIELDS, [
+    "id_referentiel","denomination","type_entite","pays","categorie","indicateur_psi","lei","siren"
+  ]);
+  assert.equal(REGAFI_ENTITY_SELECT_FIELDS.includes("nature_autorisation"), false);
+  const rows = parseRegafiInvestmentEntities([{
+    id_referentiel: "445", denomination: "Boursorama", type_entite: "Personne morale",
+    pays: "FRANCE", categorie: ["Établissement de Crédit"], indicateur_psi: "True",
+    siren: "351058151", lei: "9695003SJ7Z9C9HIGV14"
+  }]);
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].permitted_activities, /Établissement de Crédit/);
+  assert.doesNotMatch(rows[0].permitted_activities, /Nature d'autorisation/);
+});
+
+test("REGAFI uses the documented full JSON export without unsupported pagination parameters", async () => {
+  const { buildRegafiExportUrl, normalizeRegafiExportPayload } = await import("../workers/platform-profile-research-crawler/index.mjs");
+  const url = new URL(buildRegafiExportUrl());
+  assert.equal(url.pathname, "/api/explore/v2.1/catalog/datasets/prd-banque-entites/exports/json");
+  assert.equal(url.searchParams.has("offset"), false);
+  assert.equal(url.searchParams.has("limit"), false);
+  assert.equal(url.searchParams.get("select").includes("nature_autorisation"), false);
+  assert.deepEqual(normalizeRegafiExportPayload([{ denomination: "Example" }]), [{ denomination: "Example" }]);
+  assert.deepEqual(normalizeRegafiExportPayload({ results: [{ denomination: "Example" }] }), [{ denomination: "Example" }]);
+  assert.deepEqual(normalizeRegafiExportPayload({ records: [{ denomination: "Example" }] }), [{ denomination: "Example" }]);
+  assert.throws(() => normalizeRegafiExportPayload({ items: [] }), /unexpected JSON shape/);
+});
+
+test("REGAFI API key is sent only as a trimmed Apikey authorization header", async () => {
+  const { buildRegafiApiHeaders } = await import("../workers/platform-profile-research-crawler/index.mjs");
+  const withoutKey = buildRegafiApiHeaders(undefined);
+  assert.equal(withoutKey.Accept, "application/json");
+  assert.equal(withoutKey.Authorization, undefined);
+  const withKey = buildRegafiApiHeaders("  test-secret-value  ");
+  assert.equal(withKey.Authorization, "Apikey test-secret-value");
+});
+
+test("REGAFI upstream diagnostics expose bounded errors without leaking the API key", async () => {
+  const { formatRegafiApiHttpError } = await import("../workers/platform-profile-research-crawler/index.mjs");
+  const badRequest = formatRegafiApiHttpError(400, JSON.stringify({ message: "Unknown field: old_column" }));
+  assert.match(badRequest, /HTTP 400/);
+  assert.match(badRequest, /Unknown field: old_column/);
+  assert.doesNotMatch(badRequest, /REGAFI_API_KEY/);
+  const unauthorized = formatRegafiApiHttpError(401, JSON.stringify({ error: "invalid test-secret-value" }), "test-secret-value");
+  assert.match(unauthorized, /HTTP 401/);
+  assert.match(unauthorized, /configure REGAFI_API_KEY/);
+  assert.doesNotMatch(unauthorized, /test-secret-value/);
+  const forbidden = formatRegafiApiHttpError(403, "forbidden");
+  assert.match(forbidden, /configure REGAFI_API_KEY/);
+  const serverError = formatRegafiApiHttpError(500, "  upstream   unavailable  ");
+  assert.match(serverError, /upstream unavailable/);
+  assert.doesNotMatch(serverError, /configure REGAFI_API_KEY/);
 });
