@@ -34,14 +34,17 @@ export default async function Home() {
         db.from("platforms").select("id", { count: "exact", head: true })
           .eq("published", true).eq("category", category)
       ),
+      db.from("platforms").select("id", { count: "exact", head: true }).eq("published", true),
       db.from("information_sources").select("id", { count: "exact", head: true })
         .eq("status", "active").eq("verification_status", "verified"),
     ]);
     if (error) throw error;
     featured = data ?? [];
     const sourceResult = countResults.pop() as { count: number | null; error: unknown };
+    const platformTotalResult = countResults.pop() as { count: number | null; error: unknown };
     const counts = countResults as { count: number | null; error: unknown }[];
     verifiedSourceCount = sourceResult.error ? null : sourceResult.count;
+    publishedTotal = platformTotalResult.error ? null : platformTotalResult.count;
     Object.keys(categoryCounts).forEach((category, index) => {
       const result = counts[index];
       categoryCounts[category] = result.error ? null : result.count;
@@ -52,9 +55,7 @@ export default async function Home() {
     verifiedSourceCount = null;
   }
 
-  const publishedTotal = Object.values(categoryCounts).some(value => value === null)
-    ? null
-    : Object.values(categoryCounts).reduce<number>((total, value) => total + (value ?? 0), 0);
+  let publishedTotal: number | null = null;
 
   const labels: Record<string, string> = {
     forex: "外汇", gold: "黄金", stocks: "股票", futures: "期货", crypto: "数字资产", other: "其他",
