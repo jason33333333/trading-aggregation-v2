@@ -146,6 +146,7 @@ const protectedPaths = [
   "/admin/news",
   "/admin/news-comments",
   "/admin/forum-comments",
+  "/admin/forum-comments",
   "/admin/operations",
   "/admin/batch-workspace",
   "/admin/copilot",
