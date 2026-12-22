@@ -115,7 +115,7 @@ try {
           ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
           const headers = await readFile(headersFile, "utf8");
           const body = await readFile(bodyFile);
-          const ray = headers.match(/(?:^|\\r?\\n)cf-ray:\\s*([^\\r\\n]+)/i)?.[1] || "(missing)";
+          const ray = headers.match(/(?:^|\r?\n)cf-ray:\s*([^\r\n]+)/i)?.[1] || "(missing)";
           observations.push({ ip, route, status: Number(status), cfRay: ray, bytes: body.length });
           if (status !== "200") fail(ip + " " + route, "HTTP " + status);
           if (route.endsWith(".json")) {
