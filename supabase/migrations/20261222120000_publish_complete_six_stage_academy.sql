@@ -61,9 +61,10 @@ where l.article_id = a.id
   );
 
 do $$
-declare published_articles integer;
-declare published_lessons integer;
-declare expanded_draft_lessons integer;
+declare
+  published_articles integer;
+  published_lessons integer;
+  expanded_draft_lessons integer;
 begin
   select count(*) into published_articles
   from public.academy_articles
