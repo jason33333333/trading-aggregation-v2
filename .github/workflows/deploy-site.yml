@@ -799,6 +799,36 @@ jobs:
             exit 1
           fi
 
+      - name: Verify generated Wickline fallback modules in the live Worker
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          status="$(curl --silent --show-error --location --retry 3 --retry-delay 2 --retry-max-time 20 --retry-all-errors --connect-timeout 3 --max-time 10 -o "$body" -w '%{http_code}' "$BASE_URL/wickline/api/health?assets=1&__ta_bundle_probe=$(date +%s)" || true)"
+          if [ "$status" != "200" ]; then
+            echo "::error::Wickline runtime bundle diagnostics returned HTTP $status."
+            cat "$body"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const d = p.workerBundleDiagnostics;
+            const expected = ["data/us-stocks.json", "data/us-etfs.json", "favicon.svg"];
+            if (!d || !Number.isFinite(d.htmlBundleBytes) || d.htmlBundleBytes < 1000) {
+              throw new Error("Live Worker has no embedded Wickline HTML fallback: " + JSON.stringify(d));
+            }
+            for (const path of expected) {
+              if (!d.fallbackAssetPaths?.includes(path) || !(d.fallbackAssetBase64Lengths?.[path] > 100)) {
+                throw new Error("Live Worker is missing embedded fallback " + path + ": " + JSON.stringify(d));
+              }
+            }
+            console.log("Verified live Worker embedded Wickline HTML bytes:", d.htmlBundleBytes);
+            console.log("Verified live Worker embedded fallback assets:", d.fallbackAssetPaths.join(", "));
+          ' "$body"
+
       - name: Install Playwright browser for post-deploy E2E checks
         if: ${{ steps.cloudflare_deploy.outcome == 'success' }}
         run: |
