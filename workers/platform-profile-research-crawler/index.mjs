@@ -942,10 +942,8 @@ export function formatRegafiApiHttpError(status,body,apiKey="") {
   return "REGAFI official API HTTP "+status+(detail?"; "+detail:"")+authHint;
 }
 
-export function buildRegafiExportUrl(offset=0,limit=REGAFI_PAGE_SIZE) {
+export function buildRegafiExportUrl() {
   const params=new URLSearchParams({
-    limit:String(Math.max(1,Math.min(5000,Math.floor(Number(limit)||REGAFI_PAGE_SIZE)))),
-    offset:String(Math.max(0,Math.floor(Number(offset)||0))),
     select:REGAFI_ENTITY_SELECT_FIELDS.join(",")
   });
   return "https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/exports/json?"+params.toString();
@@ -959,31 +957,9 @@ export function normalizeRegafiExportPayload(payload) {
 }
 
 async function scanRegafiInvestmentRegister(env,source) {
-  let cursor=Math.max(0,Number(source.adapter_cursor)||0);
-  let total=Math.max(0,Number(source.adapter_total)||0);
   const headers=buildRegafiApiHeaders(env.REGAFI_API_KEY);
-  const timeout=()=>AbortSignal.timeout(25000);
-
-  // The records endpoint has a hard offset+limit ceiling of 10,000.
-  // Read only one row to refresh total_count, then page through the unlimited exports endpoint.
-  const countParams=new URLSearchParams({
-    limit:"1",offset:"0",select:REGAFI_ENTITY_SELECT_FIELDS[0]
-  });
-  const countUrl="https://www.regafi.fr/api/explore/v2.1/catalog/datasets/prd-banque-entites/records?"+countParams.toString();
-  const countResponse=await fetch(countUrl,{headers,signal:timeout()});
-  if(!countResponse.ok){
-    let body="";
-    try{body=await countResponse.text();}catch{}
-    throw new Error(formatRegafiApiHttpError(countResponse.status,body,env.REGAFI_API_KEY));
-  }
-  const countPayload=await countResponse.json();
-  if(!Array.isArray(countPayload?.results)||!Number.isFinite(Number(countPayload?.total_count)))
-    throw new Error("REGAFI count probe returned an unexpected response; refusing to advance the register cursor");
-  total=Math.max(0,Number(countPayload.total_count));
-  if(cursor>=total) cursor=0;
-
-  const apiUrl=buildRegafiExportUrl(cursor,REGAFI_PAGE_SIZE);
-  const response=await fetch(apiUrl,{headers,signal:timeout()});
+  const apiUrl=buildRegafiExportUrl();
+  const response=await fetch(apiUrl,{headers,signal:AbortSignal.timeout(120000)});
   if(!response.ok){
     let body="";
     try{body=await response.text();}catch{}
@@ -991,40 +967,36 @@ async function scanRegafiInvestmentRegister(env,source) {
   }
   const payload=await response.json();
   const records=normalizeRegafiExportPayload(payload);
-  if(records.length>REGAFI_PAGE_SIZE)
-    throw new Error("REGAFI export exceeded the requested page size; refusing to advance the register cursor");
-  if(!records.length&&cursor<total)
-    throw new Error("REGAFI export returned an empty page before the reported end of the register");
-  if(records.length<REGAFI_PAGE_SIZE&&cursor+records.length<total)
-    throw new Error("REGAFI export page ended before the reported total; refusing to skip records");
+  if(!records.length)
+    throw new Error("REGAFI export returned no records; refusing to overwrite the last successful register cursor");
 
   const candidates=parseRegafiInvestmentEntities(records);
-  if(candidates.length){
-    const now=new Date().toISOString();
-    const rows=candidates.map(item=>({
+  const now=new Date().toISOString();
+  let candidatesUpserted=0;
+  // Export returns the complete dataset; write candidates in bounded idempotent batches.
+  for(let index=0;index<candidates.length;index+=100){
+    const rows=candidates.slice(index,index+100).map(item=>({
       source_key:source.source_key,regulator_name:source.regulator_name,jurisdiction:source.jurisdiction,
       candidate_name:item.candidate_name,legal_entity_name:item.legal_entity_name,
       registration_number:item.registration_number,permitted_activities:item.permitted_activities,
       evidence_quote:item.evidence_quote,source_url:item.source_url,last_seen_at:now,updated_at:now
     }));
-    // Keep each PostgREST upsert bounded. Replays are safe because the conflict key is stable.
-    for(let index=0;index<rows.length;index+=100){
-      await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
-        method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:rows.slice(index,index+100)
-      });
-    }
+    await db(env,"platform_regulatory_discovery_candidates?on_conflict=source_key,candidate_name,registration_number",{
+      method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:rows
+    });
+    candidatesUpserted+=rows.length;
   }
-  const nextCursor=Math.min(cursor+records.length,total);
-  const now=new Date().toISOString();
+
+  const total=records.length;
   await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
     method:"PATCH",prefer:"return=minimal",body:{
-      adapter_cursor:nextCursor,adapter_total:total,last_checked_at:now,
+      adapter_cursor:total,adapter_total:total,last_checked_at:now,
       last_scan_status:"success",last_scan_error:null,updated_at:now
     }
   });
   return {source_key:source.source_key,regulator:source.regulator_name,jurisdiction:source.jurisdiction,
-    ok:true,adapter:"regafi_explore_api_v2_1_exports",records_total:total,records_scanned:records.length,
-    candidates_received:candidates.length,candidates_added:candidates.length,next_cursor:nextCursor,sync_complete:nextCursor>=total,
+    ok:true,adapter:"regafi_explore_api_v2_1_exports_json",records_total:total,records_scanned:total,
+    candidates_received:candidates.length,candidates_added:candidatesUpserted,next_cursor:total,sync_complete:true,
     public_platforms_added:0};
 }
 
