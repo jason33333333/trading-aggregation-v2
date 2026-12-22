@@ -11,8 +11,7 @@ async function moderatePost(formData: FormData) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) redirect("/login");
-  const { data: profile, error: profileError } = await supabase.from("profiles")
-    .select("role,account_status").eq("id", user.id).maybeSingle();
+  const { data: profile, error: profileError } = await supabase.from("profiles").select("role,account_status").eq("id", user.id).maybeSingle();
   if (profileError || !profile || !["admin", "moderator"].includes(profile.role) || profile.account_status !== "active") redirect("/forum");
 
   let result = "error";
@@ -28,8 +27,7 @@ async function moderatePost(formData: FormData) {
     } else {
       const { error: auditError } = await supabase.from("moderation_actions").insert({
         moderator_id: user.id, target_type: "post", target_id: postId,
-        action: decision === "approved" ? "approve" : decision === "rejected" ? "reject" : "hide",
-        reason: note,
+        action: decision === "approved" ? "approve" : decision === "rejected" ? "reject" : "hide", reason: note,
       });
       if (auditError) {
         console.error("[admin moderation] audit insert failed", { postId, message: auditError.message, code: auditError.code });
@@ -54,8 +52,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   if (!profile || !["admin", "moderator"].includes(profile.role) || profile.account_status !== "active") redirect("/forum");
 
   const [{ data: posts, error }, { count: pendingCommentCount }] = await Promise.all([
-    supabase.from("forum_posts").select("id,title,body,post_type,evidence_urls,created_at,author_id")
-      .eq("status", "pending").order("created_at", { ascending: true }).limit(100),
+    supabase.from("forum_posts").select("id,title,body,post_type,evidence_urls,created_at,author_id").eq("status", "pending").order("created_at", { ascending: true }).limit(100),
     supabase.from("forum_comments").select("id", { count: "exact", head: true }).eq("status", "pending"),
   ]);
   if (error) {
@@ -95,7 +92,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <a className="admin-console-card" href="/admin/platform-reviews"><span className="admin-console-icon">★</span><span><b>平台用户评价审核</b><small>邮箱验证用户提交的评价，审核通过后才公开</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/reports"><span className="admin-console-icon">⚑</span><span><b>内容举报处理</b><small>处理会员对帖子、评论、平台和评价的举报</small></span><i>↗</i></a>
         <a className="admin-console-card" href="#forum-moderation-queue"><span className="admin-console-icon">◎</span><span><b>论坛内容审核</b><small>帖子、曝光材料与社区秩序</small></span><i>↗</i></a>
-        <a className="admin-console-card" href="/admin/forum-comments"><span className="admin-console-icon">▣</span><span><b>论坛评论审核</b><small>评论待审队列、通过公开或隐藏处理</small></span><i>↗</i></span><i>↗</i></a>
+        <a className="admin-console-card" href="/admin/forum-comments"><span className="admin-console-icon">▣</span><span><b>论坛评论审核</b><small>评论待审队列、通过公开或隐藏处理</small></span><i>↗</i></a>
       </section>
       {feedback && <div className={feedback.className} role="status">{feedback.text}</div>}
       <p className="muted">待审核帖子：{posts?.length ?? 0}。待审核评论：{pendingCommentCount ?? 0}。曝光类内容必须核对证据、隐私与措辞后再决定是否公开。</p>
