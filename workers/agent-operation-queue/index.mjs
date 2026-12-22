@@ -3,7 +3,7 @@ import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
 const MAX_SUMMARY_LENGTH = 1000;
-const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue"]);
+const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -68,6 +68,55 @@ async function countByStatus(env, fetchImpl) {
   return counts;
 }
 
+function parseReadLogsPayload(payload) {
+  const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const allowed = new Set(["limit", "since_minutes", "module"]);
+  if (Object.keys(input).some(key => !allowed.has(key))) {
+    throw new Error("read_logs payload contains unsupported fields");
+  }
+  const limit = input.limit === undefined ? 20 : input.limit;
+  const sinceMinutes = input.since_minutes === undefined ? 60 : input.since_minutes;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+    throw new Error("read_logs limit must be an integer from 1 to 50");
+  }
+  if (!Number.isInteger(sinceMinutes) || sinceMinutes < 5 || sinceMinutes > 1440) {
+    throw new Error("read_logs since_minutes must be an integer from 5 to 1440");
+  }
+  const module = input.module === undefined ? "" : input.module;
+  if (module !== "" && (typeof module !== "string" || !/^[a-z][a-z0-9_.-]{0,59}$/.test(module))) {
+    throw new Error("read_logs module filter is invalid");
+  }
+  return { limit, sinceMinutes, module };
+}
+
+async function readAuditLogs(task, env, fetchImpl) {
+  const { limit, sinceMinutes, module } = parseReadLogsPayload(task.payload);
+  const since = new Date(Date.now() - sinceMinutes * 60_000).toISOString();
+  const params = new URLSearchParams({
+    select: "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms",
+    occurred_at: "gte." + since,
+    order: "occurred_at.desc",
+    limit: String(limit)
+  });
+  if (module) params.set("module", "eq." + module);
+  const rows = await supabaseRequest(env, "audit_events?" + params.toString(), { fetchImpl });
+  if (!Array.isArray(rows)) throw new Error("Audit log query returned an invalid response");
+  const events = rows.slice(0, limit).map(row => ({
+    occurred_at: typeof row.occurred_at === "string" ? row.occurred_at.slice(0, 40) : null,
+    event_type: typeof row.event_type === "string" ? row.event_type.slice(0, 100) : null,
+    module: typeof row.module === "string" ? row.module.slice(0, 60) : null,
+    action: typeof row.action === "string" ? row.action.slice(0, 80) : null,
+    status: typeof row.status === "string" ? row.status.slice(0, 24) : null,
+    error_code: row.error_code ? safeErrorCode(row.error_code) : null,
+    target_type: typeof row.target_type === "string" ? row.target_type.slice(0, 60) : null,
+    duration_ms: Number.isInteger(row.duration_ms) && row.duration_ms >= 0 ? row.duration_ms : null
+  }));
+  return {
+    completed: true,
+    summary: JSON.stringify({ count: events.length, since, module: module || null, events })
+  };
+}
+
 export async function handleQueueTask(task, env, fetchImpl = fetch) {
   if (!task || typeof task.id !== "string" || typeof task.action !== "string") {
     throw new Error("Invalid claimed task envelope");
@@ -89,6 +138,10 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
         checked_at: new Date().toISOString()
       })
     };
+  }
+
+  if (task.action === "read_logs") {
+    return readAuditLogs(task, env, fetchImpl);
   }
 
   if (task.action === "read_queue") {

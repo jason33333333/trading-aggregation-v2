@@ -53,6 +53,59 @@ test("read_queue only requests task IDs/counts and returns no task payload", asy
   assert.match(result.summary, /"pending":7/);
 });
 
+test("read_logs returns only an allowlisted, bounded audit projection", async () => {
+  let requested;
+  const fetchImpl = async (url, init) => {
+    requested = { url: new URL(url), init };
+    return response(JSON.stringify([{
+      occurred_at: "2026-12-21T08:00:00.000Z",
+      event_type: "agent.operation.success",
+      module: "agent_operation_queue",
+      action: "read_queue",
+      status: "success",
+      error_code: null,
+      target_type: "agent_operation_task",
+      duration_ms: 12,
+      metadata: { private: "must not be returned" },
+      error_summary: "private error text",
+      target_id: "sensitive-target",
+      actor_id: "sensitive-actor"
+    }]));
+  };
+  const result = await handleQueueTask({
+    id: "task-logs-1",
+    action: "read_logs",
+    payload: { limit: 7, since_minutes: 30, module: "agent_operation_queue" }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.equal(requested.init.method || "GET", "GET");
+  assert.equal(requested.url.searchParams.get("limit"), "7");
+  assert.equal(requested.url.searchParams.get("module"), "eq.agent_operation_queue");
+  assert.equal(requested.url.searchParams.get("order"), "occurred_at.desc");
+  assert.equal(requested.url.searchParams.get("select"),
+    "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
+  assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
+  assert.doesNotMatch(result.summary, /must not be returned|private error text|sensitive-target|sensitive-actor/);
+  assert.match(result.summary, /agent\.operation\.success/);
+});
+
+test("read_logs rejects unbounded, malformed, and extra payload fields before network access", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; throw new Error("must not fetch"); };
+  for (const payload of [
+    { limit: 500 },
+    { since_minutes: 1441 },
+    { module: "agent_operation_queue&select=*" },
+    { limit: 10, raw: true }
+  ]) {
+    await assert.rejects(
+      handleQueueTask({ id: "task-logs-2", action: "read_logs", payload }, env, fetchImpl),
+      /read_logs/
+    );
+  }
+  assert.equal(calls, 0);
+});
+
 test("claimed supported task completes through the lease-protected RPC", async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
