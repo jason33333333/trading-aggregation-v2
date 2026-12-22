@@ -514,8 +514,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -n "$GH_ISSUES_TOKEN" ]; then
-            # The Worker uses versioned deployments. Stage secrets on a new version
-            # without attempting to deploy before the code build is ready.
+            # Stage secrets on a Worker version without triggering an immediate deploy.
             printf '%s' "$GH_ISSUES_TOKEN" | npx wrangler versions secret put GITHUB_ISSUES_TOKEN --name trading-aggregation-v2
           else
             echo "GitHub Issues integration token not configured; handoff endpoint will remain disabled."
@@ -1201,3 +1200,220 @@ jobs:
           set -eu
           BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
           html="$(mktemp)"
+          trap 'rm -f "$html"' EXIT
+          status="000"
+          attempt=1
+          marker_ready=0
+          # Retry transient HTTP errors and stale edge HTML within a bounded probe window.
+          # A missing sitekey marker after the window remains a hard failure.
+          while [ "$attempt" -le 6 ]; do
+            probe_url="$BASE_URL/login?__ta_turnstile_probe=$attempt-$(date +%s)"
+            status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 6 -H 'Cache-Control: no-cache' -o "$html" -w '%{http_code}' "$probe_url" || true)"
+            if [ "$status" = "200" ] && grep -q 'data-turnstile-sitekey-present="true"' "$html"; then
+              marker_ready=1
+              break
+            fi
+            if [ "$attempt" -lt 6 ]; then
+              echo "Attempt $attempt/6: /login not Turnstile-ready (HTTP $status); waiting 5 seconds for edge propagation."
+              sleep 3
+            fi
+            attempt=$((attempt + 1))
+          done
+          if [ "$status" != "200" ]; then
+            echo "::error::Login page returned HTTP $status after 6 bounded attempts."
+            exit 1
+          fi
+          if [ "$marker_ready" -ne 1 ]; then
+            if grep -q 'data-turnstile-sitekey-present="false"' "$html"; then
+              echo "::error::Live /login rendered the missing-sitekey fallback after 12 attempts. The deployed Worker runtime is not serving the expected Turnstile-enabled login bundle."
+            else
+              echo "::error::Live /login did not expose the expected Turnstile component marker after 12 attempts."
+            fi
+            exit 1
+          fi
+          # The site key is passed from the Worker runtime through the server-rendered
+          # React boundary to the client component; it is not expected in static JS.
+          if ! grep -qF "$TURNSTILE_SITE_KEY" "$html"; then
+            echo "::error::The live /login response does not contain the configured runtime site key in its server-rendered component payload."
+            exit 1
+          fi
+          echo "Verified live /login HTTP 200, Turnstile-enabled component marker, and exact configured runtime site key in the rendered response."
+
+      - name: Verify real Yahoo GC=F futures candles for supported timeframes
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          for tf in 1m 5m 15m 30m 1h; do
+            body="$(mktemp)"
+            status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 25 -o "$body" -w '%{http_code}' "$BASE_URL/api/yahoo/chart?symbol=GC%3DF&tf=$tf" || true)"
+            if [ "$status" != "200" ]; then
+              echo "::error::Yahoo GC=F $tf history endpoint returned HTTP $status."
+              cat "$body"
+              rm -f "$body"
+              exit 1
+            fi
+            TF="$tf" node -e '
+              const fs = require("node:fs");
+              const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (p.meta?.symbol !== "GC=F" || !Array.isArray(p.bars) || p.bars.length < 1) throw new Error("No GC=F futures candles");
+              if (!p.bars.every(b => [b.time,b.utcTime,b.open,b.high,b.low,b.close].every(Number.isFinite) && b.close > 0 && b.high >= b.low)) throw new Error("Invalid OHLC/time fields");
+              console.log("Verified", process.env.TF, p.bars.length, "Yahoo GC=F futures candles from", p.meta.exchange, p.meta.exchangeTz);
+            ' "$body"
+            rm -f "$body"
+          done
+          body="$(mktemp)"
+          status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 25 -o "$body" -w '%{http_code}' "$BASE_URL/api/yahoo/chart?symbol=XAUUSD%3DX&tf=15m" || true)"
+          if [ "$status" != "200" ]; then echo "::error::XAU/USD spot chart endpoint returned HTTP $status."; cat "$body"; rm -f "$body"; exit 1; fi
+          node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(p.meta?.symbol!=="XAUUSD=X" || !Array.isArray(p.bars) || p.bars.length<1 || !String(p.source).includes("XAUS")) throw new Error("No XAUS XAU/USD spot candles"); console.log("Verified XAUS XAU/USD spot candles:",p.bars.length);' "$body"
+          rm -f "$body"
+
+      - name: Verify OKX regional fallback market data
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          url="$BASE_URL/api/chart-proxy/okx/api/v5/market/candles?instId=BTC-USDT&bar=15m&limit=3"
+          status="$(curl --silent --show-error --location --retry 2 --retry-delay 2 --retry-max-time 30 --retry-all-errors --connect-timeout 3 --max-time 15 -o "$body" -w '%{http_code}' "$url" || true)"
+          if [ "$status" != "200" ]; then
+            echo "::error::OKX fallback candles returned HTTP $status."
+            cat "$body"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (p.code !== "0" || !Array.isArray(p.data) || p.data.length < 2 ||
+                !p.data[0].slice(0, 5).every((v) => Number.isFinite(Number(v)))) {
+              throw new Error("OKX fallback returned no valid BTC-USDT candles: " + JSON.stringify(p));
+            }
+            console.log("Verified OKX BTC-USDT 15m fallback candles:", p.data.length);
+          ' "$body"
+
+          spot_body="$(mktemp)"
+          spot_url="$BASE_URL/api/chart-proxy/binance/api/v3/ticker/24hr?type=MINI&symbols=%5B%22BTCUSDT%22%2C%22ETHUSDT%22%2C%22SOLUSDT%22%5D"
+          spot_status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 25 -o "$spot_body" -w '%{http_code}' "$spot_url" || true)"
+          if [ "$spot_status" != "200" ]; then
+            echo "::error::Binance spot ticker fallback returned HTTP $spot_status."
+            cat "$spot_body"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const rows = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (!Array.isArray(rows) || !["BTCUSDT","ETHUSDT","SOLUSDT"].every(s => rows.some(r => r.symbol === s && Number.isFinite(Number(r.lastPrice))))) {
+              throw new Error("OKX-backed Binance spot tickers are incomplete: " + JSON.stringify(rows));
+            }
+            console.log("Verified OKX-backed Binance spot tickers:", rows.map(r => r.symbol).join(", "));
+          ' "$spot_body"
+
+          futures_body="$(mktemp)"
+          futures_url="$BASE_URL/api/chart-proxy/binancef/fapi/v1/ticker/24hr?symbol=BTCUSDT"
+          futures_status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 25 -o "$futures_body" -w '%{http_code}' "$futures_url" || true)"
+          if [ "$futures_status" != "200" ]; then
+            echo "::error::Binance Futures ticker fallback returned HTTP $futures_status."
+            cat "$futures_body"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (p.symbol !== "BTCUSDT" || !Number.isFinite(Number(p.lastPrice))) {
+              throw new Error("OKX-backed Binance Futures ticker is invalid: " + JSON.stringify(p));
+            }
+            console.log("Verified OKX-backed Binance Futures BTCUSDT ticker:", p.lastPrice);
+          ' "$futures_body"
+          rm -f "$spot_body" "$futures_body"
+
+      - name: Verify same-origin Binance market data proxy
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          url="$BASE_URL/api/chart-proxy/binance/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=2"
+          status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 20 -o "$body" -w '%{http_code}' "$url" || true)"
+          if [ "$status" = "200" ]; then
+            node -e '
+              const fs = require("node:fs");
+              const payload = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (!Array.isArray(payload) || payload.length < 1 || !Array.isArray(payload[0]) || payload[0].length < 6) {
+                console.error("Binance proxy returned no usable BTCUSDT candles:", payload);
+                process.exit(1);
+              }
+              console.log("Binance proxy returned", payload.length, "BTCUSDT candles.");
+            ' "$body"
+            echo "Same-origin Binance market data smoke test passed."
+          elif [ "$status" = "502" ] && grep -Eq 'HTTP_(403|451)' "$body"; then
+            echo "::warning::Binance upstream is geo-restricted from this Cloudflare Worker region (official endpoints returned 403/451). Proxy routing is responding, but Binance live candles are NOT verified; use a supported provider or a deployment region with authorized access."
+          else
+            echo "::error::Same-origin Binance proxy failed unexpectedly with HTTP $status."
+            cat "$body"
+            exit 1
+          fi
+          # The ticker widget uses Binance's batch `symbols` parameter. This must pass
+          # the local allowlist; a 400 "Unsupported market data query parameter" is a regression.
+          ticker_body="$(mktemp)"
+          trap 'rm -f "$body" "$ticker_body"' EXIT
+          ticker_url="$BASE_URL/api/chart-proxy/binance/api/v3/ticker/24hr?type=MINI&symbols=%5B%22BTCUSDT%22%2C%22ETHUSDT%22%5D"
+          ticker_status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 20 -o "$ticker_body" -w '%{http_code}' "$ticker_url" || true)"
+          if [ "$ticker_status" = "400" ] && grep -q "Unsupported market data query parameter" "$ticker_body"; then
+            echo "::error::Binance batch symbols query was rejected by the local proxy allowlist."
+            cat "$ticker_body"
+            exit 1
+          elif [ "$ticker_status" = "200" ]; then
+            node -e '
+              const fs = require("node:fs");
+              const rows = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (!Array.isArray(rows) || rows.length < 1 || !rows[0].symbol) {
+                console.error("Binance batch ticker response is invalid:", rows);
+                process.exit(1);
+              }
+              console.log("Verified Binance batch ticker symbols:", rows.map((row) => row.symbol).join(", "));
+            ' "$ticker_body"
+          elif [ "$ticker_status" = "502" ] && grep -Eq 'HTTP_(403|451)' "$ticker_body"; then
+            echo "::warning::Binance batch ticker query passed local validation, but the upstream is region-restricted."
+          else
+            echo "::error::Unexpected Binance batch ticker response HTTP $ticker_status."
+            cat "$ticker_body"
+            exit 1
+          fi
+          # Probe Binance USDⓈ-M futures separately: it has its own official API hosts.
+          futures_body="$(mktemp)"
+          trap 'rm -f "$body" "$ticker_body" "$futures_body"' EXIT
+          futures_url="$BASE_URL/api/chart-proxy/binancef/fapi/v1/ticker/24hr?symbol=BTCUSDT"
+          futures_status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 30 -o "$futures_body" -w '%{http_code}' "$futures_url" || true)"
+          if [ "$futures_status" = "200" ]; then
+            node -e '
+              const fs = require("node:fs");
+              const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (p.symbol !== "BTCUSDT" || !Number.isFinite(Number(p.lastPrice))) throw new Error("Invalid Binance Futures ticker: " + JSON.stringify(p));
+              console.log("Verified Binance Futures BTCUSDT ticker:", p.lastPrice);
+            ' "$futures_body"
+          elif [ "$futures_status" = "502" ]; then
+            echo "::warning::Binance Futures remains unavailable after trying official fallback hosts. Full proxy diagnostics:"
+            cat "$futures_body"
+          else
+            echo "::error::Unexpected Binance Futures proxy HTTP $futures_status."
+            cat "$futures_body"
+            exit 1
+          fi
+          # Verify the proxy path allowlist independently, even when the upstream is region-blocked.
+          forbidden="$(curl --silent --show-error --location --connect-timeout 3 --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/binance/api/v3/../admin" || true)"
+          if [ "$forbidden" = "200" ]; then
+            echo "::error::Market proxy accepted an unexpected path."
+            exit 1
+          fi
+          echo "Same-origin Binance proxy path-allowlist check passed."
+          # Bybit is a separate provider and may be unavailable in the Worker region.
+          bybit_status="$(curl --silent --show-error --location --connect-timeout 3 --max-time 20 -o /dev/null -w '%{http_code}' "$BASE_URL/api/chart-proxy/bybit/v5/market/kline?category=spot&symbol=BTCUSDT&interval=15&limit=1" || true)"
+          if [ "$bybit_status" = "403" ]; then
+            echo "::warning::Bybit is geo-restricted from this Worker region."
+          else
+            echo "Bybit diagnostic HTTP status: $bybit_status"
+          fi
+
+# The Turnstile secret key stays exclusively in Supabase Auth.
