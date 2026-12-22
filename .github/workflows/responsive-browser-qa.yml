@@ -47,7 +47,7 @@ jobs:
           from pathlib import Path
           root = Path("public/wickline")
           html = base64.b64encode((root / "index.html").read_bytes()).decode("ascii")
-          Path("lib/wickline-html.ts").write_text('export const wicklineHtmlBase64 = "' + html + '";\\n', encoding="utf-8")
+          Path("lib/wickline-html.ts").write_text('export const wicklineHtmlBase64 = "' + html + '";\n', encoding="utf-8")
           assets = {}
           for relative, content_type in (
               ("data/us-stocks.json", "application/json; charset=utf-8"),
@@ -60,7 +60,7 @@ jobs:
               assets[relative] = {"base64": base64.b64encode(file.read_bytes()).decode("ascii"), "contentType": content_type}
           Path("lib/wickline-static-assets.ts").write_text(
               "export const wicklineStaticAssets: Readonly<Record<string, { base64: string; contentType: string }>> = "
-              + json.dumps(assets, separators=(",", ":")) + ";\\n",
+              + json.dumps(assets, separators=(",", ":")) + ";\n",
               encoding="utf-8",
           )
           PY
