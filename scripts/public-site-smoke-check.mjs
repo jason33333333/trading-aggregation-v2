@@ -80,6 +80,77 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
   failures += results.filter((result) => !result.passed).length;
 }
 
+// Wickline static assets must remain reachable and structurally valid on the deployed Worker.
+const wicklineChecks = [
+  {
+    path: "/wickline/index.html",
+    validate: (body) => /Wickline/i.test(body) && /BTCUSDT/i.test(body) ? "" : "missing Wickline/BTCUSDT page markers"
+  },
+  {
+    path: "/wickline/data/us-stocks.json",
+    validate: (body) => {
+      try {
+        const value = JSON.parse(body);
+        const count = Array.isArray(value) ? value.length : value && typeof value === "object" ? Object.keys(value).length : 0;
+        return count > 0 ? "" : "JSON payload is empty or not a collection";
+      } catch {
+        return "response is not valid JSON";
+      }
+    }
+  },
+  {
+    path: "/wickline/data/us-etfs.json",
+    validate: (body) => {
+      try {
+        const value = JSON.parse(body);
+        const count = Array.isArray(value) ? value.length : value && typeof value === "object" ? Object.keys(value).length : 0;
+        return count > 0 ? "" : "JSON payload is empty or not a collection";
+      } catch {
+        return "response is not valid JSON";
+      }
+    }
+  },
+  {
+    path: "/wickline/favicon.svg",
+    validate: (body, response) => {
+      const contentType = response.headers.get("content-type") || "";
+      return /image\\/svg\\+xml/i.test(contentType) && /<svg[\\s>]/i.test(body)
+        ? ""
+        : `expected SVG content-type and an SVG document; received ${contentType || "(missing content-type)"}`;
+    }
+  }
+];
+
+for (const check of wicklineChecks) {
+  const url = baseUrl + check.path;
+  let lastError = "";
+  let passed = false;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        redirect: "follow",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
+      });
+      const body = await response.text();
+      if (!response.ok) lastError = `HTTP ${response.status}`;
+      else lastError = check.validate(body, response);
+      if (!lastError) {
+        console.log(`PASS ${check.path} -> HTTP ${response.status}; Wickline asset validated`);
+        passed = true;
+        break;
+      }
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  if (!passed) {
+    failures += 1;
+    console.error(`FAIL ${check.path}: ${lastError}`);
+  }
+}
+
 // Administrative workspaces must reject anonymous access. Check every staff-only route.
 const protectedPaths = [
   "/admin",
@@ -120,6 +191,6 @@ for (const path of protectedPaths) {
   }
 }
 
-const totalChecks = paths.length + marketProfileSlugs.length + protectedPaths.length;
+const totalChecks = paths.length + marketProfileSlugs.length + wicklineChecks.length + protectedPaths.length;
 console.log(`Public smoke check finished: ${totalChecks - failures}/${totalChecks} checks passed.`);
 if (failures > 0) process.exitCode = 1;
