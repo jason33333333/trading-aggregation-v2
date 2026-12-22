@@ -114,11 +114,6 @@ BEGIN
     RAISE EXCEPTION 'registered create_internal_task task should be claimed, got %', v_status;
   END IF;
 
-  SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_internal_task_id;
-  IF v_status <> 'in_progress' THEN
-    RAISE EXCEPTION 'registered create_internal_task task should be claimed, got %', v_status;
-  END IF;
-
   BEGIN
     PERFORM public.complete_agent_operation_task(v_task_id,'wrong-worker','should fail');
     RAISE EXCEPTION 'wrong worker completed task';
