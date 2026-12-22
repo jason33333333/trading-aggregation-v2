@@ -449,7 +449,42 @@ jobs:
           PY
           test -s public/wickline/js/entry-html-data.js
           grep -q 'export const wicklineHtmlBase64' public/wickline/js/entry-html-data.js
-          echo "Wickline static app staged with a manifest-safe JavaScript HTML data asset."
+          # Bundle only the three small assets proven missing from the production ASSETS binding.
+          # This fallback is generated before OpenNext compiles the Worker route.
+          python - <<'PY'
+          import base64
+          import json
+          from pathlib import Path
+
+          root = Path("public/wickline")
+          assets = {}
+          for relative, content_type in (
+              ("data/us-stocks.json", "application/json; charset=utf-8"),
+              ("data/us-etfs.json", "application/json; charset=utf-8"),
+              ("favicon.svg", "image/svg+xml"),
+          ):
+              path = root / relative
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise SystemExit(f"Required Wickline fallback asset is missing or empty: {path}")
+              assets[relative] = {
+                  "base64": base64.b64encode(path.read_bytes()).decode("ascii"),
+                  "contentType": content_type,
+              }
+
+          generated = (
+              "export const wicklineStaticAssets: Readonly<Record<string, "
+              "{ base64: string; contentType: string }>> = "
+              + json.dumps(assets, separators=(",", ":"))
+              + ";\\n"
+          )
+          Path("lib/wickline-static-assets.ts").write_text(generated, encoding="utf-8")
+          print("Generated Worker fallback for:", ", ".join(assets))
+          PY
+          test -s lib/wickline-static-assets.ts
+          grep -q 'data/us-stocks.json' lib/wickline-static-assets.ts
+          grep -q 'data/us-etfs.json' lib/wickline-static-assets.ts
+          grep -q 'favicon.svg' lib/wickline-static-assets.ts
+          echo "Wickline static app and manifest-safe fallback assets staged before the Worker build."
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -1046,6 +1081,34 @@ jobs:
             fi
             echo "Verified SVG favicon $path (HTTP 200) after $attempt attempt(s)."
             rm -f "$body" "$headers"
+          done
+
+      - name: Verify Wickline market-list data assets on the deployed Worker
+        if: ${{ always() && steps.cloudflare_deploy.outcome == 'success' }}
+        run: |
+          set -eu
+          BASE_URL="https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          for relative in "data/us-stocks.json" "data/us-etfs.json"; do
+            built_asset=".open-next/assets/wickline/$relative"
+            test -s "$built_asset" || { echo "::error::Built Wickline data asset is missing: $built_asset"; exit 1; }
+            expected_sha="$(sha256sum "$built_asset" | awk '{print $1}')"
+            body="$(mktemp)"
+            status="$(curl --silent --show-error --location --retry 2 --retry-delay 2 --retry-max-time 30 --retry-all-errors --connect-timeout 3 --max-time 10 -o "$body" -w '%{http_code}' "$BASE_URL/wickline/$relative?__ta_data_probe=$(date +%s)")"
+            if [ "$status" != "200" ]; then
+              echo "::error::Wickline data asset $relative returned HTTP $status."
+              head -c 500 "$body" || true
+              rm -f "$body"
+              exit 1
+            fi
+            live_sha="$(sha256sum "$body" | awk '{print $1}')"
+            if [ "$live_sha" != "$expected_sha" ]; then
+              echo "::error::Live Wickline data asset $relative does not match the built asset."
+              rm -f "$body"
+              exit 1
+            fi
+            node -e 'const fs=require("node:fs"); const v=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if (!v || (Array.isArray(v) && v.length===0) || (typeof v==="object" && !Array.isArray(v) && Object.keys(v).length===0)) throw new Error("Empty Wickline data payload");' "$body"
+            echo "Verified production Wickline data asset $relative (HTTP 200, SHA256 matches build)."
+            rm -f "$body"
           done
 
       - name: Verify Turnstile on the deployed login page
