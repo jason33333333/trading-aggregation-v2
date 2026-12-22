@@ -95,7 +95,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <a className="admin-console-card" href="/admin/platform-reviews"><span className="admin-console-icon">★</span><span><b>平台用户评价审核</b><small>邮箱验证用户提交的评价，审核通过后才公开</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/reports"><span className="admin-console-icon">⚑</span><span><b>内容举报处理</b><small>处理会员对帖子、评论、平台和评价的举报</small></span><i>↗</i></a>
         <a className="admin-console-card" href="#forum-moderation-queue"><span className="admin-console-icon">◎</span><span><b>论坛内容审核</b><small>帖子、曝光材料与社区秩序</small></span><i>↗</i></a>
-        <a className="admin-console-card" href="/admin/forum-comments"><span className="admin-console-icon">▣</span><span><b>论坛评论审核</b><small>评论待审队列、通过公开或隐藏处理</small><i>↗</i></a>
+        <a className="admin-console-card" href="/admin/forum-comments"><span className="admin-console-icon">▣</span><span><b>论坛评论审核</b><small>评论待审队列、通过公开或隐藏处理</small></span></span><i>↗</i></a>
       </section>
       {feedback && <div className={feedback.className} role="status">{feedback.text}</div>}
       <p className="muted">待审核帖子：{posts?.length ?? 0}。待审核评论：{pendingCommentCount ?? 0}。曝光类内容必须核对证据、隐私与措辞后再决定是否公开。</p>
