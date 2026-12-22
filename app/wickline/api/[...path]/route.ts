@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { GET as yahooChartGet } from "@/app/api/yahoo/chart/route";
+import { wicklineHtmlBase64 } from "@/lib/wickline-html";
+import { wicklineStaticAssets } from "@/lib/wickline-static-assets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,6 +81,15 @@ export async function GET(request: NextRequest, context: RouteContext) {
       mode: "static",
       features: [],
       ...(assetDiagnostics ? { assetDiagnostics } : {}),
+      ...(url.searchParams.get("assets") === "1" ? {
+        workerBundleDiagnostics: {
+          htmlBundleBytes: wicklineHtmlBase64.length,
+          fallbackAssetPaths: Object.keys(wicklineStaticAssets).sort(),
+          fallbackAssetBase64Lengths: Object.fromEntries(
+            Object.entries(wicklineStaticAssets).map(([path, asset]) => [path, asset.base64.length])
+          ),
+        },
+      } : {}),
     }, {
       headers: {
         "Cache-Control": "no-store",
