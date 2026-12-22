@@ -92,6 +92,7 @@ jobs:
       - name: Run 4-viewport browser QA and capture screenshots
         run: node scripts/responsive-browser-qa.mjs
       - name: Verify live Wickline edge assets, hashes, diagnostics and Chromium
+        if: always()
         run: node scripts/wickline-live-edge-qa.mjs
         env:
           SITE_BASE_URL: https://trading-aggregation-v2.bruno19353883732.workers.dev
