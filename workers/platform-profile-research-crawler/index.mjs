@@ -141,7 +141,7 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     const adapterCursor=Math.max(0,Number(source.adapter_cursor)||0);
     const adapterTotal=Math.max(0,Number(source.adapter_total)||0);
     const cysecCursor=source.lookup_method==="cysec_investment_firms_html"&&Math.max(0,Number(source.discovery_offset)||0)>0;
-    const regafiKeysetCursor=source.lookup_method==="regafi_explore_api_v2_1_keyset"&&adapterCursor>0;
+    const regafiKeysetCursor=source.lookup_method==="regafi_explore_api_v2_1"&&adapterTotal===0&&adapterCursor>0;
     if(adapterTotal>0&&adapterCursor<adapterTotal)return true;
     if(cysecCursor||regafiKeysetCursor)return true;
     // BaFin uses a resumable letter/page/row cursor, not a reliable total-record count.
@@ -155,7 +155,7 @@ export function selectDueRegulatorSources(sources,nowMs=Date.now(),minimumAgeMs=
     const hasCursor=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
       (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
       (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||
-      (source.lookup_method==="regafi_explore_api_v2_1_keyset"&&Number(source.adapter_cursor)>0)||sfcInitial(source)||asicInitial(source);
+      (source.lookup_method==="regafi_explore_api_v2_1"&&Number(source.adapter_total)===0&&Number(source.adapter_cursor)>0)||sfcInitial(source)||asicInitial(source);
     const priority=source=>asicInitial(source)?-3:sfcInitial(source)?-2:(source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)?-1:hasCursor(source)?0:source.last_scan_status==="never_scanned"?1:source.last_scan_status==="failed"?2:3;
     const priorityDiff=priority(a)-priority(b);
     if(priorityDiff!==0)return priorityDiff;
@@ -179,7 +179,7 @@ export function selectRegulatorSourceBatch(sources,limit) {
   const isResumable=source=>(Number(source.adapter_total)>0&&Number(source.adapter_cursor)<Number(source.adapter_total))||
     (source.lookup_method==="bafin_company_database"&&Number(source.adapter_cursor)>0)||
     (source.lookup_method==="cysec_investment_firms_html"&&Number(source.discovery_offset)>0)||
-    (source.lookup_method==="regafi_explore_api_v2_1_keyset"&&Number(source.adapter_cursor)>0)||
+    (source.lookup_method==="regafi_explore_api_v2_1"&&Number(source.adapter_total)===0&&Number(source.adapter_cursor)>0)||
     (source.lookup_method==="sfc_vatp_official_list_html"&&source.last_scan_status==="never_scanned")||
     (source.lookup_method==="asic_afs_licensee_tsv"&&source.last_scan_status==="never_scanned");
   const resumable=ordered.filter(isResumable);
@@ -932,7 +932,7 @@ async function scanRegafiInvestmentRegister(env,source) {
   // The previous adapter used offset pagination. Explore API records requests
   // reject limit + offset above 10,000, so resume once from the beginning and
   // switch to a stable id_referentiel keyset cursor. Candidate upserts are idempotent.
-  const isKeyset=source.lookup_method==="regafi_explore_api_v2_1_keyset";
+  const isKeyset=source.lookup_method==="regafi_explore_api_v2_1"&&Math.max(0,Number(source.adapter_total)||0)===0;
   const cursor=isKeyset?Math.max(0,Number(source.adapter_cursor)||0):0;
   const apiUrl=buildRegafiRecordsUrl(cursor);
   const response=await fetch(apiUrl,{
@@ -968,7 +968,7 @@ async function scanRegafiInvestmentRegister(env,source) {
   const now=new Date().toISOString();
   await db(env,"platform_regulatory_sources?source_key=eq."+encodeURIComponent(source.source_key),{
     method:"PATCH",prefer:"return=minimal",body:{
-      lookup_method:"regafi_explore_api_v2_1_keyset",adapter_cursor:nextCursor,adapter_total:0,last_checked_at:now,
+      lookup_method:"regafi_explore_api_v2_1",adapter_cursor:nextCursor,adapter_total:0,last_checked_at:now,
       last_scan_status:"success",last_scan_error:null,updated_at:now
     }
   });
@@ -1877,7 +1877,7 @@ async function scanOfficialRegulatorSource(env,source,progress=async()=>{}){
   if (source.lookup_method === "cysec_approved_domains_html") return scanCysecApprovedDomainsRegister(env, source);
   if (source.lookup_method === "cysec_investment_firms_html") return scanCysecInvestmentFirmRegister(env, source);
   if(source.lookup_method==="esma_solr_m2m")return scanEsmaMifidSource(env,source);
-  if(source.lookup_method==="regafi_explore_api_v2_1"||source.lookup_method==="regafi_explore_api_v2_1_keyset")return scanRegafiInvestmentRegister(env,source);
+  if(source.lookup_method==="regafi_explore_api_v2_1")return scanRegafiInvestmentRegister(env,source);
   if(source.lookup_method==="bafin_company_database")return scanBafinCompanyDatabase(env,source);
   if(source.lookup_method==="mas_fid_capital_markets_securities_html")return scanMasFidDirectory(env,source);
   const url=new URL(source.registry_url);
