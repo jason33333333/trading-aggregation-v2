@@ -106,6 +106,66 @@ test("read_logs rejects unbounded, malformed, and extra payload fields before ne
   assert.equal(calls, 0);
 });
 
+test("create_internal_task enqueues only a bounded low-risk child action", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body), headers: init.headers };
+    return response(JSON.stringify({
+      task_id: "child-task-1",
+      status: "pending",
+      requires_approval: false,
+      deduplicated: false
+    }));
+  };
+  const result = await handleQueueTask({
+    id: "parent-task-1",
+    action: "create_internal_task",
+    agent_key: "research_agent",
+    payload: {
+      idempotency_key: "research:readlogs:0001",
+      action: "read_logs",
+      target_type: "audit_scope",
+      target_id: "agent_operation_queue",
+      payload: { limit: 10, since_minutes: 60, module: "agent_operation_queue" }
+    }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.match(request.url, /rpc\/enqueue_agent_operation_task$/);
+  assert.equal(request.body.p_idempotency_key, "research:readlogs:0001");
+  assert.equal(request.body.p_agent_key, "research_agent");
+  assert.equal(request.body.p_action, "read_logs");
+  assert.equal(request.body.p_risk_level, "low");
+  assert.equal(request.body.p_target_id, "agent_operation_queue");
+  assert.equal(request.body.p_payload.limit, 10);
+  assert.doesNotMatch(result.summary, /research:readlogs|agent_operation_queue/);
+  assert.match(result.summary, /child-task-1/);
+});
+
+test("create_internal_task rejects recursive, high-risk, malformed and oversized child tasks before enqueue", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; throw new Error("must not enqueue"); };
+  const invalidPayloads = [
+    { idempotency_key: "child:recursive:01", action: "create_internal_task" },
+    { idempotency_key: "child:publish:0001", action: "publish_content" },
+    { idempotency_key: "bad key", action: "read_health" },
+    { idempotency_key: "child:extra:0001", action: "read_queue", unexpected: true },
+    { idempotency_key: "child:badlogs:001", action: "read_logs", payload: { limit: 999 } },
+    { idempotency_key: "child:oversize:01", action: "read_health", payload: { note: "x".repeat(9000) } }
+  ];
+  for (const payload of invalidPayloads) {
+    await assert.rejects(
+      handleQueueTask({
+        id: "parent-task-2",
+        action: "create_internal_task",
+        agent_key: "research_agent",
+        payload
+      }, env, fetchImpl),
+      /create_internal_task|read_logs/
+    );
+  }
+  assert.equal(calls, 0);
+});
+
 test("claimed supported task completes through the lease-protected RPC", async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {

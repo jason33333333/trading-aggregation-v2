@@ -14,6 +14,7 @@ DECLARE
   v_result jsonb;
   v_task_id uuid;
   v_logs_task_id uuid;
+  v_internal_task_id uuid;
   v_status text;
 BEGIN
   v_result := public.enqueue_agent_operation_task(
@@ -28,6 +29,12 @@ BEGIN
     'queue-runtime-read-logs-1','ci_agent','read_logs',NULL,NULL,'low','{}'::jsonb
   );
   v_logs_task_id := (v_result->>'task_id')::uuid;
+
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-create-internal-1','ci_agent','create_internal_task',NULL,NULL,'low',
+    '{"idempotency_key":"ci-child-read-health-0001","action":"read_health","payload":{}}'::jsonb
+  );
+  v_internal_task_id := (v_result->>'task_id')::uuid;
 
   v_result := public.enqueue_agent_operation_task(
     'queue-runtime-approval-1','ci_agent','publish_content',NULL,NULL,'high','{"content":"test"}'::jsonb
@@ -87,6 +94,11 @@ BEGIN
   SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_logs_task_id;
   IF v_status <> 'in_progress' THEN
     RAISE EXCEPTION 'registered read_logs task should be claimed, got %', v_status;
+  END IF;
+
+  SELECT status INTO v_status FROM public.agent_operation_tasks WHERE id=v_internal_task_id;
+  IF v_status <> 'in_progress' THEN
+    RAISE EXCEPTION 'registered create_internal_task task should be claimed, got %', v_status;
   END IF;
 
   BEGIN
