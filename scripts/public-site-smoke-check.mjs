@@ -155,6 +155,8 @@ for (const check of wicklineChecks) {
 const protectedPaths = [
   "/admin",
   "/admin/news",
+  "/admin/news/editorial",
+  "/admin/reports",
   "/admin/news-comments",
   "/admin/forum-comments",
   "/admin/operations",
