@@ -590,6 +590,12 @@ test("CySEC approved-domains adapter extracts supervised entities and their list
  assert.match(rows[2].evidence_quote,/listed in CySEC approved domains register/);
 });
 
+test("AI extraction status reports not_run when no platform or regulator work was attempted",async()=>{
+ const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(getAiExtractionStatus({aiAvailable:true}),"not_run");
+ assert.equal(getAiExtractionStatus({aiAvailable:false}),"not_run");
+ assert.equal(getAiExtractionStatus({aiAvailable:true,platformResults:[],regulatorResults:[]}),"not_run");
+});
 test("AI extraction status includes completed generic regulator extraction",async()=>{
  const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.equal(getAiExtractionStatus({aiAvailable:true,regulatorResults:[{ai_status:"completed",candidates_added:1}]}),"completed");
