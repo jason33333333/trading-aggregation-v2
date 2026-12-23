@@ -36,6 +36,47 @@ BEGIN
   );
   v_internal_task_id := (v_result->>'task_id')::uuid;
 
+  -- Explicitly classified neutral educational content is auto-approved by policy.
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-neutral-content-1','ci_agent','publish_content',NULL,NULL,'low',
+    '{"title":"Understanding spreads","content":"A spread is the difference between bid and ask prices.","context":{"content_class":"neutral_educational","classification_version":"v1","negative_claim_detected":false,"platform_specific_allegation":false,"regulatory_or_legal_claim":false,"ranking_or_verification_change":false,"privacy_sensitive":false,"user_complaint_or_dispute":false,"risk_flags":[]}}'::jsonb
+  );
+  SELECT status INTO v_status FROM public.agent_operation_tasks
+  WHERE id=(v_result->>'task_id')::uuid;
+  IF v_status <> 'pending' THEN
+    RAISE EXCEPTION 'fully classified neutral content should bypass manual approval, got %', v_status;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.agent_operation_tasks
+    WHERE id=(v_result->>'task_id')::uuid
+      AND requires_approval=false
+      AND policy_reason='auto_approved_neutral_content_no_risk_flags'
+  ) THEN
+    RAISE EXCEPTION 'neutral content must carry the automatic approval policy reason';
+  END IF;
+
+  -- Platform allegations and adverse claims always go to an administrator.
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-negative-content-1','ci_agent','publish_content',NULL,NULL,'low',
+    '{"title":"Platform withdrawal complaint","content":"A platform withdrawal blocked allegation is under review.","context":{"content_class":"neutral_platform_facts","classification_version":"v1","negative_claim_detected":true,"platform_specific_allegation":true,"regulatory_or_legal_claim":false,"ranking_or_verification_change":false,"privacy_sensitive":false,"user_complaint_or_dispute":true,"risk_flags":["negative_claim"]}}'::jsonb
+  );
+  SELECT status INTO v_status FROM public.agent_operation_tasks
+  WHERE id=(v_result->>'task_id')::uuid;
+  IF v_status <> 'awaiting_approval' THEN
+    RAISE EXCEPTION 'platform negative claim must await administrator approval, got %', v_status;
+  END IF;
+
+  -- A high risk score always overrides a neutral classifier.
+  v_result := public.enqueue_agent_operation_task(
+    'queue-runtime-high-risk-neutral-content-1','ci_agent','publish_content',NULL,NULL,'high',
+    '{"title":"Learning basics","content":"A neutral learning note.","context":{"content_class":"neutral_educational","classification_version":"v1","negative_claim_detected":false,"platform_specific_allegation":false,"regulatory_or_legal_claim":false,"ranking_or_verification_change":false,"privacy_sensitive":false,"user_complaint_or_dispute":false,"risk_flags":[]}}'::jsonb
+  );
+  SELECT status INTO v_status FROM public.agent_operation_tasks
+  WHERE id=(v_result->>'task_id')::uuid;
+  IF v_status <> 'awaiting_approval' THEN
+    RAISE EXCEPTION 'high risk must override neutral content classification, got %', v_status;
+  END IF;
+
   v_result := public.enqueue_agent_operation_task(
     'queue-runtime-approval-1','ci_agent','publish_content',NULL,NULL,'high','{"content":"test"}'::jsonb
   );
