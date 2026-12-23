@@ -3,7 +3,7 @@ import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
 const MAX_SUMMARY_LENGTH = 1000;
-const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "create_internal_task"]);
+const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "create_internal_task"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -126,6 +126,55 @@ async function readAuditLogs(task, env, fetchImpl) {
   };
 }
 
+function parseReadPublicSourcePayload(payload) {
+  const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const allowed = new Set(["country_code", "limit"]);
+  if (Object.keys(input).some(key => !allowed.has(key))) {
+    throw new Error("read_public_source payload contains unsupported fields");
+  }
+  const countryCode = input.country_code === undefined ? "" : input.country_code;
+  if (countryCode !== "" && (typeof countryCode !== "string" || !/^[A-Z]{2}$/.test(countryCode))) {
+    throw new Error("read_public_source country_code must be a two-letter uppercase code");
+  }
+  const limit = input.limit === undefined ? 2 : input.limit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 2) {
+    throw new Error("read_public_source limit must be an integer from 1 to 2");
+  }
+  return { countryCode, limit };
+}
+
+async function readPublicSources(task, env, fetchImpl) {
+  const { countryCode, limit } = parseReadPublicSourcePayload(task.payload);
+  const params = new URLSearchParams({
+    select: "regulator_name,country_code,registry_url",
+    source_status: "eq.active",
+    official_domain_verified: "eq.true",
+    order: "country_code.asc,regulator_name.asc",
+    limit: String(limit)
+  });
+  if (countryCode) params.set("country_code", "eq." + countryCode);
+  const rows = await supabaseRequest(env, "platform_regulatory_sources?" + params.toString(), { fetchImpl });
+  if (!Array.isArray(rows)) throw new Error("Public source query returned an invalid response");
+  const sources = rows.slice(0, limit).flatMap(row => {
+    const regulator = typeof row.regulator_name === "string" ? row.regulator_name.trim().slice(0, 60) : "";
+    const country = typeof row.country_code === "string" && /^[A-Z]{2}$/.test(row.country_code) ? row.country_code : "";
+    let registryUrl = "";
+    try {
+      const parsed = new URL(row.registry_url);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.href.length > 220) return [];
+      registryUrl = parsed.href;
+    } catch {
+      return [];
+    }
+    if (!regulator || !country) return [];
+    return [{ regulator, country, url: registryUrl }];
+  });
+  return {
+    completed: true,
+    summary: JSON.stringify({ count: sources.length, sources })
+  };
+}
+
 function parseInternalTaskPayload(payload, parentAgentKey) {
   const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
   const allowed = new Set(["idempotency_key", "action", "target_type", "target_id", "payload"]);
@@ -136,7 +185,7 @@ function parseInternalTaskPayload(payload, parentAgentKey) {
     || !/^[a-zA-Z0-9:_-]{8,180}$/.test(input.idempotency_key)) {
     throw new Error("create_internal_task idempotency_key is invalid");
   }
-  if (!["read_health", "read_queue", "read_logs"].includes(input.action)) {
+  if (!["read_health", "read_queue", "read_logs", "read_public_source"].includes(input.action)) {
     throw new Error("create_internal_task child action is not permitted");
   }
   const targetType = input.target_type === undefined ? null : input.target_type;
@@ -156,6 +205,8 @@ function parseInternalTaskPayload(payload, parentAgentKey) {
     if (Object.keys(childPayload).length !== 0) {
       throw new Error("create_internal_task read action does not accept payload fields");
     }
+  } else if (input.action === "read_public_source") {
+    parseReadPublicSourcePayload(childPayload);
   } else {
     parseReadLogsPayload(childPayload);
   }
@@ -322,6 +373,10 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
 
   if (task.action === "read_logs") {
     return readAuditLogs(task, env, fetchImpl);
+  }
+
+  if (task.action === "read_public_source") {
+    return readPublicSources(task, env, fetchImpl);
   }
 
   if (task.action === "create_internal_task") {

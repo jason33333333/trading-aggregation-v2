@@ -324,3 +324,24 @@ BEGIN
   END IF;
 END $$;
 RESET ROLE;
+
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM private.agent_operation_action_handlers
+    WHERE action='read_public_source'
+      AND enabled=true
+      AND requires_approval=false
+      AND handler_version='1'
+  ) THEN
+    RAISE EXCEPTION 'bounded public source reader handler is not enabled in the private registry';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM private.agent_operation_action_handlers
+    WHERE action='read_public_source'
+      AND (enabled=false OR requires_approval=true)
+  ) THEN
+    RAISE EXCEPTION 'public source reader registry policy is inconsistent';
+  END IF;
+END $$;
