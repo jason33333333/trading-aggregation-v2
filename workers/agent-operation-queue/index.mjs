@@ -185,7 +185,7 @@ function parseInternalTaskPayload(payload, parentAgentKey) {
     || !/^[a-zA-Z0-9:_-]{8,180}$/.test(input.idempotency_key)) {
     throw new Error("create_internal_task idempotency_key is invalid");
   }
-  if (!["read_health", "read_queue", "read_logs"].includes(input.action)) {
+  if (!["read_health", "read_queue", "read_logs", "read_public_source"].includes(input.action)) {
     throw new Error("create_internal_task child action is not permitted");
   }
   const targetType = input.target_type === undefined ? null : input.target_type;
