@@ -315,6 +315,8 @@ function parseInternalTaskPayload(payload, parentAgentKey) {
     }
   } else if (input.action === "read_public_source") {
     parseReadPublicSourcePayload(childPayload);
+  } else if (input.action === "draft_user_reply") {
+    parseUserReplyDraftPayload({ payload: childPayload, target_type: targetType, target_id: targetId, agent_key: parentAgentKey });
   } else {
     parseReadLogsPayload(childPayload);
   }
@@ -489,6 +491,10 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
 
   if (task.action === "flag_for_human_review") {
     return flagForHumanReview(task, env, fetchImpl);
+  }
+
+  if (task.action === "draft_user_reply") {
+    return draftUserReply(task, env, fetchImpl);
   }
 
   if (task.action === "create_internal_task") {
