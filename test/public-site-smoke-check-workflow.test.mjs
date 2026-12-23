@@ -6,12 +6,14 @@ test("public smoke check runs after deployment and checks the deployed revision"
   const workflow = await readFile(new URL("../.github/workflows/public-site-smoke-check.yml", import.meta.url), "utf8");
   assert.match(workflow, /workflow_run:\s*\n\s+workflows:\s*\["Deploy main site to Cloudflare Workers"\]/);
   assert.match(workflow, /ref:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\|\|\s*github\.sha\s*\}\}/);
-  assert.doesNotMatch(workflow, /^\s{2}push:\s*$/m);
+  assert.match(workflow, /push:/);
+  assert.match(workflow, /scripts\/public-site-smoke-check\.mjs/);
   assert.match(workflow, /group:\s*public-site-smoke-check-\$\{\{\s*github\.run_id\s*\}\}/);
   assert.match(workflow, /cancel-in-progress:\s*false/);
 
   const smokeScript = await readFile(new URL("../scripts/public-site-smoke-check.mjs", import.meta.url), "utf8");
   assert.match(smokeScript, /marketProfileSlugs\s*=\s*\[/);
+  assert.match(smokeScript, /duration_ms=/);
   for (const slug of ["coinbase", "kraken", "exness", "ig", "oanda", "pepperstone", "cmc-markets", "plus500", "xtb", "amp-futures", "charles-schwab", "ninjatrader", "etoro", "futu", "interactive-brokers", "robinhood", "saxo-bank"]) {
     assert.ok(smokeScript.includes(`"${slug}"`), `missing market profile smoke check for ${slug}`);
   }
@@ -23,7 +25,7 @@ test("public smoke check runs after deployment and checks the deployed revision"
   assert.match(smokeScript, /Pending staff review/);
   assert.match(smokeScript, /Founding \/ history/);
   assert.match(smokeScript, /normalizedBody = body\.replace\(/);
-  for (const path of ["/admin", "/admin/news", "/admin/news-comments", "/admin/forum-comments", "/admin/operations", "/admin/batch-workspace", "/admin/copilot", "/admin/platforms", "/admin/platform-classification", "/admin/platform-coverage", "/admin/platform-monitoring", "/admin/platform-regulatory", "/admin/platform-regulatory-candidates", "/admin/platform-research-runs", "/admin/platform-reviews"]) {
+  for (const path of ["/admin", "/admin/news", "/admin/news/editorial", "/admin/reports", "/admin/news-comments", "/admin/forum-comments", "/admin/operations", "/admin/batch-workspace", "/admin/copilot", "/admin/platforms", "/admin/platform-classification", "/admin/platform-coverage", "/admin/platform-monitoring", "/admin/platform-regulatory", "/admin/platform-regulatory-candidates", "/admin/platform-research-runs", "/admin/platform-reviews"]) {
     assert.ok(smokeScript.includes(`"${path}"`), `missing protected-route smoke check for ${path}`);
   }
 
