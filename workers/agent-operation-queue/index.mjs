@@ -282,14 +282,41 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
         };
       }
     }));
+    const healthSummary = {
+      worker: "agent-operation-queue",
+      healthy: results.every(result => result.ok),
+      checked_at: new Date().toISOString(),
+      checks: results
+    };
+    // A failed health check automatically creates one bounded, read-only
+    // diagnostic task. The deterministic key prevents duplicate diagnostics
+    // if the parent task is retried or replayed.
+    if (!healthSummary.healthy && typeof task.agent_key === "string") {
+      try {
+        const diagnostic = await createInternalTask({
+          agent_key: task.agent_key,
+          payload: {
+            idempotency_key: "health-diagnostic:" + task.id,
+            action: "read_logs",
+            target_type: "agent_operation_task",
+            target_id: task.id,
+            payload: { limit: 50, since_minutes: 60, module: "" }
+          }
+        }, env, fetchImpl);
+        const diagnosticResult = JSON.parse(diagnostic.summary);
+        healthSummary.diagnostic_task_id = diagnosticResult.child_task_id;
+        healthSummary.diagnostic_task_status = diagnosticResult.child_status;
+      } catch (error) {
+        // Health reporting must remain available even when the diagnostic queue
+        // is unavailable. Record only a bounded error code, never error text.
+        healthSummary.diagnostic_enqueue_error_code = safeErrorCode(
+          error?.code || "health_diagnostic_enqueue_failed"
+        );
+      }
+    }
     return {
       completed: true,
-      summary: JSON.stringify({
-        worker: "agent-operation-queue",
-        healthy: results.every(result => result.ok),
-        checked_at: new Date().toISOString(),
-        checks: results
-      })
+      summary: JSON.stringify(healthSummary)
     };
   }
 
