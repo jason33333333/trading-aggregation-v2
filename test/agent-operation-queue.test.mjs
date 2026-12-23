@@ -16,13 +16,49 @@ function response(body = "", status = 200, headers = {}) {
   return new Response(body, { status, headers });
 }
 
-test("health action returns a bounded summary and does not make network requests", async () => {
-  const result = await handleQueueTask({ id: "task-1", action: "read_health" }, env, async () => {
-    throw new Error("unexpected network request");
-  });
+test("health action probes only the fixed production endpoints and reports each result", async () => {
+  const requested = [];
+  const fetchImpl = async (url, init) => {
+    requested.push({ url: String(url), init });
+    if (String(url).endsWith("/health")) {
+      const research = String(url).includes("platform-profile-research");
+      return response(JSON.stringify(research
+        ? { ok: true, aiEnabled: true, databaseConfigured: true }
+        : { ok: true, worker: "agent-operation-queue", databaseConfigured: true }));
+    }
+    return response("<html>ok</html>");
+  };
+  const result = await handleQueueTask({ id: "task-1", action: "read_health" }, env, fetchImpl);
+  const summary = JSON.parse(result.summary);
   assert.equal(result.completed, true);
-  assert.match(result.summary, /agent-operation-queue/);
+  assert.equal(summary.healthy, true);
+  assert.equal(summary.checks.length, 7);
+  assert.equal(requested.length, 7);
+  assert.ok(requested.every(item => item.init.method === "GET"));
+  assert.ok(requested.every(item => item.init.redirect === "follow"));
+  assert.ok(summary.checks.every(item => item.ok === true));
   assert.doesNotMatch(result.summary, /test-only-secret/);
+  assert.ok(requested.every(item => !item.url.includes("example.supabase.co")));
+});
+
+test("health action reports unhealthy endpoints without exposing response bodies", async () => {
+  const fetchImpl = async url => {
+    if (String(url).includes("platform-profile-research")) {
+      return response(JSON.stringify({ ok: true, aiEnabled: false, databaseConfigured: true }));
+    }
+    if (String(url).endsWith("/news")) throw new Error("private upstream response text");
+    if (String(url).endsWith("/health")) {
+      return response(JSON.stringify({ ok: true, worker: "agent-operation-queue", databaseConfigured: true }));
+    }
+    return response("<html>not available</html>", 503);
+  };
+  const result = await handleQueueTask({ id: "task-health-2", action: "read_health" }, env, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(result.completed, true);
+  assert.equal(summary.healthy, false);
+  assert.ok(summary.checks.some(item => item.name === "site_news" && item.ok === false && item.error_code === "health_probe_failed"));
+  assert.ok(summary.checks.some(item => item.name === "platform_research_worker" && item.ok === false));
+  assert.doesNotMatch(result.summary, /private upstream response text|not available|test-only-secret/);
 });
 
 test("unknown or unimplemented actions fail closed without executing payload", async () => {
