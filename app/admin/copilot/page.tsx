@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { CopilotReviewPanel } from "@/components/CopilotReviewPanel";
 import { OperationsStatusPanel } from "@/components/OperationsStatusPanel";
 import { CopilotTaskCenter } from "@/components/CopilotTaskCenter";
+import { AgentOperationApprovalPanel } from "@/components/AgentOperationApprovalPanel";
 
 export default async function AdminCopilotPage() {
   const db = await createClient();
@@ -53,6 +54,7 @@ export default async function AdminCopilotPage() {
         ))}
       </section>
       <OperationsStatusPanel />
+      <AgentOperationApprovalPanel />
       <CopilotTaskCenter />
       <CopilotReviewPanel />
       <h2>本轮改进任务</h2>
