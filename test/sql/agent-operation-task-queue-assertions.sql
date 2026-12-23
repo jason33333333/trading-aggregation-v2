@@ -426,7 +426,7 @@ BEGIN
   ) THEN RAISE EXCEPTION 'admin resolution was not persisted'; END IF;
   IF NOT EXISTS (
     SELECT 1 FROM public.moderation_actions
-    WHERE target_type='agent_flag' AND target_id=v_flag_id::text
+    WHERE target_type='agent_flag' AND target_id=v_flag_id
       AND moderator_id='00000000-0000-0000-0000-000000000001'::uuid
   ) THEN RAISE EXCEPTION 'moderation action audit row is missing'; END IF;
   IF NOT EXISTS (
