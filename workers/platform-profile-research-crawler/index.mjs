@@ -87,20 +87,20 @@ export function getAiExtractionStatus({aiAvailable=true,aiError=false,platformRe
   return platformCompleted||regulatorCompleted?"completed":"insufficient_source_context";
 }
 export function classifyPlatformScanError(error) {
-  const raw=String(error?.message||error||"").replace(/\\s+/g," ").trim();
+  const raw=String(error?.message||error||"").replace(/\s+/g," ").trim();
   if(!raw)return {code:"none",summary:""};
   let code="other";
-  if(/\\bHTTP\\s*403\\b|access denied|security challenge|just a moment/i.test(raw))code="http_403";
-  else if(/\\bHTTP\\s*429\\b|rate.?limit|too many requests/i.test(raw))code="http_429";
-  else if(/\\bHTTP\\s*5\\d\\d\\b|upstream|bad gateway|service unavailable/i.test(raw))code="http_5xx";
-  else if(/\\bHTTP\\s*[45]\\d\\d\\b/i.test(raw))code="http_4xx";
+  if(/\bHTTP\s*403\b|access denied|security challenge|just a moment/i.test(raw))code="http_403";
+  else if(/\bHTTP\s*429\b|rate.?limit|too many requests/i.test(raw))code="http_429";
+  else if(/\bHTTP\s*5\d\d\b|upstream|bad gateway|service unavailable/i.test(raw))code="http_5xx";
+  else if(/\bHTTP\s*[45]\d\d\b/i.test(raw))code="http_4xx";
   else if(/timed? ?out|timeout|aborted/i.test(raw))code="timeout";
   else if(/ENOTFOUND|EAI_AGAIN|name resolution|DNS/i.test(raw))code="dns";
   else if(/certificate|TLS|SSL/i.test(raw))code="tls";
   else if(/fetch failed|network|connection reset|ECONN/i.test(raw))code="network";
   const summary=raw
-    .replace(/https?:\\/\\/[^\\s"'<>]+/gi,value=>{try{const u=new URL(value);return u.origin+u.pathname;}catch{return "[URL]";}})
-    .replace(/(authorization|token|api[_-]?key|password)=([^\\s&]+)/gi,"$1=[redacted]")
+    .replace(/https?:\/\/[^\s"'<>]+/gi,value=>{try{const u=new URL(value);return u.origin+u.pathname;}catch{return "[URL]";}})
+    .replace(/(authorization|token|api[_-]?key|password)=([^\s&]+)/gi,"$1=[redacted]")
     .slice(0,240);
   return {code,summary};
 }
