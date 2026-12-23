@@ -419,7 +419,7 @@ export function normalizeRegulatoryLeads(platform,sources=[]) {
     else if(/\bASIC\b|australian securities/i.test(regulatorText))sourceKey="AU_ASIC_PRO_REGISTERS";
     else if(/\bMAS\b|monetary authority of singapore/i.test(regulatorText))sourceKey="SG_MAS_FID";
     else if(/\bCySEC\b|cyprus securities/i.test(regulatorText))sourceKey="CY_CYSEC_ENTITIES";
-    if(!sourceKey){
+    if(!sourceKey&&!regulatorText){
       const byJurisdiction=sources.filter(s=>s.jurisdiction===jurisdiction);
       if(byJurisdiction.length===1)sourceKey=byJurisdiction[0].source_key;
     }
