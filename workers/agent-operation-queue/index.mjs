@@ -3,7 +3,7 @@ import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
 const MAX_SUMMARY_LENGTH = 1000;
-const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "create_internal_task"]);
+const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "flag_for_human_review", "create_internal_task"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -172,6 +172,67 @@ async function readPublicSources(task, env, fetchImpl) {
   return {
     completed: true,
     summary: JSON.stringify({ count: sources.length, sources })
+  };
+}
+
+
+function parseHumanReviewFlagPayload(task) {
+  const input = task.payload && typeof task.payload === "object" && !Array.isArray(task.payload) ? task.payload : {};
+  const allowed = new Set(["idempotency_key", "reason_code", "reason", "evidence_urls"]);
+  if (Object.keys(input).some(key => !allowed.has(key))) throw new Error("flag_for_human_review payload contains unsupported fields");
+  if (typeof input.idempotency_key !== "string" || !/^[a-zA-Z0-9:_-]{8,180}$/.test(input.idempotency_key)) {
+    throw new Error("flag_for_human_review idempotency_key is invalid");
+  }
+  const targetType = task.target_type;
+  const targetId = task.target_id;
+  if (!["post", "comment", "platform", "platform_evidence", "regulatory_candidate"].includes(targetType)) {
+    throw new Error("flag_for_human_review target_type is not permitted");
+  }
+  if (typeof targetId !== "string" || !/^[a-zA-Z0-9:_-]{1,180}$/.test(targetId)) {
+    throw new Error("flag_for_human_review target_id is invalid");
+  }
+  const reasonCodes = new Set(["suspected_spam", "harassment", "personal_data", "fraud_claim", "legal_risk", "evidence_check", "other"]);
+  if (!reasonCodes.has(input.reason_code)) throw new Error("flag_for_human_review reason_code is invalid");
+  if (typeof input.reason !== "string" || input.reason.trim().length < 3 || input.reason.length > 1000) {
+    throw new Error("flag_for_human_review reason must contain 3 to 1000 characters");
+  }
+  const evidenceUrls = input.evidence_urls === undefined ? [] : input.evidence_urls;
+  if (!Array.isArray(evidenceUrls) || evidenceUrls.length > 10 || evidenceUrls.some(value => {
+    if (typeof value !== "string" || value.length > 500) return true;
+    try {
+      const url = new URL(value);
+      return url.protocol !== "https:" || Boolean(url.username || url.password);
+    } catch { return true; }
+  })) throw new Error("flag_for_human_review evidence_urls must be up to 10 HTTPS URLs");
+  if (typeof task.agent_key !== "string" || !/^[a-z][a-z0-9_-]{1,79}$/.test(task.agent_key)) {
+    throw new Error("flag_for_human_review agent identity is invalid");
+  }
+  return {
+    idempotencyKey: input.idempotency_key, agentKey: task.agent_key, targetType, targetId,
+    reasonCode: input.reason_code, reason: input.reason.trim(), evidenceUrls
+  };
+}
+
+async function flagForHumanReview(task, env, fetchImpl) {
+  const flag = parseHumanReviewFlagPayload(task);
+  const result = await rpc(env, "create_agent_moderation_flag", {
+    p_idempotency_key: flag.idempotencyKey,
+    p_agent_key: flag.agentKey,
+    p_target_type: flag.targetType,
+    p_target_id: flag.targetId,
+    p_reason_code: flag.reasonCode,
+    p_reason: flag.reason,
+    p_evidence_urls: flag.evidenceUrls
+  }, fetchImpl);
+  if (!result || typeof result !== "object" || typeof result.flag_id !== "string" || typeof result.status !== "string") {
+    throw new Error("Human review flag RPC returned an invalid response");
+  }
+  return {
+    completed: true,
+    summary: JSON.stringify({
+      flag_id: result.flag_id, status: result.status,
+      deduplicated: result.deduplicated === true, target_type: flag.targetType
+    })
   };
 }
 
@@ -377,6 +438,10 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
 
   if (task.action === "read_public_source") {
     return readPublicSources(task, env, fetchImpl);
+  }
+
+  if (task.action === "flag_for_human_review") {
+    return flagForHumanReview(task, env, fetchImpl);
   }
 
   if (task.action === "create_internal_task") {

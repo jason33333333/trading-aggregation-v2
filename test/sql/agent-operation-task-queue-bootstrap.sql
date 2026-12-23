@@ -60,3 +60,14 @@ CREATE TABLE public.audit_events (
   error_code text,
   metadata jsonb
 );
+
+-- Existing moderation audit table used by the human-review resolution RPC.
+CREATE TABLE public.moderation_actions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  moderator_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  target_type text NOT NULL,
+  target_id uuid NOT NULL,
+  action text NOT NULL CHECK (action IN ('approve','reject','hide','restore','suspend_user','ban_user','resolve_report')),
+  reason text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

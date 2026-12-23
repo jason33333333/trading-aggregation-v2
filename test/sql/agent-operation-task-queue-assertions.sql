@@ -345,3 +345,92 @@ BEGIN
     RAISE EXCEPTION 'public source reader registry policy is inconsistent';
   END IF;
 END $$;
+
+
+-- Agent may create an idempotent review flag, but cannot resolve or publish it.
+SET ROLE service_role;
+SET request.jwt.claim.role = 'service_role';
+SELECT public.enqueue_agent_operation_task(
+  'queue-runtime-human-review-flag-1','ci_agent','flag_for_human_review','post','post-flag-001','low',
+  '{"idempotency_key":"ci:human-review:post-001","reason_code":"fraud_claim","reason":"A platform allegation requires administrator review.","evidence_urls":["https://www.example.gov/register"]}'::jsonb
+);
+DO $$
+DECLARE v_status text;
+BEGIN
+  SELECT status INTO v_status
+  FROM public.claim_agent_operation_tasks('ci-worker',5,120)
+  WHERE id=(SELECT id FROM public.agent_operation_tasks WHERE idempotency_key='queue-runtime-human-review-flag-1');
+  IF v_status <> 'in_progress' THEN
+    RAISE EXCEPTION 'registered human-review flag task should be claimable, got %', v_status;
+  END IF;
+END $$;
+SELECT public.create_agent_moderation_flag(
+  'ci:human-review:post-001','ci_agent','post','post-flag-001',
+  'fraud_claim','A platform allegation requires administrator review.',
+  '["https://www.example.gov/register"]'::jsonb
+);
+SELECT public.complete_agent_operation_task(
+  (SELECT id FROM public.agent_operation_tasks WHERE idempotency_key='queue-runtime-human-review-flag-1'),
+  'ci-worker','{"status":"pending"}'
+);
+RESET ROLE;
+
+-- The active administrator can see and resolve the flag. Resolution and audit
+-- records are committed atomically and do not mutate the target content.
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+DO $$
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count FROM public.agent_moderation_flags
+  WHERE idempotency_key='ci:human-review:post-001' AND status='pending';
+  IF v_count <> 1 THEN RAISE EXCEPTION 'active admin cannot see pending Agent review flag'; END IF;
+END $$;
+SELECT public.resolve_agent_moderation_flag(
+  (SELECT id FROM public.agent_moderation_flags WHERE idempotency_key='ci:human-review:post-001'),
+  'resolved','Reviewed against supplied evidence.'
+);
+RESET ROLE;
+
+-- An ordinary member cannot read the review queue or resolve its records.
+SET ROLE authenticated;
+SET request.jwt.claim.role = 'authenticated';
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$
+DECLARE v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count FROM public.agent_moderation_flags;
+  IF v_count <> 0 THEN RAISE EXCEPTION 'non-admin user can read Agent moderation flags'; END IF;
+  BEGIN
+    PERFORM public.resolve_agent_moderation_flag(
+      (SELECT id FROM public.agent_moderation_flags WHERE idempotency_key='ci:human-review:post-001'),
+      'dismissed','not allowed'
+    );
+    RAISE EXCEPTION 'non-admin unexpectedly resolved Agent review flag';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $$;
+RESET ROLE;
+
+DO $$
+DECLARE v_flag_id uuid;
+BEGIN
+  SELECT id INTO v_flag_id FROM public.agent_moderation_flags
+  WHERE idempotency_key='ci:human-review:post-001';
+  IF NOT EXISTS (
+    SELECT 1 FROM public.agent_moderation_flags
+    WHERE id=v_flag_id AND status='resolved'
+      AND reviewed_by='00000000-0000-0000-0000-000000000001'::uuid
+  ) THEN RAISE EXCEPTION 'admin resolution was not persisted'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.moderation_actions
+    WHERE target_type='agent_flag' AND target_id=v_flag_id
+      AND moderator_id='00000000-0000-0000-0000-000000000001'::uuid
+  ) THEN RAISE EXCEPTION 'moderation action audit row is missing'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.audit_events
+    WHERE event_type='agent.moderation_flag.resolved' AND target_id=v_flag_id::text
+  ) THEN RAISE EXCEPTION 'Agent review resolution audit event is missing'; END IF;
+END $$;
