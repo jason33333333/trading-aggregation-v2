@@ -71,23 +71,46 @@ test("health action fails closed when a required Service Binding is missing", as
   assert.ok(summary.checks.find(check => check.name === "agent_queue_worker").ok);
 });
 
-test("health action reports unhealthy endpoints without exposing response bodies", async () => {
-  const fetchImpl = async url => {
-    if (String(url).includes("platform-profile-research")) {
+test("health action reports unhealthy endpoints and enqueues bounded read-only diagnostics", async () => {
+  const requested = [];
+  const fetchImpl = async (url, init = {}) => {
+    const target = String(url);
+    requested.push({ url: target, init });
+    if (target.includes("platform-profile-research")) {
       return response(JSON.stringify({ ok: true, aiEnabled: false, databaseConfigured: true }));
     }
-    if (String(url).endsWith("/news")) throw new Error("private upstream response text");
-    if (String(url).endsWith("/health")) {
+    if (target.endsWith("/news")) throw new Error("private upstream response text");
+    if (target.endsWith("/health")) {
       return response(JSON.stringify({ ok: true, worker: "agent-operation-queue", databaseConfigured: true }));
+    }
+    if (target.endsWith("/rpc/enqueue_agent_operation_task")) {
+      const body = JSON.parse(init.body);
+      assert.equal(body.p_action, "read_logs");
+      assert.equal(body.p_risk_level, "low");
+      assert.deepEqual(body.p_payload, { limit: 50, since_minutes: 60, module: "" });
+      assert.equal(body.p_idempotency_key, "health-diagnostic:task-health-2");
+      return response(JSON.stringify({
+        task_id: "diagnostic-task-1",
+        status: "pending",
+        requires_approval: false,
+        deduplicated: false
+      }));
     }
     return response("<html>not available</html>", 503);
   };
-  const result = await handleQueueTask({ id: "task-health-2", action: "read_health" }, withHealthBindings(fetchImpl), fetchImpl);
+  const result = await handleQueueTask({
+    id: "task-health-2",
+    action: "read_health",
+    agent_key: "quality_audit"
+  }, withHealthBindings(fetchImpl), fetchImpl);
   const summary = JSON.parse(result.summary);
   assert.equal(result.completed, true);
   assert.equal(summary.healthy, false);
   assert.ok(summary.checks.some(item => item.name === "site_news" && item.ok === false && item.error_code === "health_probe_failed"));
   assert.ok(summary.checks.some(item => item.name === "platform_research_worker" && item.ok === false));
+  assert.equal(summary.diagnostic_task_id, "diagnostic-task-1");
+  assert.equal(summary.diagnostic_task_status, "pending");
+  assert.ok(requested.some(item => item.url.endsWith("/rpc/enqueue_agent_operation_task")));
   assert.doesNotMatch(result.summary, /private upstream response text|not available|test-only-secret/);
 });
 
