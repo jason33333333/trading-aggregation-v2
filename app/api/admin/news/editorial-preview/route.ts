@@ -42,8 +42,8 @@ export async function POST(request: NextRequest) {
       .select("id,title,summary,canonical_url,source_name_snapshot,source_website_url_snapshot,published_at,fetched_at,status")
       .eq("id", newsId).maybeSingle();
     if (error || !item) return NextResponse.json({ error: "找不到这条新闻。" }, { status: 404 });
-    if (!["pending", "filtered"].includes(item.status)) {
-      return NextResponse.json({ error: "仅可为待处理或已过滤资讯生成预览。" }, { status: 409 });
+    if (!["pending", "filtered", "approved"].includes(item.status)) {
+      return NextResponse.json({ error: "仅可为待处理、已过滤或已审核资讯生成预览。" }, { status: 409 });
     }
 
     const { env } = await getCloudflareContext({ async: true });

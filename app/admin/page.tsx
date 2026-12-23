@@ -88,6 +88,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <a className="admin-console-card" href="/admin/batch-workspace"><span className="admin-console-icon">▦</span><span><b>AI 批量资料整理</b><small>批量上传、关键点提取与协作编辑</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/copilot"><span className="admin-console-icon">✦</span><span><b>AI 协作工作台</b><small>网站质量报告与改进任务</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/news"><span className="admin-console-icon">◉</span><span><b>资讯审核</b><small>新闻筛选、风险评分与人工复核</small></span><i>↗</i></a>
+        <a className="admin-console-card" href="/admin/news/editorial"><span className="admin-console-icon">文</span><span><b>已发布新闻双语编辑</b><small>为已审核新闻生成中英草稿并留档，人工核验后方可发布</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/news-comments"><span className="admin-console-icon">▤</span><span><b>评论审核</b><small>会员评论队列与发布管理</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/platform-reviews"><span className="admin-console-icon">★</span><span><b>平台用户评价审核</b><small>邮箱验证用户提交的评价，审核通过后才公开</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/reports"><span className="admin-console-icon">⚑</span><span><b>内容举报处理</b><small>处理会员对帖子、评论、平台和评价的举报</small></span><i>↗</i></a>
