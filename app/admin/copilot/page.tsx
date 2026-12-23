@@ -54,7 +54,7 @@ export default async function AdminCopilotPage() {
         ))}
       </section>
       <OperationsStatusPanel />
-      <AgentOperationApprovalPanel />
+      {profile.role === "admin" && <AgentOperationApprovalPanel />}
       <CopilotTaskCenter />
       <CopilotReviewPanel />
       <h2>本轮改进任务</h2>
