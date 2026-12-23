@@ -102,11 +102,11 @@ export function shouldAttemptCandidatePage(attemptedPages, maxPages = MAX_PAGES)
   return attempted < limit - 1;
 }
 export function getAiExtractionStatus({aiAvailable=true,aiError=false,platformResults=[],regulatorResults=[]}={}) {
+  if(aiError)return "partial";
   // No platform or regulator work means the AI extractor was not invoked.
   // Keep this distinct from an attempted extraction with insufficient context.
   if(!platformResults.length&&!regulatorResults.length)return "not_run";
   if(!aiAvailable)return "ai_binding_unavailable";
-  if(aiError)return "partial";
   const platformCompleted=platformResults.some(item=>item?.ai_extraction_status==="completed");
   const regulatorCompleted=regulatorResults.some(item=>item?.ai_status==="completed");
   return platformCompleted||regulatorCompleted?"completed":"insufficient_source_context";
