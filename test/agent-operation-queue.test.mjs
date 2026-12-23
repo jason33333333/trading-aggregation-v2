@@ -205,13 +205,26 @@ test("create_internal_task rejects recursive, high-risk, malformed and oversized
 test("claimed supported task completes through the lease-protected RPC", async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
-    calls.push({ url: String(url), body: init.body && JSON.parse(init.body) });
+    const target = String(url);
+    calls.push({ url: target, body: init.body && JSON.parse(init.body) });
+    if (target.includes("trading-aggregation-v2.bruno19353883732.workers.dev")
+      || target.includes("trading-aggregation-platform-profile-research.bruno19353883732.workers.dev")
+      || target.includes("trading-aggregation-agent-operation-queue.bruno19353883732.workers.dev")) {
+      if (target.endsWith("/health")) {
+        const research = target.includes("platform-profile-research");
+        return response(JSON.stringify(research
+          ? { ok: true, aiEnabled: true, databaseConfigured: true }
+          : { ok: true, worker: "agent-operation-queue", databaseConfigured: true }));
+      }
+      return response("<html>ok</html>");
+    }
     return response("true");
   };
   const result = await processClaimedTask({ id: "task-4", action: "read_health" }, env, "test-worker", fetchImpl);
   assert.equal(result.status, "completed");
-  assert.match(calls[0].url, /complete_agent_operation_task$/);
-  assert.equal(calls[0].body.p_task_id, "task-4");
+  const completion = calls.find(call => call.url.endsWith("/complete_agent_operation_task"));
+  assert.ok(completion);
+  assert.equal(completion.body.p_task_id, "task-4");
 });
 
 test("unsupported claimed task is marked failed via the controlled failure RPC", async () => {
