@@ -3,6 +3,16 @@
   "main": "workers/agent-operation-queue/index.mjs",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "services": [
+    {
+      "binding": "SITE",
+      "service": "trading-aggregation-v2"
+    },
+    {
+      "binding": "PLATFORM_RESEARCH",
+      "service": "trading-aggregation-platform-profile-research"
+    }
+  ],
   "triggers": {
     "crons": ["*/5 * * * *"]
   },
