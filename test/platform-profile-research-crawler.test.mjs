@@ -590,6 +590,13 @@ test("CySEC approved-domains adapter extracts supervised entities and their list
  assert.match(rows[2].evidence_quote,/listed in CySEC approved domains register/);
 });
 
+// Empty work queues must not be represented as failed or incomplete AI extraction.
+test("AI extraction status reports not_run when no platform or regulator work was attempted",async()=>{
+ const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.equal(getAiExtractionStatus({aiAvailable:true}),"not_run");
+ assert.equal(getAiExtractionStatus({aiAvailable:false}),"not_run");
+ assert.equal(getAiExtractionStatus({aiAvailable:true,platformResults:[],regulatorResults:[]}),"not_run");
+});
 test("AI extraction status includes completed generic regulator extraction",async()=>{
  const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.equal(getAiExtractionStatus({aiAvailable:true,regulatorResults:[{ai_status:"completed",candidates_added:1}]}),"completed");
@@ -600,7 +607,7 @@ test("deterministic regulatory adapters do not falsely claim AI extraction compl
 });
 test("AI extraction status reports missing binding and partial failures",async()=>{
  const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
- assert.equal(getAiExtractionStatus({aiAvailable:false}),"ai_binding_unavailable");
+ assert.equal(getAiExtractionStatus({aiAvailable:false,platformResults:[{ai_extraction_status:"not_run"}]}),"ai_binding_unavailable");
  assert.equal(getAiExtractionStatus({aiAvailable:true,aiError:true}),"partial");
 });
 test("CySEC approved-domains adapter rejects non-official URLs", async () => {
