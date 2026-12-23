@@ -398,3 +398,57 @@ test("create_internal_task can delegate only a validated bounded public-source r
   assert.deepEqual(request.body.p_payload, { country_code: "US", limit: 1 });
   assert.match(result.summary, /child-public-source-1/);
 });
+
+
+test("flag_for_human_review creates a bounded pending review flag through the audited RPC", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body) };
+    return response(JSON.stringify({ flag_id: "00000000-0000-0000-0000-000000000123", status: "pending", deduplicated: false }));
+  };
+  const result = await handleQueueTask({
+    id: "task-human-review-1", action: "flag_for_human_review", agent_key: "forum_agent",
+    target_type: "post", target_id: "post-123",
+    payload: {
+      idempotency_key: "forum:post:post-123:review1",
+      reason_code: "fraud_claim",
+      reason: "Potential fraud allegation requires administrator review.",
+      evidence_urls: ["https://www.example.gov/register"]
+    }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.match(request.url, /rpc\/create_agent_moderation_flag$/);
+  assert.equal(request.body.p_agent_key, "forum_agent");
+  assert.equal(request.body.p_target_type, "post");
+  assert.equal(request.body.p_target_id, "post-123");
+  assert.equal(request.body.p_reason_code, "fraud_claim");
+  assert.deepEqual(request.body.p_evidence_urls, ["https://www.example.gov/register"]);
+  assert.match(result.summary, /00000000-0000-0000-0000-000000000123/);
+  assert.doesNotMatch(result.summary, /Potential fraud|example.gov/);
+});
+
+test("flag_for_human_review rejects invalid targets, reasons, evidence and extra fields before RPC", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; throw new Error("must not call RPC"); };
+  const base = {
+    idempotency_key: "forum:flag:post-123",
+    reason_code: "evidence_check",
+    reason: "Please check this evidence.",
+    evidence_urls: ["https://example.com/evidence"]
+  };
+  const invalid = [
+    { target_type: "unknown", target_id: "post-123", payload: base },
+    { target_type: "post", target_id: "post-123", payload: { ...base, reason_code: "execute_sql" } },
+    { target_type: "post", target_id: "post-123", payload: { ...base, reason: "x" } },
+    { target_type: "post", target_id: "post-123", payload: { ...base, evidence_urls: ["http://example.com"] } },
+    { target_type: "post", target_id: "post-123", payload: { ...base, extra: true } },
+    { target_type: "post", target_id: "post-123", payload: { ...base, evidence_urls: Array(11).fill("https://example.com") } }
+  ];
+  for (const item of invalid) {
+    await assert.rejects(handleQueueTask({
+      id: "task-human-review-invalid", action: "flag_for_human_review", agent_key: "forum_agent",
+      target_type: item.target_type, target_id: item.target_id, payload: item.payload
+    }, env, fetchImpl), /flag_for_human_review/);
+  }
+  assert.equal(calls, 0);
+});
