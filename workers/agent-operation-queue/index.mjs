@@ -202,12 +202,60 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
   }
 
   if (task.action === "read_health") {
+    const checks = [
+      { name: "site_home", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/" },
+      { name: "site_platforms", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/platforms" },
+      { name: "site_news", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/news" },
+      { name: "site_academy", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/academy" },
+      { name: "site_charts", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/charts" },
+      { name: "platform_research_worker", url: "https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health", healthJson: "research" },
+      { name: "agent_queue_worker", url: "https://trading-aggregation-agent-operation-queue.bruno19353883732.workers.dev/health", healthJson: "queue" }
+    ];
+    const results = await Promise.all(checks.map(async check => {
+      const started = Date.now();
+      try {
+        const response = await fetchImpl(check.url, {
+          method: "GET",
+          redirect: "follow",
+          signal: AbortSignal.timeout(10000)
+        });
+        let bodyOk = true;
+        if (check.healthJson) {
+          let data;
+          try {
+            data = await response.json();
+          } catch {
+            data = null;
+          }
+          bodyOk = check.healthJson === "research"
+            ? data?.ok === true && data?.aiEnabled === true && data?.databaseConfigured === true
+            : data?.ok === true && data?.worker === "agent-operation-queue" && data?.databaseConfigured === true;
+        } else if (response.body && typeof response.body.cancel === "function") {
+          await response.body.cancel().catch(() => {});
+        }
+        return {
+          name: check.name,
+          ok: response.status >= 200 && response.status < 300 && bodyOk,
+          http_status: response.status,
+          duration_ms: Math.max(0, Date.now() - started)
+        };
+      } catch (error) {
+        return {
+          name: check.name,
+          ok: false,
+          http_status: null,
+          duration_ms: Math.max(0, Date.now() - started),
+          error_code: safeErrorCode(error?.name === "TimeoutError" ? "health_probe_timeout" : "health_probe_failed")
+        };
+      }
+    }));
     return {
       completed: true,
       summary: JSON.stringify({
         worker: "agent-operation-queue",
-        healthy: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY),
-        checked_at: new Date().toISOString()
+        healthy: results.every(result => result.ok),
+        checked_at: new Date().toISOString(),
+        checks: results
       })
     };
   }
