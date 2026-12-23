@@ -107,3 +107,41 @@ jobs:
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261222120000_publish_complete_six_stage_academy.sql
       - name: Verify all six courses and twelve lessons are published with bilingual-length Chinese content
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/academy-curriculum-assertions.sql
+
+  approved-news-editorial-migration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Locate PostgreSQL service container
+        shell: bash
+        run: |
+          set -euo pipefail
+          postgres_container_id="$(docker ps --filter 'ancestor=postgres:17' --format '{{.ID}}' | head -n1)"
+          if [ -z "$postgres_container_id" ]; then
+            echo "::error::PostgreSQL 17 service container was not found"
+            docker ps --format 'table {{.ID}}\t{{.Image}}\t{{.Names}}'
+            exit 1
+          fi
+          echo "POSTGRES_CONTAINER_ID=$postgres_container_id" >> "$GITHUB_ENV"
+      - name: Create minimal editorial function fixture
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/approved-news-editorial-bootstrap.sql
+      - name: Apply approved-news editorial migration
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223083000_allow_approved_news_editorial_drafts.sql
+      - name: Verify approved status support and preserved security-definer property
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/approved-news-editorial-assertions.sql
+      - name: Verify migration is idempotent
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223083000_allow_approved_news_editorial_drafts.sql
