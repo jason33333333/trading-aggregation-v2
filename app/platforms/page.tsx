@@ -28,13 +28,21 @@ export default async function Platforms() {
   let pendingCandidateCount=0;
   try {
     const db=await createClient();
-    const candidateCountResult=await db.from("platform_regulatory_discovery_candidates")
-      .select("*",{count:"exact",head:true}).eq("candidate_status","pending_review");
+    // These three reads are independent; run them concurrently so directory startup
+    // does not pay three sequential Supabase round trips.
+    const [candidateCountResult,licenseResult,publishedRowsResult]=await Promise.all([
+      db.from("platform_regulatory_discovery_candidates")
+        .select("*",{count:"exact",head:true}).eq("candidate_status","pending_review"),
+      db.from("platform_regulatory_records")
+        .select("platform_id,entity_name,jurisdiction,regulator_name,registration_number,authorization_scope,record_status,verification_status,register_url,checked_at")
+        .eq("record_status","active").in("verification_status",["verified","corroborated"]),
+      fetchAllRows<any>(()=>db.from("platforms")
+        .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,description_en,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,execution_notes_en,risk_records")
+        .eq("published",true).order("name"))
+    ]);
     if(candidateCountResult.error) console.error("Regulatory discovery candidate count query failed",candidateCountResult.error);
     else pendingCandidateCount=candidateCountResult.count??0;
-    const {data:eligibleLicenses,error:licenseError}=await db.from("platform_regulatory_records")
-      .select("platform_id,entity_name,jurisdiction,regulator_name,registration_number,authorization_scope,record_status,verification_status,register_url,checked_at")
-      .eq("record_status","active").in("verification_status",["verified","corroborated"]);
+    const {data:eligibleLicenses,error:licenseError}=licenseResult;
     if(licenseError) throw licenseError;
     // Only regulator-owned government register domains qualify for this public directory.
     // FINRA and other non-government industry bodies remain useful evidence but do not
@@ -51,9 +59,7 @@ export default async function Platforms() {
     // Active plus a relevant active investment-services permission. They may not
     // yet have a separately entered national-register row, so include only this
     // narrowly validated official snapshot fallback in the public directory.
-    const publishedRows=await fetchAllRows<any>(()=>db.from("platforms")
-      .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,description_en,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,execution_notes_en,risk_records")
-      .eq("published",true).order("name"));
+    const publishedRows=publishedRowsResult;
     for(const platform of publishedRows) {
       if(licenseMap.has(platform.id)) continue;
       const esmaSnapshot=getEsmaSnapshotRecord(platform);
