@@ -71,6 +71,28 @@ export function isOfficialHost(host, officialHost) {
   const h=rootHost(host), o=rootHost(officialHost);
   return h===o||h.endsWith("."+o);
 }
+
+// Restrict fallback entry points to HTTPS URLs on the platform's own domain
+// or its subdomains. External regulator links are handled by regulator adapters.
+export function getOfficialFallbackSourceUrls(sourceUrls, officialHost, limit = 4) {
+  const urls = [];
+  const seen = new Set();
+  const max = Math.max(0, Math.min(8, Math.floor(Number(limit) || 0)));
+  for (const raw of Array.isArray(sourceUrls) ? sourceUrls : []) {
+    if (urls.length >= max) break;
+    try {
+      const url = new URL(String(raw || ""));
+      if (!isPublicHttpsUrl(url.href) || url.username || url.password
+        || !isOfficialHost(url.hostname, officialHost)) continue;
+      url.hash = "";
+      const normalized = url.href;
+      if (seen.has(normalized)) continue;
+      seen.add(normalized);
+      urls.push(normalized);
+    } catch {}
+  }
+  return urls;
+}
 export function getHtmlByteLimit(host) {
   return isOfficialHost(host, "cysec.gov.cy") ? 5_000_000 : MAX_HTML_BYTES;
 }
@@ -393,11 +415,11 @@ export function normalizeRegulatoryLeads(platform,sources=[]) {
     let sourceKey="";
     if(/\bFCA\b|financial conduct authority/i.test(regulatorText))sourceKey="UK_FCA_REGISTER";
     else if(/\bFINRA\b|brokercheck/i.test(regulatorText))sourceKey="US_FINRA_BROKERCHECK";
-    else if(/\bNFA\b|\bCFTC\b|basicnet/i.test(regulatorText))sourceKey="US_NFA_BASIC";
+    else if(/\bNFA\b|basicnet/i.test(regulatorText))sourceKey="US_NFA_BASIC";
     else if(/\bASIC\b|australian securities/i.test(regulatorText))sourceKey="AU_ASIC_PRO_REGISTERS";
     else if(/\bMAS\b|monetary authority of singapore/i.test(regulatorText))sourceKey="SG_MAS_FID";
     else if(/\bCySEC\b|cyprus securities/i.test(regulatorText))sourceKey="CY_CYSEC_ENTITIES";
-    if(!sourceKey){
+    if(!sourceKey&&!regulatorText){
       const byJurisdiction=sources.filter(s=>s.jurisdiction===jurisdiction);
       if(byJurisdiction.length===1)sourceKey=byJurisdiction[0].source_key;
     }
@@ -480,14 +502,22 @@ async function researchRegulatoryCandidates(env,platform,pages,sources) {
 async function scanOne(env,platform,sources){
   const base=new URL(platform.website_url);
   if(!isPublicHttpsUrl(base.href))throw new Error("Platform website must be public HTTPS");
-  const home=await readHtml(base.href,base.hostname);
-  const queue=extractCandidatePages(home.html,home.url,base.hostname);
-  const queued=new Set(queue.map(x=>x.url)),seen=new Set([home.url]);
-  let captured=0,duplicates=0,failed=0,nonHtmlSkipped=0,partialPages=home.truncated?1:0,index=0,attemptedPages=0;
+  let home=null,homepageError="";
+  try { home=await readHtml(base.href,base.hostname); }
+  catch(error) { homepageError=String(error.message||error).slice(0,240); }
+  const queue=home?extractCandidatePages(home.html,home.url,base.hostname):[];
+  const queued=new Set(queue.map(x=>x.url)),seen=new Set(home?[home.url]:[]);
+  // Known official source URLs on the same platform domain are a safe fallback
+  // when the homepage is unavailable (for example, a 403 security challenge).
+  for(const url of getOfficialFallbackSourceUrls(platform.source_urls,base.hostname,MAX_PAGES)){
+    if(!queued.has(url)&&!seen.has(url)){queue.push({url,label:"Known official source URL"});queued.add(url);}
+  }
+  let captured=0,duplicates=0,failed=homepageError?1:0,nonHtmlSkipped=0,partialPages=home?.truncated?1:0,index=0,attemptedPages=0;
   const failedPageDetails=[],nonHtmlSkipDetails=[];
+  if(homepageError)failedPageDetails.push({url:base.href,label:"Official homepage",error:homepageError});
   // Do not ask the model to infer regulatory facts from a truncated page.
-  const aiPages=home.truncated?[]:[{url:home.url,title:"Official homepage",text:extractResearchText(home.html).slice(0,8000)}];
-  while(index<queue.length&&shouldAttemptCandidatePage(attemptedPages,MAX_PAGES)){
+  const aiPages=home&&!home.truncated?[{url:home.url,title:"Official homepage",text:extractResearchText(home.html).slice(0,8000)}]:[];
+  while(index<queue.length&&shouldAttemptCandidatePage(attemptedPages,home?MAX_PAGES:MAX_PAGES+1)){
     const candidate=queue[index++];
     attemptedPages++;
     try{
@@ -541,7 +571,7 @@ async function scanOne(env,platform,sources){
   let aiResult={added:0,status:"not_run",candidates_received:0};
   try { aiResult=await researchRegulatoryCandidates(env,platform,aiPages,sources); }
   catch(e) { aiResult={added:0,status:"ai_error",candidates_received:0,error:String(e.message||e).slice(0,240)}; console.warn("AI regulatory extraction failed",platform.name,String(e.message||e).slice(0,160)); }
-  return {platform:platform.name,pages_seen:seen.size,pages_attempted:attemptedPages,evidence_added:captured,duplicates,failed,partial_pages:partialPages,non_html_skipped:nonHtmlSkipped,non_html_skip_details:nonHtmlSkipDetails,failed_page_details:failedPageDetails,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
+  return {platform:platform.name,ok:!homepageError,...(homepageError?{error:homepageError}:{}),pages_seen:seen.size,pages_attempted:attemptedPages,evidence_added:captured,duplicates,failed,partial_pages:partialPages,non_html_skipped:nonHtmlSkipped,non_html_skip_details:nonHtmlSkipDetails,failed_page_details:failedPageDetails,regulatory_candidates_added:aiResult.added+structuredResult.added,structured_candidates_added:structuredResult.added,structured_candidate_duplicates:structuredResult.duplicates,structured_leads_found:structuredResult.leads,ai_extraction_status:aiResult.status,ai_candidates_received:aiResult.candidates_received||0,ai_error:aiResult.error||""};
 }
 // Generic MiFID investment-firm status alone does not establish a stockbroker category.
 export function shouldPublishDiscoveredPlatform(activities,{sourceKey="",evidenceQuote=""}={}){

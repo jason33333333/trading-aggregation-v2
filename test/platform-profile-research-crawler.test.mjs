@@ -53,6 +53,29 @@ test("only active ESMA MiFID entries with explicit active investment permissions
   }), false);
 });
 
+test("platform scan fallback URLs stay on the platform's official HTTPS domain", async () => {
+ const {getOfficialFallbackSourceUrls}=await import("../workers/platform-profile-research-crawler/index.mjs");
+ assert.deepEqual(getOfficialFallbackSourceUrls([
+  "https://www.coinbase.com/legal/licenses",
+  "https://investor.coinbase.com/files/report.pdf",
+  "https://sec.gov/Archives/edgar/data/example.htm",
+  "http://www.coinbase.com/about",
+  "https://evilcoinbase.com/legal",
+  "https://www.coinbase.com/legal/licenses#section",
+  "https://user:pass@www.coinbase.com/legal"
+ ],"www.coinbase.com",4),[
+  "https://www.coinbase.com/legal/licenses",
+  "https://investor.coinbase.com/files/report.pdf"
+ ]);
+ assert.deepEqual(getOfficialFallbackSourceUrls([
+  "https://cdn-main.plus500.com/en/tradingacademy/faq/regulators/islicencedorauthorisedandregulated",
+  "https://financialservices.plus500.com/about-us/"
+ ],"www.plus500.com",4),[
+  "https://cdn-main.plus500.com/en/tradingacademy/faq/regulators/islicencedorauthorisedandregulated",
+  "https://financialservices.plus500.com/about-us/"
+ ]);
+});
+
 test("official register requests accept HTML, PDF and JSON representations", () => {
   assert.match(OFFICIAL_HTML_ACCEPT_HEADER, /text\/html/);
   assert.match(OFFICIAL_HTML_ACCEPT_HEADER, /application\/pdf/);
@@ -257,6 +280,12 @@ test("structured legal entities become unverified regulator research leads witho
  assert.equal(leads[1].registration_number,"");
  assert.equal(leads[1].register_url,sources[1].registry_url);
 });
+test("CFTC-only entities are not incorrectly mapped to the NFA BASIC register",()=>{
+ const platform={legal_entities:[{legal_name:"Coinbase Derivatives, LLC",jurisdiction:"United States",regulator:"Commodity Futures Trading Commission (CFTC)",licence_scope:"Designated Contract Market (DCM)"}],regulators:[]};
+ const sources=[{source_key:"US_NFA_BASIC",regulator_name:"美国全国期货协会",jurisdiction:"美国",registry_url:"https://www.nfa.futures.org/BasicNet/"}];
+ assert.deepEqual(normalizeRegulatoryLeads(platform,sources),[]);
+});
+
 test("structured regulatory leads ignore unsupported regulators instead of guessing",()=>{
  const platform={legal_entities:[{legal_name:"Example Denmark A/S",jurisdiction:"Denmark",regulator:"Danish FSA",licence_number:"1149"}],regulators:[]};
  const sources=[{source_key:"UK_FCA_REGISTER",regulator_name:"英国金融行为监管局",jurisdiction:"英国",registry_url:"https://www.fca.org.uk/firms/financial-services-register"}];
