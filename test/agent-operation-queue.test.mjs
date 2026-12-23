@@ -452,3 +452,74 @@ test("flag_for_human_review rejects invalid targets, reasons, evidence and extra
   }
   assert.equal(calls, 0);
 });
+
+
+test("draft_user_reply persists a bounded staff-only draft and never sends or publishes it", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body) };
+    return response(JSON.stringify({ draft_id: "00000000-0000-0000-0000-000000000456", status: "pending", deduplicated: false }));
+  };
+  const result = await handleQueueTask({
+    id: "task-reply-draft-1", action: "draft_user_reply", agent_key: "forum_agent",
+    target_type: "post", target_id: "post-123",
+    payload: {
+      idempotency_key: "forum:reply:post-123:001",
+      draft_body: "感谢反馈。我们会核对相关材料，并在有可靠证据后更新。",
+      language: "zh-CN"
+    }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.match(request.url, /rpc\/create_agent_reply_draft$/);
+  assert.equal(request.body.p_agent_key, "forum_agent");
+  assert.equal(request.body.p_target_type, "post");
+  assert.equal(request.body.p_target_id, "post-123");
+  assert.equal(request.body.p_language, "zh-CN");
+  assert.match(result.summary, /"delivery":"not_sent"/);
+  assert.doesNotMatch(result.summary, /感谢反馈/);
+  assert.equal(request.url.includes("send"), false);
+});
+
+test("draft_user_reply rejects invalid target, language, body, and extra fields before RPC", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; throw new Error("must not call RPC"); };
+  const base = { idempotency_key: "forum:reply:comment-1", draft_body: "A carefully reviewed draft." };
+  const invalid = [
+    { target_type: "platform", target_id: "p-1", payload: base },
+    { target_type: "comment", target_id: "comment-1", payload: { ...base, language: "xx" } },
+    { target_type: "comment", target_id: "comment-1", payload: { ...base, draft_body: " " } },
+    { target_type: "comment", target_id: "comment-1", payload: { ...base, draft_body: "x".repeat(6001) } },
+    { target_type: "comment", target_id: "comment-1", payload: { ...base, send_now: true } }
+  ];
+  for (const item of invalid) {
+    await assert.rejects(handleQueueTask({
+      id: "task-reply-draft-invalid", action: "draft_user_reply", agent_key: "forum_agent",
+      target_type: item.target_type, target_id: item.target_id, payload: item.payload
+    }, env, fetchImpl), /draft_user_reply/);
+  }
+  assert.equal(calls, 0);
+});
+
+test("create_internal_task can delegate only a validated reply draft and cannot delegate sending", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body) };
+    return response(JSON.stringify({ task_id: "child-reply-draft-1", status: "pending", requires_approval: false, deduplicated: false }));
+  };
+  const result = await handleQueueTask({
+    id: "parent-reply-draft-1", action: "create_internal_task", agent_key: "forum_agent",
+    payload: {
+      idempotency_key: "forum:reply:child:001",
+      action: "draft_user_reply",
+      target_type: "comment",
+      target_id: "comment-123",
+      payload: { idempotency_key: "forum:reply:comment-123", draft_body: "We are reviewing the evidence.", language: "en" }
+    }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.equal(request.body.p_action, "draft_user_reply");
+  assert.equal(request.body.p_risk_level, "low");
+  assert.equal(request.body.p_target_type, "comment");
+  assert.equal(request.body.p_target_id, "comment-123");
+  assert.match(result.summary, /child-reply-draft-1/);
+});
