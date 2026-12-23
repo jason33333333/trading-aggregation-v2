@@ -307,3 +307,94 @@ test("queue cycle claims a bounded batch and completes each claimed task", async
   assert.equal(calls[0].body.p_limit, 2);
   assert.equal(calls[0].body.p_lease_seconds, 90);
 });
+
+
+test("read_public_source returns only bounded public metadata for active verified sources", async () => {
+  let requested;
+  const fetchImpl = async (url, init) => {
+    requested = { url: new URL(url), init };
+    return response(JSON.stringify([{
+      regulator_name: "Example Financial Regulator",
+      country_code: "GB",
+      registry_url: "https://register.example.gov/firm-search",
+      source_key: "INTERNAL_SOURCE_KEY",
+      source_status: "active",
+      official_domain_verified: true,
+      last_scan_error: "private internal diagnostic",
+      adapter_cursor: 12345
+    }]));
+  };
+  const result = await handleQueueTask({
+    id: "task-public-source-1",
+    action: "read_public_source",
+    payload: { country_code: "GB", limit: 2 }
+  }, env, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(result.completed, true);
+  assert.equal(requested.init.method || "GET", "GET");
+  assert.equal(requested.url.pathname, "/rest/v1/platform_regulatory_sources");
+  assert.equal(requested.url.searchParams.get("source_status"), "eq.active");
+  assert.equal(requested.url.searchParams.get("official_domain_verified"), "eq.true");
+  assert.equal(requested.url.searchParams.get("country_code"), "eq.GB");
+  assert.equal(requested.url.searchParams.get("limit"), "2");
+  assert.equal(requested.url.searchParams.get("select"), "regulator_name,country_code,registry_url");
+  assert.equal(requested.url.searchParams.get("order"), "country_code.asc,regulator_name.asc");
+  assert.deepEqual(summary, {
+    count: 1,
+    sources: [{
+      regulator: "Example Financial Regulator",
+      country: "GB",
+      url: "https://register.example.gov/firm-search"
+    }]
+  });
+  assert.doesNotMatch(result.summary, /INTERNAL_SOURCE_KEY|private internal diagnostic|adapter_cursor|source_status/);
+  assert.doesNotMatch(result.summary, /test-only-secret/);
+});
+
+test("read_public_source rejects arbitrary filters, invalid countries and unbounded limits before network access", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; throw new Error("must not fetch"); };
+  for (const payload of [
+    { registry_url: "https://attacker.example/" },
+    { country_code: "gb" },
+    { country_code: "GB;select=*" },
+    { limit: 3 },
+    { limit: 0 }
+  ]) {
+    await assert.rejects(
+      handleQueueTask({ id: "task-public-source-invalid", action: "read_public_source", payload }, env, fetchImpl),
+      /read_public_source/
+    );
+  }
+  assert.equal(calls, 0);
+});
+
+test("create_internal_task can delegate only a validated bounded public-source read", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body) };
+    return response(JSON.stringify({
+      task_id: "child-public-source-1",
+      status: "pending",
+      requires_approval: false,
+      deduplicated: false
+    }));
+  };
+  const result = await handleQueueTask({
+    id: "parent-public-source-1",
+    action: "create_internal_task",
+    agent_key: "quality_audit",
+    payload: {
+      idempotency_key: "audit:public-source:001",
+      action: "read_public_source",
+      target_type: "regulator_source_directory",
+      payload: { country_code: "US", limit: 1 }
+    }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.match(request.url, /rpc\/enqueue_agent_operation_task$/);
+  assert.equal(request.body.p_action, "read_public_source");
+  assert.equal(request.body.p_risk_level, "low");
+  assert.deepEqual(request.body.p_payload, { country_code: "US", limit: 1 });
+  assert.match(result.summary, /child-public-source-1/);
+});
