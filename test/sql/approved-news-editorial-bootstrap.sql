@@ -30,7 +30,7 @@ begin
   where id = p_news_item_id
   for update;
 
-  IF NOT FOUND OR v_news_status NOT IN ('pending', 'filtered') THEN
+  IF NOT FOUND OR v_news_status NOT IN ('pending','filtered') THEN
     raise exception 'Only pending or filtered news items can receive drafts';
   end if;
 
