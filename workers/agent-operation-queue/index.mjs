@@ -3,7 +3,7 @@ import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
 const MAX_SUMMARY_LENGTH = 1000;
-const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "flag_for_human_review", "create_internal_task"]);
+const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "read_public_source", "flag_for_human_review", "draft_user_reply", "create_internal_task"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
@@ -236,6 +236,53 @@ async function flagForHumanReview(task, env, fetchImpl) {
   };
 }
 
+
+function parseUserReplyDraftPayload(task) {
+  const input = task.payload && typeof task.payload === "object" && !Array.isArray(task.payload) ? task.payload : {};
+  const allowed = new Set(["idempotency_key", "draft_body", "language"]);
+  if (Object.keys(input).some(key => !allowed.has(key))) throw new Error("draft_user_reply payload contains unsupported fields");
+  if (typeof input.idempotency_key !== "string" || !/^[a-zA-Z0-9:_-]{8,180}$/.test(input.idempotency_key)) {
+    throw new Error("draft_user_reply idempotency_key is invalid");
+  }
+  if (!["post", "comment", "news_comment"].includes(task.target_type)) {
+    throw new Error("draft_user_reply target_type is not permitted");
+  }
+  if (typeof task.target_id !== "string" || !/^[a-zA-Z0-9:_-]{1,180}$/.test(task.target_id)) {
+    throw new Error("draft_user_reply target_id is invalid");
+  }
+  if (typeof input.draft_body !== "string" || input.draft_body.trim().length < 2 || input.draft_body.length > 6000) {
+    throw new Error("draft_user_reply draft_body must contain 2 to 6000 characters");
+  }
+  const language = input.language === undefined ? "zh-CN" : input.language;
+  if (!["zh-CN", "en"].includes(language)) throw new Error("draft_user_reply language is invalid");
+  if (typeof task.agent_key !== "string" || !/^[a-z][a-z0-9_-]{1,79}$/.test(task.agent_key)) {
+    throw new Error("draft_user_reply agent identity is invalid");
+  }
+  return { idempotencyKey: input.idempotency_key, agentKey: task.agent_key,
+    targetType: task.target_type, targetId: task.target_id,
+    draftBody: input.draft_body.trim(), language };
+}
+
+async function draftUserReply(task, env, fetchImpl) {
+  const draft = parseUserReplyDraftPayload(task);
+  const result = await rpc(env, "create_agent_reply_draft", {
+    p_idempotency_key: draft.idempotencyKey,
+    p_agent_key: draft.agentKey,
+    p_target_type: draft.targetType,
+    p_target_id: draft.targetId,
+    p_draft_body: draft.draftBody,
+    p_language: draft.language
+  }, fetchImpl);
+  if (!result || typeof result !== "object" || typeof result.draft_id !== "string" || typeof result.status !== "string") {
+    throw new Error("User reply draft RPC returned an invalid response");
+  }
+  return { completed: true, summary: JSON.stringify({
+    draft_id: result.draft_id, status: result.status,
+    deduplicated: result.deduplicated === true, target_type: draft.targetType,
+    delivery: "not_sent"
+  }) };
+}
+
 function parseInternalTaskPayload(payload, parentAgentKey) {
   const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
   const allowed = new Set(["idempotency_key", "action", "target_type", "target_id", "payload"]);
@@ -246,7 +293,7 @@ function parseInternalTaskPayload(payload, parentAgentKey) {
     || !/^[a-zA-Z0-9:_-]{8,180}$/.test(input.idempotency_key)) {
     throw new Error("create_internal_task idempotency_key is invalid");
   }
-  if (!["read_health", "read_queue", "read_logs", "read_public_source"].includes(input.action)) {
+  if (!["read_health", "read_queue", "read_logs", "read_public_source", "draft_user_reply"].includes(input.action)) {
     throw new Error("create_internal_task child action is not permitted");
   }
   const targetType = input.target_type === undefined ? null : input.target_type;
