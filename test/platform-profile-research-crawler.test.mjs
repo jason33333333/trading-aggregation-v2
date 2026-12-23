@@ -590,6 +590,7 @@ test("CySEC approved-domains adapter extracts supervised entities and their list
  assert.match(rows[2].evidence_quote,/listed in CySEC approved domains register/);
 });
 
+// Empty work queues must not be represented as failed or incomplete AI extraction.
 test("AI extraction status reports not_run when no platform or regulator work was attempted",async()=>{
  const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.equal(getAiExtractionStatus({aiAvailable:true}),"not_run");
