@@ -59,7 +59,7 @@ jobs:
           TEST_LOG=/tmp/ai-audit-tests.log
           TEST_FAILED=0
           run_check() {
-            echo -e "\\n===== $* =====" | tee -a "$LOG"
+            echo -e "\n===== $* =====" | tee -a "$LOG"
             if [ "$1" = "node" ] && [ "$2" = "--test" ]; then
               "$@" > "$TEST_LOG" 2>&1
               code=$?
@@ -252,17 +252,17 @@ jobs:
           test -n "$SUPABASE_URL"
           test -n "$SUPABASE_SERVICE_ROLE_KEY"
           case "$SUPABASE_URL" in https://*) ;; *) echo "Supabase URL must use HTTPS"; exit 1 ;; esac
-          body="$(jq -n \\
-            --arg key "ai-quality-audit:${GITHUB_RUN_ID}:read-logs" \\
-            --arg target "${GITHUB_RUN_ID}" \\
+          body="$(jq -n \
+            --arg key "ai-quality-audit:${GITHUB_RUN_ID}:read-logs" \
+            --arg target "${GITHUB_RUN_ID}" \
             '{p_idempotency_key:$key,p_agent_key:"quality_audit",p_action:"read_logs",p_target_type:"github_workflow",p_target_id:$target,p_risk_level:"low",p_payload:{limit:30,since_minutes:60,module:""}}')"
           response_file="$(mktemp)"
-          http_code="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' --max-time 20 \\
-            -X POST "$SUPABASE_URL/rest/v1/rpc/enqueue_agent_operation_task" \\
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \\
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \\
-            -H "Content-Type: application/json" \\
-            -H "Prefer: return=representation" \\
+          http_code="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' --max-time 20 \
+            -X POST "$SUPABASE_URL/rest/v1/rpc/enqueue_agent_operation_task" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: return=representation" \
             --data "$body")"
           if [[ "$http_code" != "200" ]]; then
             echo "Read-only diagnostic task enqueue failed with HTTP $http_code"
