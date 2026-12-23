@@ -10,6 +10,15 @@ function safeErrorCode(value) {
   return /^[a-z][a-z0-9_-]{1,79}$/.test(code) ? code : "agent_task_failed";
 }
 
+function queueHealthStatus(env) {
+  return {
+    ok: true,
+    worker: "agent-operation-queue",
+    databaseConfigured: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY),
+    supportedActions: [...SUPPORTED_ACTIONS]
+  };
+}
+
 function supabaseUrl(env, path) {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error("Missing Supabase service configuration");
@@ -202,23 +211,47 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
   }
 
   if (task.action === "read_health") {
+    // Workers on the same Cloudflare account cannot reliably call each other's
+    // workers.dev URLs with global fetch. Use account-local Service Bindings.
     const checks = [
-      { name: "site_home", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/" },
-      { name: "site_platforms", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/platforms" },
-      { name: "site_news", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/news" },
-      { name: "site_academy", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/academy" },
-      { name: "site_charts", url: "https://trading-aggregation-v2.bruno19353883732.workers.dev/charts" },
-      { name: "platform_research_worker", url: "https://trading-aggregation-platform-profile-research.bruno19353883732.workers.dev/health", healthJson: "research" },
-      { name: "agent_queue_worker", url: "https://trading-aggregation-agent-operation-queue.bruno19353883732.workers.dev/health", healthJson: "queue" }
+      { name: "site_home", binding: "SITE", url: "https://trading-aggregation-v2.internal/" },
+      { name: "site_platforms", binding: "SITE", url: "https://trading-aggregation-v2.internal/platforms" },
+      { name: "site_news", binding: "SITE", url: "https://trading-aggregation-v2.internal/news" },
+      { name: "site_academy", binding: "SITE", url: "https://trading-aggregation-v2.internal/academy" },
+      { name: "site_charts", binding: "SITE", url: "https://trading-aggregation-v2.internal/charts" },
+      { name: "platform_research_worker", binding: "PLATFORM_RESEARCH", url: "https://trading-aggregation-platform-profile-research.internal/health", healthJson: "research" },
+      // This handler is running inside the queue Worker; check its own runtime
+      // directly rather than making a forbidden self-request to its workers.dev URL.
+      { name: "agent_queue_worker", selfRuntime: true, healthJson: "queue" }
     ];
     const results = await Promise.all(checks.map(async check => {
       const started = Date.now();
       try {
-        const response = await fetchImpl(check.url, {
+        if (check.selfRuntime) {
+          const data = queueHealthStatus(env);
+          const bodyOk = data.ok === true
+            && data.worker === "agent-operation-queue"
+            && data.databaseConfigured === true;
+          return {
+            name: check.name,
+            ok: bodyOk,
+            http_status: 200,
+            duration_ms: Math.max(0, Date.now() - started),
+            source: "local_runtime"
+          };
+        }
+
+        const binding = env[check.binding];
+        if (!binding || typeof binding.fetch !== "function") {
+          const error = new Error("Required health probe Service Binding is unavailable");
+          error.code = "health_probe_service_binding_missing";
+          throw error;
+        }
+        const response = await binding.fetch(new Request(check.url, {
           method: "GET",
           redirect: "follow",
           signal: AbortSignal.timeout(10000)
-        });
+        }));
         let bodyOk = true;
         if (check.healthJson) {
           let data;
@@ -245,7 +278,7 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
           ok: false,
           http_status: null,
           duration_ms: Math.max(0, Date.now() - started),
-          error_code: safeErrorCode(error?.name === "TimeoutError" ? "health_probe_timeout" : "health_probe_failed")
+          error_code: safeErrorCode(error?.code || (error?.name === "TimeoutError" ? "health_probe_timeout" : "health_probe_failed"))
         };
       }
     }));
@@ -360,12 +393,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
-      return Response.json({
-        ok: true,
-        worker: "agent-operation-queue",
-        databaseConfigured: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY),
-        supportedActions: [...SUPPORTED_ACTIONS]
-      });
+      return Response.json(queueHealthStatus(env));
     }
     if (url.pathname === "/run" && request.method === "POST") {
       const supplied = request.headers.get("x-queue-trigger-secret")
