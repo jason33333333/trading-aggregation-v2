@@ -48,7 +48,6 @@ export function AgentOperationApprovalPanel() {
   const [notice, setNotice] = useState("");
 
   const refresh = useCallback(async () => {
-    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -61,7 +60,7 @@ export function AgentOperationApprovalPanel() {
     } finally {
       setBusy(false);
     }
-  }, [busy]);
+  }, []);
 
   async function transition(taskId: string, action: "approve" | "cancel") {
     if (working) return;
