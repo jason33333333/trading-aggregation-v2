@@ -10,18 +10,20 @@ for (const path of paths) {
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
+      const requestStartedAt = performance.now();
       const response = await fetch(url, {
         redirect: "follow",
         signal: AbortSignal.timeout(timeoutMs),
         headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
       });
       const body = await response.text();
+      const durationMs = Math.round(performance.now() - requestStartedAt);
       if (!response.ok) {
         lastError = `HTTP ${response.status}`;
       } else if (body.length < 100) {
         lastError = `response body unexpectedly small (${body.length} bytes)`;
       } else {
-        console.log(`PASS ${path} -> HTTP ${response.status}; ${body.length} bytes`);
+        console.log(`PASS ${path} -> HTTP ${response.status}; ${body.length} bytes; duration_ms=${durationMs}`);
         passed = true;
         break;
       }
