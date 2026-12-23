@@ -5,8 +5,8 @@ begin;
 do $$
 declare
   v_definition text;
-  v_old_guard text := 'v_news_status NOT IN (''pending'',''filtered'')';
-  v_new_guard text := 'v_news_status NOT IN (''pending'',''filtered'',''approved'')';
+  v_old_guard text := 'v_news_status NOT IN (''pending'', ''filtered'')';
+  v_new_guard text := 'v_news_status NOT IN (''pending'', ''filtered'', ''approved'')';
 begin
   select pg_get_functiondef(
     'private.save_news_editorial_draft(uuid,jsonb,jsonb,text,jsonb,jsonb,boolean,text,text,text,jsonb)'::regprocedure
