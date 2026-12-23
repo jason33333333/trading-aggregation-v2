@@ -606,7 +606,7 @@ test("deterministic regulatory adapters do not falsely claim AI extraction compl
 });
 test("AI extraction status reports missing binding and partial failures",async()=>{
  const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
- assert.equal(getAiExtractionStatus({aiAvailable:false}),"ai_binding_unavailable");
+ assert.equal(getAiExtractionStatus({aiAvailable:false,platformResults:[{ai_extraction_status:"not_run"}]}),"ai_binding_unavailable");
  assert.equal(getAiExtractionStatus({aiAvailable:true,aiError:true}),"partial");
 });
 test("CySEC approved-domains adapter rejects non-official URLs", async () => {
