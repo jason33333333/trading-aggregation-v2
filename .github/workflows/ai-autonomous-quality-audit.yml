@@ -59,7 +59,7 @@ jobs:
           TEST_LOG=/tmp/ai-audit-tests.log
           TEST_FAILED=0
           run_check() {
-            echo -e "\n===== $* =====" | tee -a "$LOG"
+            echo -e "\\n===== $* =====" | tee -a "$LOG"
             if [ "$1" = "node" ] && [ "$2" = "--test" ]; then
               "$@" > "$TEST_LOG" 2>&1
               code=$?
