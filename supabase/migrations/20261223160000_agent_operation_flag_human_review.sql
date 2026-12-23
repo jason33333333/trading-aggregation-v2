@@ -143,7 +143,7 @@ BEGIN
     RAISE EXCEPTION USING errcode='22023', message='Flag is not awaiting human review';
   END IF;
   INSERT INTO public.moderation_actions (moderator_id, target_type, target_id, action, reason)
-  VALUES (v_actor, 'agent_flag', v_flag.id::text, 'resolve_report', left(coalesce(p_resolution_note,''),2000));
+  VALUES (v_actor, 'agent_flag', v_flag.id, 'resolve_report', left(coalesce(p_resolution_note,''),2000));
   INSERT INTO public.audit_events (
     event_type, actor_id, actor_type, module, action, target_type, target_id, status, environment, metadata
   ) VALUES (
