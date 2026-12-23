@@ -73,6 +73,8 @@ jobs:
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223110000_agent_risk_tiered_approval.sql
       - name: Apply bounded public source reader registration migration to ephemeral PostgreSQL
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223143000_agent_operation_read_public_source_handler.sql
+      - name: Apply Agent human review handoff migration to ephemeral PostgreSQL
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223160000_agent_operation_flag_human_review.sql
       - name: Verify queue approval, worker lease, RLS and audit behavior
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-task-queue-assertions.sql
 
