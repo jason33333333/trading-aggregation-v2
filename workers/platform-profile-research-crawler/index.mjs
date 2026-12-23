@@ -86,6 +86,24 @@ export function getAiExtractionStatus({aiAvailable=true,aiError=false,platformRe
   const regulatorCompleted=regulatorResults.some(item=>item?.ai_status==="completed");
   return platformCompleted||regulatorCompleted?"completed":"insufficient_source_context";
 }
+export function classifyPlatformScanError(error) {
+  const raw=String(error?.message||error||"").replace(/\s+/g," ").trim();
+  if(!raw)return {code:"none",summary:""};
+  let code="other";
+  if(/\bHTTP\s*403\b|access denied|security challenge|just a moment/i.test(raw))code="http_403";
+  else if(/\bHTTP\s*429\b|rate.?limit|too many requests/i.test(raw))code="http_429";
+  else if(/\bHTTP\s*5\d\d\b|upstream|bad gateway|service unavailable/i.test(raw))code="http_5xx";
+  else if(/\bHTTP\s*[45]\d\d\b/i.test(raw))code="http_4xx";
+  else if(/timed? ?out|timeout|aborted/i.test(raw))code="timeout";
+  else if(/ENOTFOUND|EAI_AGAIN|name resolution|DNS/i.test(raw))code="dns";
+  else if(/certificate|TLS|SSL/i.test(raw))code="tls";
+  else if(/fetch failed|network|connection reset|ECONN/i.test(raw))code="network";
+  const summary=raw
+    .replace(/https?:\/\/[^\s"'<>]+/gi,value=>{try{const u=new URL(value);return u.origin+u.pathname;}catch{return "[URL]";}})
+    .replace(/(authorization|token|api[_-]?key|password)=([^\s&]+)/gi,"$1=[redacted]")
+    .slice(0,240);
+  return {code,summary};
+}
 export function getPlatformScanBatchSize(platformsDue,runsPerDay=PLATFORM_RUNS_PER_DAY,maxBatch=MAX_PLATFORM_SCAN_BATCH) {
   const due=Math.max(0,Math.floor(Number(platformsDue)||0));
   if(!due)return 0;
@@ -2073,10 +2091,12 @@ async function run(env, progress = async () => false){
         results[index]=result;
         if(stateAvailable) try {
           const now=new Date().toISOString();
+          const diagnostic=classifyPlatformScanError(result.error||result.failed_page_details?.[0]?.error||"");
           await db(env,"platform_profile_research_state?on_conflict=platform_id",{method:"POST",prefer:"resolution=merge-duplicates,return=minimal",body:{
             platform_id:p.id,last_scanned_at:now,last_status:result.ok?(result.failed||result.partial_pages?"partial":"succeeded"):"failed",
             last_pages_seen:result.pages_seen||0,last_evidence_added:result.evidence_added||0,
-            last_duplicates:result.duplicates||0,last_failed_pages:result.failed||0,updated_at:now
+            last_duplicates:result.duplicates||0,last_failed_pages:result.failed||0,
+            last_error_code:diagnostic.code,last_error_summary:diagnostic.summary,updated_at:now
           }});
         } catch(e) { console.error("could not update platform scan rotation state",p.name,String(e.message||e).slice(0,160)); }
       }

@@ -2,7 +2,7 @@ import test from "node:test";
 import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray, parseAfmInvestmentFirmsXml, shouldScanRegulatorSourceInWorker } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
-import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse } from "../workers/platform-profile-research-crawler/index.mjs";
+import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse, classifyPlatformScanError } from "../workers/platform-profile-research-crawler/index.mjs";
 
 test("MAS FID parser extracts only official capital-markets securities licensee candidates", () => {
   const html = `
@@ -908,4 +908,16 @@ test("REGAFI upstream diagnostics expose bounded errors without leaking the API 
   const serverError = formatRegafiApiHttpError(500, "  upstream   unavailable  ");
   assert.match(serverError, /upstream unavailable/);
   assert.doesNotMatch(serverError, /configure REGAFI_API_KEY/);
+});
+
+test("platform scan failures are classified and summaries are safely bounded",()=>{
+  assert.deepEqual(classifyPlatformScanError("HTTP 403: Just a moment..."),{code:"http_403",summary:"HTTP 403: Just a moment..."});
+  assert.equal(classifyPlatformScanError("HTTP 429: Too many requests").code,"http_429");
+  assert.equal(classifyPlatformScanError("request timed out after 8000ms").code,"timeout");
+  assert.equal(classifyPlatformScanError("getaddrinfo ENOTFOUND broker.example").code,"dns");
+  assert.equal(classifyPlatformScanError("").code,"none");
+  const safe=classifyPlatformScanError("Fetch failed https://example.com/path?token=secret");
+  assert.equal(safe.code,"network");
+  assert.equal(safe.summary,"Fetch failed https://example.com/path");
+  assert.ok(classifyPlatformScanError("x".repeat(400)).summary.length<=240);
 });
