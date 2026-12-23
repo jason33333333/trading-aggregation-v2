@@ -16,6 +16,19 @@ function response(body = "", status = 200, headers = {}) {
   return new Response(body, { status, headers });
 }
 
+function withHealthBindings(fetchImpl) {
+  const serviceFetch = request => fetchImpl(request.url, {
+    method: request.method,
+    redirect: request.redirect,
+    signal: request.signal
+  });
+  return {
+    ...env,
+    SITE: { fetch: serviceFetch },
+    PLATFORM_RESEARCH: { fetch: serviceFetch }
+  };
+}
+
 test("health action probes only the fixed production endpoints and reports each result", async () => {
   const requested = [];
   const fetchImpl = async (url, init) => {
@@ -28,17 +41,34 @@ test("health action probes only the fixed production endpoints and reports each 
     }
     return response("<html>ok</html>");
   };
-  const result = await handleQueueTask({ id: "task-1", action: "read_health" }, env, fetchImpl);
+  const result = await handleQueueTask({ id: "task-1", action: "read_health" }, withHealthBindings(fetchImpl), fetchImpl);
   const summary = JSON.parse(result.summary);
   assert.equal(result.completed, true);
   assert.equal(summary.healthy, true);
   assert.equal(summary.checks.length, 7);
-  assert.equal(requested.length, 7);
+  assert.equal(requested.length, 6);
   assert.ok(requested.every(item => item.init.method === "GET"));
   assert.ok(requested.every(item => item.init.redirect === "follow"));
   assert.ok(summary.checks.every(item => item.ok === true));
   assert.doesNotMatch(result.summary, /test-only-secret/);
   assert.ok(requested.every(item => !item.url.includes("example.supabase.co")));
+});
+
+
+test("health action fails closed when a required Service Binding is missing", async () => {
+  let calls = 0;
+  const result = await handleQueueTask(
+    { id: "task-health-missing-binding", action: "read_health" },
+    env,
+    async () => { calls++; throw new Error("global fetch must not be used for same-account Workers"); }
+  );
+  const summary = JSON.parse(result.summary);
+  assert.equal(result.completed, true);
+  assert.equal(summary.healthy, false);
+  assert.equal(calls, 0);
+  assert.ok(summary.checks.filter(check => check.name !== "agent_queue_worker")
+    .every(check => check.error_code === "health_probe_service_binding_missing"));
+  assert.ok(summary.checks.find(check => check.name === "agent_queue_worker").ok);
 });
 
 test("health action reports unhealthy endpoints without exposing response bodies", async () => {
@@ -52,7 +82,7 @@ test("health action reports unhealthy endpoints without exposing response bodies
     }
     return response("<html>not available</html>", 503);
   };
-  const result = await handleQueueTask({ id: "task-health-2", action: "read_health" }, env, fetchImpl);
+  const result = await handleQueueTask({ id: "task-health-2", action: "read_health" }, withHealthBindings(fetchImpl), fetchImpl);
   const summary = JSON.parse(result.summary);
   assert.equal(result.completed, true);
   assert.equal(summary.healthy, false);
@@ -207,9 +237,8 @@ test("claimed supported task completes through the lease-protected RPC", async (
   const fetchImpl = async (url, init) => {
     const target = String(url);
     calls.push({ url: target, body: init.body && JSON.parse(init.body) });
-    if (target.includes("trading-aggregation-v2.bruno19353883732.workers.dev")
-      || target.includes("trading-aggregation-platform-profile-research.bruno19353883732.workers.dev")
-      || target.includes("trading-aggregation-agent-operation-queue.bruno19353883732.workers.dev")) {
+    if (target.includes("trading-aggregation-v2.internal")
+      || target.includes("trading-aggregation-platform-profile-research.internal")) {
       if (target.endsWith("/health")) {
         const research = target.includes("platform-profile-research");
         return response(JSON.stringify(research
@@ -220,7 +249,7 @@ test("claimed supported task completes through the lease-protected RPC", async (
     }
     return response("true");
   };
-  const result = await processClaimedTask({ id: "task-4", action: "read_health" }, env, "test-worker", fetchImpl);
+  const result = await processClaimedTask({ id: "task-4", action: "read_health" }, withHealthBindings(fetchImpl), "test-worker", fetchImpl);
   assert.equal(result.status, "completed");
   const completion = calls.find(call => call.url.endsWith("/complete_agent_operation_task"));
   assert.ok(completion);
