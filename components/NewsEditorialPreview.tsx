@@ -16,6 +16,7 @@ function storageKey(newsId: string) {
 
 export function NewsEditorialPreview({ newsId, initialDraft = "", initialVersions = null }: { newsId: string; initialDraft?: string; initialVersions?: ServerVersions | null }) {
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [savedAt, setSavedAt] = useState("");
@@ -69,12 +70,40 @@ export function NewsEditorialPreview({ newsId, initialDraft = "", initialVersion
     }
   }
 
+  async function saveServer() {
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/news/editorial-save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newsId, draft }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "服务器保存失败。");
+      setServerVersions(payload.savedVersions as ServerVersions);
+      setServerSaveWarning("");
+      setHasLocalEdits(false);
+      const timestamp = String(payload.savedAt || new Date().toISOString());
+      setSavedAt(timestamp);
+      try {
+        window.localStorage.setItem(storageKey(newsId), JSON.stringify({ text: draft, savedAt: timestamp }));
+      } catch {
+        // The authoritative version is already stored on the server.
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "服务器保存失败。");
+      setServerSaveWarning("服务器保存未确认；当前修改仍只在本机，请下载或保存本机备份。");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function saveLocal() {
     try {
       const timestamp = new Date().toISOString();
       window.localStorage.setItem(storageKey(newsId), JSON.stringify({ text: draft, savedAt: timestamp }));
       setSavedAt(timestamp);
-      setHasLocalEdits(false);
       setError("");
     } catch {
       setError("本地保存失败；请复制或下载草稿备份。");
@@ -97,7 +126,7 @@ export function NewsEditorialPreview({ newsId, initialDraft = "", initialVersion
       setSavedAt("");
       setError("");
     } catch {
-      setError("无法清除本地草稿。");
+      setError("无法清除本机草稿。");
     }
   }
 
@@ -105,15 +134,15 @@ export function NewsEditorialPreview({ newsId, initialDraft = "", initialVersion
     <div className="notice" style={{ marginTop: "1rem" }}>
       <div className="actions">
         <strong>AI 双语编辑工作区</strong>
-        <button className="btn secondary" type="button" onClick={generate} disabled={loading}>
+        <button className="btn secondary" type="button" onClick={generate} disabled={loading || saving}>
           {loading ? "正在生成…" : "重新生成并保存服务器版本"}
         </button>
       </div>
-      <p className="muted">仅依据当前新闻记录的标题、摘要和来源信息生成初稿；每次生成会尝试保存为新的服务器版本，但不会发布。所有版本都必须人工核验。</p>
+      <p className="muted">仅依据当前新闻记录的标题、摘要和来源信息生成初稿；生成稿和人工修改稿均保存为服务器版本，但不会发布。所有版本都必须人工核验。</p>
       {error && <p role="alert">{error}</p>}
       {ready && draft && (
         <>
-          <label htmlFor={`news-draft-${newsId}`}>双语稿件预览（本机可编辑）</label>
+          <label htmlFor={`news-draft-${newsId}`}>双语稿件预览（可编辑）</label>
           <textarea
             id={`news-draft-${newsId}`}
             value={draft}
@@ -123,20 +152,23 @@ export function NewsEditorialPreview({ newsId, initialDraft = "", initialVersion
             style={{ width: "100%", fontFamily: "inherit", marginTop: ".5rem" }}
           />
           <div className="actions">
-            <button className="btn" type="button" onClick={saveLocal}>保存到本机</button>
+            <button className="btn" type="button" onClick={saveServer} disabled={saving || loading || !hasLocalEdits}>
+              {saving ? "正在保存到服务器…" : "保存人工修改到服务器"}
+            </button>
+            <button className="btn secondary" type="button" onClick={saveLocal}>保存本机备份</button>
             <button className="btn secondary" type="button" onClick={downloadDraft}>下载 Markdown</button>
             <button className="btn secondary" type="button" onClick={() => navigator.clipboard?.writeText(draft)}>复制全文</button>
-            <button className="btn secondary" type="button" onClick={clearLocal}>清除本机草稿</button>
+            <button className="btn secondary" type="button" onClick={clearLocal}>清除本机备份</button>
           </div>
           <p className="muted">
             {serverVersions
               ? `服务器草稿已保存：中文 v${serverVersions.zh?.revision ?? "?"} / English v${serverVersions.en?.revision ?? "?"}；状态：${serverVersions.fact_check_status ?? "needs_human_review"}；风险：${serverVersions.risk_level ?? "medium"}。`
               : serverSaveWarning || "当前尚无已确认的服务器保存版本。"}
           </p>
-          {hasLocalEdits && <p className="notice" role="status">当前文本有本机修改，尚未同步到服务器；请使用本机保存或下载备份。服务器保存版本仍是生成时的原始 AI 初稿。</p>}
+          {hasLocalEdits && <p className="notice" role="status">当前文本有未同步修改。保存到服务器后会生成新的双语版本记录；旧版本保留，且仍需人工核验。</p>}
           <p className="muted">
-            {savedAt ? `本机保存时间：${new Date(savedAt).toLocaleString()}` : "尚未保存本机草稿。"}
-            {" "}本机草稿仅保存在当前浏览器，不会同步给其他管理员；清除浏览器数据可能导致丢失。
+            {savedAt ? `最近本机备份 / 保存时间：${new Date(savedAt).toLocaleString()}` : "尚未创建本机备份。"}
+            {" "}本机备份仅保存在当前浏览器；服务器保存版本可供有权限的管理员查看。
           </p>
           <p><strong>编辑状态：AI 初稿 / 人工编辑中 / 待独立核验；不可直接视为事实已核实或自动发布。</strong></p>
         </>
