@@ -205,6 +205,8 @@ function parseInternalTaskPayload(payload, parentAgentKey) {
     if (Object.keys(childPayload).length !== 0) {
       throw new Error("create_internal_task read action does not accept payload fields");
     }
+  } else if (input.action === "read_public_source") {
+    parseReadPublicSourcePayload(childPayload);
   } else {
     parseReadLogsPayload(childPayload);
   }
