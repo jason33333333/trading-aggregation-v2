@@ -31,7 +31,7 @@ GRANT SELECT ON TABLE public.agent_moderation_flags TO authenticated;
 DROP POLICY IF EXISTS agent_moderation_flags_staff_select ON public.agent_moderation_flags;
 CREATE POLICY agent_moderation_flags_staff_select
   ON public.agent_moderation_flags FOR SELECT TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id=auth.uid() AND p.role='admin' AND p.account_status='active'));
+  USING (public.is_admin());
 
 CREATE OR REPLACE FUNCTION private.create_agent_moderation_flag(
   p_idempotency_key text, p_agent_key text, p_target_type text, p_target_id text,
@@ -126,7 +126,7 @@ DECLARE
   v_actor uuid := auth.uid();
   v_flag public.agent_moderation_flags%ROWTYPE;
 BEGIN
-  IF v_actor IS NULL OR NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id=v_actor AND p.role='admin' AND p.account_status='active') THEN
+  IF v_actor IS NULL OR NOT public.is_admin() THEN
     RAISE EXCEPTION USING errcode='42501', message='Only active staff may resolve agent review flags';
   END IF;
   IF p_decision IS NULL OR p_decision NOT IN ('resolved','dismissed')
