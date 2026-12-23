@@ -32,9 +32,11 @@ function dateLabel(value?: string | null) {
   return Number.isNaN(date.getTime()) ? "时间不可用" : date.toLocaleString("zh-CN");
 }
 
-function statusLabel(status: string) {
+function statusLabel(status: string, requiresApproval: boolean) {
   const labels: Record<string, string> = {
-    pending: "待执行", awaiting_approval: "待人工审批", approved: "已批准待执行",
+    pending: requiresApproval ? "待审批" : "AI 自动审批 · 待执行",
+    awaiting_approval: "待管理员人工审批",
+    approved: "管理员已批准 · 待执行",
     in_progress: "执行中", completed: "已完成", failed: "失败", cancelled: "已取消"
   };
   return labels[status] || status;
@@ -123,9 +125,10 @@ export function AgentOperationApprovalPanel() {
                 <article className="card" key={task.id}>
                   <div className="admin-heading">
                     <strong>{task.action}</strong>
-                    <span className="tag">{statusLabel(task.status)}</span>
+                    <span className="tag">{statusLabel(task.status, task.requires_approval)}</span>
                   </div>
                   <p><b>Agent：</b>{task.agent_key}　<b>风险：</b>{task.risk_level}</p>
+                  <p><b>审批方式：</b>{task.requires_approval ? "管理员人工审批" : "AI 自动审批（限白名单低风险操作）"}</p>
                   <p><b>策略判定：</b>{task.policy_reason}</p>
                   <p><b>目标：</b>{task.target_type || "—"} / {task.target_id || "—"}</p>
                   <p><b>尝试次数：</b>{task.attempt_count}/{task.max_attempts}　<b>可重试：</b>{task.retryable ? "是" : "否"}</p>
