@@ -117,7 +117,7 @@ jobs:
           done
 
           # Private admin APIs must reject anonymous callers; a 200 would be a security regression.
-          for api_route in /api/admin/copilot /api/admin/copilot/tasks /api/admin/copilot/operations; do
+          for api_route in /api/admin/copilot /api/admin/copilot/tasks /api/admin/copilot/operations /api/admin/copilot/agent-operations; do
             code="$(curl --location --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "https://trading-aggregation-v2.bruno19353883732.workers.dev$api_route" 2>>"$LOG")"
             if [[ "$code" == "401" || "$code" == "403" ]]; then
               echo "PASS: anonymous access to $api_route rejected with $code" | tee -a "$LOG"
@@ -238,6 +238,45 @@ jobs:
           gh pr create --base main --head "$branch" --title "AI 自动巡检修复：前端组件" --body "$PR_BODY"
           gh workflow run build.yml --ref "$branch"
 
+      - name: Enqueue bounded read-only diagnostics for the operation agent
+        id: enqueue_diagnostics
+        if: always() && steps.quality.outputs.status == '1'
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          test -n "$SUPABASE_URL"
+          test -n "$SUPABASE_SERVICE_ROLE_KEY"
+          case "$SUPABASE_URL" in https://*) ;; *) echo "Supabase URL must use HTTPS"; exit 1 ;; esac
+          body="$(jq -n \
+            --arg key "ai-quality-audit:${GITHUB_RUN_ID}:read-logs" \
+            --arg target "${GITHUB_RUN_ID}" \
+            '{p_idempotency_key:$key,p_agent_key:"quality_audit",p_action:"read_logs",p_target_type:"github_workflow",p_target_id:$target,p_risk_level:"low",p_payload:{limit:30,since_minutes:60,module:""}}')"
+          response_file="$(mktemp)"
+          http_code="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' --max-time 20 \
+            -X POST "$SUPABASE_URL/rest/v1/rpc/enqueue_agent_operation_task" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: return=representation" \
+            --data "$body")"
+          if [[ "$http_code" != "200" ]]; then
+            echo "Read-only diagnostic task enqueue failed with HTTP $http_code"
+            exit 1
+          fi
+          node - "$response_file" <<'NODE'
+          const fs = require("node:fs");
+          const data = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          if (!data || typeof data.task_id !== "string" || typeof data.status !== "string") {
+            throw new Error("Queue RPC returned an invalid task envelope");
+          }
+          console.log(JSON.stringify({task_id:data.task_id,status:data.status,requires_approval:data.requires_approval===true,deduplicated:data.deduplicated===true}));
+          NODE
+          rm -f "$response_file"
       - name: Record unresolved findings for the AI engineering desk
         if: always() && (steps.quality.outputs.status == '1' || steps.setup_node.outcome == 'failure') && (steps.repair.outputs.applied != 'true' || steps.verify.outcome != 'success' || steps.create_pr.outcome == 'failure')
         uses: actions/github-script@v7
