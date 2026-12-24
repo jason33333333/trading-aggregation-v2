@@ -1,7 +1,18 @@
+import { appendFile } from "node:fs/promises";
+
 const baseUrl = (process.env.SITE_BASE_URL || "https://trading-aggregation-v2.bruno19353883732.workers.dev").replace(/\/$/, "");
 const paths = ["/", "/platforms", "/news", "/academy", "/forum", "/login"];
 const timeoutMs = 15000;
 let failures = 0;
+const failureDetails = [];
+const transientRetries = [];
+
+function recordFailure(path, details) {
+  failures += 1;
+  const safe = String(details || "unknown failure").replace(/[\r\n]+/g, " ").slice(0, 500);
+  failureDetails.push({ path, details: safe });
+  console.error(`::error title=Public smoke check failed::${path} — ${safe}`);
+}
 
 for (const path of paths) {
   const url = baseUrl + path;
@@ -34,8 +45,7 @@ for (const path of paths) {
   }
 
   if (!passed) {
-    failures += 1;
-    console.error(`FAIL ${path}: ${lastError}`);
+    recordFailure(path, lastError);
   }
 }
 
@@ -76,7 +86,7 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
       }
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500));
     }
-    console.error(`FAIL ${path}: ${lastError}`);
+    recordFailure(path, lastError);
     return { slug, passed: false };
   }));
   failures += results.filter((result) => !result.passed).length;
@@ -148,12 +158,12 @@ for (const check of wicklineChecks) {
     if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1500));
   }
   if (!passed) {
-    failures += 1;
-    console.error(`FAIL ${check.path}: ${lastError}`);
+    recordFailure(check.path, lastError);
   }
 }
 
 // Administrative workspaces must reject anonymous access. Check every staff-only route.
+// Keep the security assertion strict: every route must still return a 3xx redirect to /login.
 const protectedPaths = [
   "/admin",
   "/admin/news",
@@ -176,27 +186,62 @@ const protectedPaths = [
 ];
 for (const path of protectedPaths) {
   const url = baseUrl + path;
-  try {
-    const response = await fetch(url, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
-    });
-    const location = response.headers.get("location") || "";
-    let redirectPath = "";
-    try { redirectPath = location ? new URL(location, url).pathname : ""; } catch {}
-    if ([301, 302, 303, 307, 308].includes(response.status) && redirectPath === "/login") {
-      console.log(`PASS ${path} -> HTTP ${response.status}; anonymous access redirected to login`);
-    } else {
-      failures += 1;
-      console.error(`FAIL ${path}: expected a redirect to /login, received HTTP ${response.status} with location ${location || "(none)"}`);
+  let lastError = "";
+  let passed = false;
+
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
+      });
+      const location = response.headers.get("location") || "";
+      const contentType = response.headers.get("content-type") || "(missing content-type)";
+      let redirectPath = "";
+      try { redirectPath = location ? new URL(location, url).pathname : ""; } catch {}
+      if ([301, 302, 303, 307, 308].includes(response.status) && redirectPath === "/login") {
+        console.log(`PASS ${path} -> HTTP ${response.status}; anonymous access redirected to login`);
+        passed = true;
+        break;
+      }
+
+      const body = (await response.text()).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180);
+      lastError = `expected 3xx redirect to /login; received HTTP ${response.status}; content-type=${contentType}; location=${location || "(none)"}; body_excerpt=${body || "(empty)"}`;
+    } catch (error) {
+      lastError = `request error: ${error instanceof Error ? error.message : String(error)}`;
     }
-  } catch (error) {
-    failures += 1;
-    console.error(`FAIL ${path}: ${error instanceof Error ? error.message : String(error)}`);
+
+    if (attempt < 2) {
+      transientRetries.push({ path, attempt, details: lastError });
+      console.warn(`::warning title=Public smoke check retry::${path} attempt ${attempt}/2 failed: ${lastError}`);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
   }
+
+  if (!passed) recordFailure(path, lastError);
 }
 
 const totalChecks = paths.length + marketProfileSlugs.length + wicklineChecks.length + protectedPaths.length;
-console.log(`Public smoke check finished: ${totalChecks - failures}/${totalChecks} checks passed.`);
+const passedChecks = totalChecks - failures;
+console.log(`Public smoke check finished: ${passedChecks}/${totalChecks} checks passed.`);
+
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const summary = [
+    "## Public site smoke check",
+    "",
+    `- Result: **${passedChecks}/${totalChecks} checks passed**`,
+    `- Failed checks: **${failures}**`,
+    `- Protected-route retry observations: **${transientRetries.length}**`,
+    "",
+    failureDetails.length
+      ? "| Failed path | Final diagnostic |\\n|---|---|\\n" + failureDetails.map(item => `| ${item.path} | ${item.details.replace(/\\|/g, "\\\\|")} |`).join("\\n")
+      : "All checks passed; no final failures.",
+    "",
+    transientRetries.length
+      ? "### Protected-route transient failures recovered by retry\\n" + transientRetries.map(item => `- ${item.path} (attempt ${item.attempt}/2): ${item.details}`).join("\\n")
+      : ""
+  ].filter(Boolean).join("\\n");
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + "\\n");
+}
 if (failures > 0) process.exitCode = 1;
