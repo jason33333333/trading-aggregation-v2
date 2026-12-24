@@ -195,6 +195,7 @@ for (const path of protectedPaths) {
   let passed = false;
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
+    let retryable = false;
     try {
       const response = await fetch(url, {
         redirect: "manual",
@@ -202,7 +203,6 @@ for (const path of protectedPaths) {
         headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
       });
       const location = response.headers.get("location") || "";
-      const contentType = response.headers.get("content-type") || "(missing content-type)";
       let redirectPath = "";
       try { redirectPath = location ? new URL(location, url).pathname : ""; } catch {}
       if ([301, 302, 303, 307, 308].includes(response.status) && redirectPath === "/login") {
@@ -212,14 +212,21 @@ for (const path of protectedPaths) {
       }
 
       lastError = describeHttpFailure(response, "expected 3xx redirect to /login");
+      // Retry transient server/edge failures only. A 2xx or an incorrect redirect
+      // is a security assertion failure and must never be hidden by a later response.
+      retryable = response.status >= 500 && response.status <= 599;
+      await response.body?.cancel();
     } catch (error) {
       lastError = `request error: ${error instanceof Error ? error.message : String(error)}`;
+      retryable = true;
     }
 
-    if (attempt < 2) {
+    if (attempt < 2 && retryable) {
       transientRetries.push({ path, attempt, details: lastError });
       console.warn(`::warning title=Public smoke check retry::${path} attempt ${attempt}/2 failed: ${lastError}`);
       await new Promise((resolve) => setTimeout(resolve, 1500));
+    } else {
+      break;
     }
   }
 
