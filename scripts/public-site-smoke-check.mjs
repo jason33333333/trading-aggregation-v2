@@ -13,7 +13,7 @@ function describeHttpFailure(response, reason, body = "") {
   const cfRay = response.headers.get("cf-ray") || "(none)";
   const server = response.headers.get("server") || "(none)";
   const retryAfter = response.headers.get("retry-after") || "(none)";
-  const excerpt = String(body || "").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180);
+  const excerpt = String(body || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
   return `${reason}; HTTP ${response.status}; content-type=${contentType}; location=${location}; cf-ray=${cfRay}; server=${server}; retry-after=${retryAfter}${excerpt ? `; error_body=${excerpt}` : ""}`;
 }
 
@@ -154,7 +154,7 @@ for (const check of wicklineChecks) {
         headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
       });
       const body = await response.text();
-      if (!response.ok) lastError = describeHttpFailure(response, "non-success response");
+      if (!response.ok) lastError = describeHttpFailure(response, "non-success response", body);
       else { const reason = check.validate(body, response); lastError = reason ? describeHttpFailure(response, reason) : ""; }
       if (!lastError) {
         console.log(`PASS ${check.path} -> HTTP ${response.status}; Wickline asset validated`);
@@ -215,11 +215,12 @@ for (const path of protectedPaths) {
         break;
       }
 
-      lastError = describeHttpFailure(response, "expected 3xx redirect to /login");
+      const errorBody = response.status >= 500 ? await response.text() : "";
+      lastError = describeHttpFailure(response, "expected 3xx redirect to /login", errorBody);
+      if (!errorBody) await response.body?.cancel();
       // Retry transient server/edge failures only. A 2xx or an incorrect redirect
       // is a security assertion failure and must never be hidden by a later response.
       retryable = response.status >= 500 && response.status <= 599;
-      await response.body?.cancel();
     } catch (error) {
       lastError = `request error: ${error instanceof Error ? error.message : String(error)}`;
       retryable = true;
