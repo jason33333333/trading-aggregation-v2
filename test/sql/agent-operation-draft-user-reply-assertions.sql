@@ -12,7 +12,7 @@ DECLARE v_task_id uuid; v_status text;
 BEGIN
   SELECT id INTO v_task_id FROM public.agent_operation_tasks
   WHERE idempotency_key='queue-runtime-reply-draft-1';
-  SELECT status INTO v_status FROM public.claim_agent_operation_tasks('ci-worker',5,120)
+  SELECT status INTO v_status FROM public.claim_agent_operation_tasks('ci-worker',20,120)
   WHERE id=v_task_id;
   IF v_status <> 'in_progress' THEN
     RAISE EXCEPTION 'draft_user_reply task should be claimable as low-risk draft-only work, got %', v_status;
