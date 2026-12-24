@@ -90,3 +90,28 @@ test("research failure audit exposes category count and grouped evidence", () =>
   assert.match(finding.evidence, /次数 2: HTTP 503/);
   assert.match(finding.evidence, /次数 1: Timeout/);
 });
+
+
+test("stale-run recovery is counted separately from source failures and manual-only sources are explicit", () => {
+  const result = evaluateCollectorHealth({
+    researchRuns: [
+      { id: "stale-1", status: "failed", started_at: fresh, error_summary: "Stale run recovery: exceeded 12-minute execution budget." },
+      { id: "stale-2", status: "failed", started_at: fresh, error_summary: "Stale run recovery: exceeded 12-minute execution budget." },
+      { id: "source-failure", status: "failed", started_at: fresh, error_summary: "HTTP 503 from registry endpoint" }
+    ],
+    regulatorSources: [
+      { source_key: "MANUAL_A", lookup_method: "manual_verification_required", last_scan_status: "never_scanned", last_checked_at: fresh },
+      { source_key: "MANUAL_B", lookup_method: "manual_verification_required", last_scan_status: "never_scanned", last_checked_at: fresh },
+      { source_key: "AUTO_A", lookup_method: "official_api", last_scan_status: "success", last_checked_at: fresh }
+    ],
+    ingestionRuns: [{ id: "n1", status: "succeeded", started_at: fresh }]
+  }, now);
+  assert.equal(result.metrics.researchStaleRecovery24h, 2);
+  assert.equal(result.metrics.researchFailed24h, 1);
+  assert.equal(result.metrics.researchFailureCategories24h, 1);
+  assert.equal(result.metrics.regulatoryManualVerificationRequired, 2);
+  assert.equal(result.metrics.regulatoryAutomatedSources, 1);
+  assert.ok(result.findings.some(item => item.message.includes("2 次任务被 12 分钟 stale-run recovery")));
+  const failureFinding = result.findings.find(item => item.message.includes("过去 24 小时出现 1 次失败"));
+  assert.match(failureFinding.evidence, /HTTP 503/);
+});
