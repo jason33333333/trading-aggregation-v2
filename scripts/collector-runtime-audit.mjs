@@ -51,7 +51,7 @@ export function evaluateCollectorHealth({ researchRuns = [], abandonedResearchRu
   if (staleRecoveryRuns.length) findings.push({
     severity: "warning", area: "平台资料研究",
     message: `过去 24 小时有 ${staleRecoveryRuns.length} 次任务被 12 分钟 stale-run recovery 标记失败；这是执行未正常结束的独立指标，不应与来源 HTTP/API 失败混为一类。`,
-    evidence: summarizeResearchFailureCategories(staleRecoveryRuns, 3).map(item => `次数 ${item.count}: ${item.reason}`).join("\\n")
+    evidence: summarizeResearchFailureCategories(staleRecoveryRuns, 3).map(item => `次数 ${item.count}: ${item.reason}`).join("\n")
   });
   const allResearchFailureCategories = summarizeResearchFailureCategories(failedResearch, Number.POSITIVE_INFINITY);
   const researchFailureCategories = allResearchFailureCategories.slice(0, 5);
