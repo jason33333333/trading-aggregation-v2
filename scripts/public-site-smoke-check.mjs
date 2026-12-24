@@ -7,6 +7,12 @@ let failures = 0;
 const failureDetails = [];
 const transientRetries = [];
 
+function describeHttpFailure(response, reason) {
+  const contentType = response.headers.get("content-type") || "(missing content-type)";
+  const location = response.headers.get("location") || "(none)";
+  return `${reason}; HTTP ${response.status}; content-type=${contentType}; location=${location}`;
+}
+
 function recordFailure(path, details) {
   failures += 1;
   const safe = String(details || "unknown failure").replace(/[\r\n]+/g, " ").slice(0, 500);
@@ -30,9 +36,9 @@ for (const path of paths) {
       const body = await response.text();
       const durationMs = Math.round(performance.now() - requestStartedAt);
       if (!response.ok) {
-        lastError = `HTTP ${response.status}`;
+        lastError = describeHttpFailure(response, "non-success response");
       } else if (body.length < 100) {
-        lastError = `response body unexpectedly small (${body.length} bytes)`;
+        lastError = describeHttpFailure(response, `response body unexpectedly small (${body.length} bytes)`);
       } else {
         console.log(`PASS ${path} -> HTTP ${response.status}; ${body.length} bytes; duration_ms=${durationMs}`);
         passed = true;
@@ -69,13 +75,13 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
           headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
         });
         const body = await response.text();
-        if (!response.ok) lastError = `HTTP ${response.status}`;
-        else if (body.length < 100) lastError = `response body unexpectedly small (${body.length} bytes)`;
+        if (!response.ok) lastError = describeHttpFailure(response, "non-success response");
+        else if (body.length < 100) lastError = describeHttpFailure(response, `response body unexpectedly small (${body.length} bytes)`);
         else {
           // React escapes ampersands in raw HTML; compare visible text, not encoded source.
           const normalizedBody = body.replace(/&amp;/g, "&").replace(/&#38;|&#x26;/gi, "&");
           const missing = detailMarkers.filter((marker) => !normalizedBody.includes(marker));
-          if (missing.length) lastError = `missing detail markers: ${missing.join(", ")}`;
+          if (missing.length) lastError = describeHttpFailure(response, `missing detail markers: ${missing.join(", ")}`);
           else {
             console.log(`PASS ${path} -> HTTP ${response.status}; fee, execution and review-state markers present`);
             return { slug, passed: true };
@@ -89,7 +95,6 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
     recordFailure(path, lastError);
     return { slug, passed: false };
   }));
-  failures += results.filter((result) => !result.passed).length;
 }
 
 // Wickline static assets must remain reachable and structurally valid on the deployed Worker.
@@ -145,8 +150,8 @@ for (const check of wicklineChecks) {
         headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
       });
       const body = await response.text();
-      if (!response.ok) lastError = `HTTP ${response.status}`;
-      else lastError = check.validate(body, response);
+      if (!response.ok) lastError = describeHttpFailure(response, "non-success response");
+      else { const reason = check.validate(body, response); lastError = reason ? describeHttpFailure(response, reason) : ""; }
       if (!lastError) {
         console.log(`PASS ${check.path} -> HTTP ${response.status}; Wickline asset validated`);
         passed = true;
@@ -206,8 +211,7 @@ for (const path of protectedPaths) {
         break;
       }
 
-      const body = (await response.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
-      lastError = `expected 3xx redirect to /login; received HTTP ${response.status}; content-type=${contentType}; location=${location || "(none)"}; body_excerpt=${body || "(empty)"}`;
+      lastError = describeHttpFailure(response, "expected 3xx redirect to /login");
     } catch (error) {
       lastError = `request error: ${error instanceof Error ? error.message : String(error)}`;
     }
