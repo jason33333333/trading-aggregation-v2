@@ -217,7 +217,7 @@ for (const path of protectedPaths) {
 
       const errorBody = response.status >= 500 ? await response.text() : "";
       lastError = describeHttpFailure(response, "expected 3xx redirect to /login", errorBody);
-      if (!errorBody) await response.body?.cancel();
+      if (response.status < 500) await response.body?.cancel();
       // Retry transient server/edge failures only. A 2xx or an incorrect redirect
       // is a security assertion failure and must never be hidden by a later response.
       retryable = response.status >= 500 && response.status <= 599;
