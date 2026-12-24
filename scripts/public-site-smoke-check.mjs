@@ -7,13 +7,14 @@ let failures = 0;
 const failureDetails = [];
 const transientRetries = [];
 
-function describeHttpFailure(response, reason) {
+function describeHttpFailure(response, reason, body = "") {
   const contentType = response.headers.get("content-type") || "(missing content-type)";
   const location = response.headers.get("location") || "(none)";
   const cfRay = response.headers.get("cf-ray") || "(none)";
   const server = response.headers.get("server") || "(none)";
   const retryAfter = response.headers.get("retry-after") || "(none)";
-  return `${reason}; HTTP ${response.status}; content-type=${contentType}; location=${location}; cf-ray=${cfRay}; server=${server}; retry-after=${retryAfter}`;
+  const excerpt = String(body || "").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180);
+  return `${reason}; HTTP ${response.status}; content-type=${contentType}; location=${location}; cf-ray=${cfRay}; server=${server}; retry-after=${retryAfter}${excerpt ? `; error_body=${excerpt}` : ""}`;
 }
 
 function recordFailure(path, details) {
@@ -39,9 +40,9 @@ for (const path of paths) {
       const body = await response.text();
       const durationMs = Math.round(performance.now() - requestStartedAt);
       if (!response.ok) {
-        lastError = describeHttpFailure(response, "non-success response");
+        lastError = describeHttpFailure(response, "non-success response", body);
       } else if (body.length < 100) {
-        lastError = describeHttpFailure(response, `response body unexpectedly small (${body.length} bytes)`);
+        lastError = describeHttpFailure(response, `response body unexpectedly small (${body.length} bytes)`, body);
       } else {
         console.log(`PASS ${path} -> HTTP ${response.status}; ${body.length} bytes; duration_ms=${durationMs}`);
         passed = true;
@@ -78,7 +79,7 @@ for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
           headers: { "User-Agent": "TradingAggregation-Public-SmokeCheck/1.0" }
         });
         const body = await response.text();
-        if (!response.ok) lastError = describeHttpFailure(response, "non-success response");
+        if (!response.ok) lastError = describeHttpFailure(response, "non-success response", body);
         else if (body.length < 100) lastError = describeHttpFailure(response, `response body unexpectedly small (${body.length} bytes)`);
         else {
           // React escapes ampersands in raw HTML; compare visible text, not encoded source.
