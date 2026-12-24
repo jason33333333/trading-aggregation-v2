@@ -10,7 +10,10 @@ const transientRetries = [];
 function describeHttpFailure(response, reason) {
   const contentType = response.headers.get("content-type") || "(missing content-type)";
   const location = response.headers.get("location") || "(none)";
-  return `${reason}; HTTP ${response.status}; content-type=${contentType}; location=${location}`;
+  const cfRay = response.headers.get("cf-ray") || "(none)";
+  const server = response.headers.get("server") || "(none)";
+  const retryAfter = response.headers.get("retry-after") || "(none)";
+  return `${reason}; HTTP ${response.status}; content-type=${contentType}; location=${location}; cf-ray=${cfRay}; server=${server}; retry-after=${retryAfter}`;
 }
 
 function recordFailure(path, details) {
