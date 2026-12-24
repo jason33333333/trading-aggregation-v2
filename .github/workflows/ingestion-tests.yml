@@ -77,6 +77,10 @@ jobs:
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223160000_agent_operation_flag_human_review.sql
       - name: Verify queue approval, worker lease, RLS and audit behavior
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-task-queue-assertions.sql
+      - name: Apply draft-only AI user reply migration to ephemeral PostgreSQL
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261223170000_agent_operation_draft_user_reply.sql
+      - name: Verify draft-only reply creation, admin review, RLS and audit behavior
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-draft-user-reply-assertions.sql
 
   academy-curriculum-migration:
     runs-on: ubuntu-latest

@@ -188,6 +188,7 @@ const protectedPaths = [
   "/admin/batch-workspace",
   "/admin/copilot",
   "/admin/agent-review",
+  "/admin/agent-replies",
   "/admin/platforms",
   "/admin/platform-classification",
   "/admin/platform-coverage",
