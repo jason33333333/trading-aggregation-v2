@@ -17,9 +17,13 @@ function describeHttpFailure(response, reason, body = "") {
   return `${reason}; HTTP ${response.status}; content-type=${contentType}; location=${location}; cf-ray=${cfRay}; server=${server}; retry-after=${retryAfter}${excerpt ? `; error_body=${excerpt}` : ""}`;
 }
 
+function escapeWorkflowCommand(value) {
+  return String(value || "").replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+}
+
 function recordFailure(path, details) {
   failures += 1;
-  const safe = String(details || "unknown failure").replace(/[\r\n]+/g, " ").slice(0, 500);
+  const safe = escapeWorkflowCommand(details || "unknown failure").slice(0, 500);
   failureDetails.push({ path, details: safe });
   console.error(`::error title=Public smoke check failed::${path} — ${safe}`);
 }
@@ -228,7 +232,7 @@ for (const path of protectedPaths) {
 
     if (attempt < 2 && retryable) {
       transientRetries.push({ path, attempt, details: lastError });
-      console.warn(`::warning title=Public smoke check retry::${path} attempt ${attempt}/2 failed: ${lastError}`);
+      console.warn(`::warning title=Public smoke check retry::${path} attempt ${attempt}/2 failed: ${escapeWorkflowCommand(lastError)}`);
       await new Promise((resolve) => setTimeout(resolve, 1500));
     } else {
       break;
