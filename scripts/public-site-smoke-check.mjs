@@ -206,7 +206,7 @@ for (const path of protectedPaths) {
         break;
       }
 
-      const body = (await response.text()).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180);
+      const body = (await response.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
       lastError = `expected 3xx redirect to /login; received HTTP ${response.status}; content-type=${contentType}; location=${location || "(none)"}; body_excerpt=${body || "(empty)"}`;
     } catch (error) {
       lastError = `request error: ${error instanceof Error ? error.message : String(error)}`;
@@ -235,13 +235,13 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     `- Protected-route retry observations: **${transientRetries.length}**`,
     "",
     failureDetails.length
-      ? "| Failed path | Final diagnostic |\\n|---|---|\\n" + failureDetails.map(item => `| ${item.path} | ${item.details.replace(/\\|/g, "\\\\|")} |`).join("\\n")
+      ? "| Failed path | Final diagnostic |\n|---|---|\n" + failureDetails.map(item => `| ${item.path} | ${item.details.replace(/\|/g, "\\|")} |`).join("\n")
       : "All checks passed; no final failures.",
     "",
     transientRetries.length
-      ? "### Protected-route transient failures recovered by retry\\n" + transientRetries.map(item => `- ${item.path} (attempt ${item.attempt}/2): ${item.details}`).join("\\n")
+      ? "### Protected-route transient failures recovered by retry\n" + transientRetries.map(item => `- ${item.path} (attempt ${item.attempt}/2): ${item.details}`).join("\n")
       : ""
-  ].filter(Boolean).join("\\n");
-  await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + "\\n");
+  ].filter(Boolean).join("\n");
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
 }
 if (failures > 0) process.exitCode = 1;
