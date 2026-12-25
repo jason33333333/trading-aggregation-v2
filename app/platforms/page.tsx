@@ -55,11 +55,10 @@ export default async function Platforms() {
       list.push(record);
       licenseMap.set(record.platform_id,list);
     }
-    // ESMA MiFID entities are intentionally published as unclassified, partially
-    // verified legal-entity entries when the official snapshot explicitly states
-    // Active plus a relevant active investment-services permission. They may not
-    // yet have a separately entered national-register row, so include only this
-    // narrowly validated official snapshot fallback in the public directory.
+    // An ESMA MiFID snapshot can provide a regulatory-linkage fallback for a
+    // separately identified platform brand. The snapshot alone does not establish
+    // a retail-facing brand; the final directory eligibility check below still
+    // requires a classified market category and the brand's own official HTTPS site.
     const publishedRows=publishedRowsResult;
     for(const platform of publishedRows) {
       if(licenseMap.has(platform.id)) continue;
