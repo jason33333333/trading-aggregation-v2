@@ -86,6 +86,7 @@ export default async function RegulatoryCandidateReviewPage({
   const params = await searchParams;
   const q = String(params.q || "").trim().slice(0, 120);
   const source = String(params.source || "").trim().slice(0, 100);
+  const activity = ["investment", "bank", "asset_management", "insurance"].includes(String(params.activity || "")) ? String(params.activity) : "";
   const status = params.status === "accepted" ? "accepted" : "pending_review";
   const requestedPage = Number.parseInt(String(params.page || "1"), 10);
   const page = Number.isFinite(requestedPage) ? Math.max(1, Math.min(10000, requestedPage)) : 1;
@@ -99,6 +100,11 @@ export default async function RegulatoryCandidateReviewPage({
   if (status === "accepted") candidateQuery = candidateQuery.is("linked_platform_id", null);
   if (q) candidateQuery = candidateQuery.ilike("candidate_name", "%" + q + "%");
   if (source) candidateQuery = candidateQuery.eq("source_key", source);
+  // Indicative text filters only; they do not determine regulatory eligibility.
+  if (activity === "investment") candidateQuery = candidateQuery.or("permitted_activities.ilike.%investment service%,permitted_activities.ilike.%broker%,permitted_activities.ilike.%dealing%,permitted_activities.ilike.%execution of orders%,permitted_activities.ilike.%financial instrument%");
+  if (activity === "bank") candidateQuery = candidateQuery.or("permitted_activities.ilike.%bank%,permitted_activities.ilike.%deposit%,permitted_activities.ilike.%banca%,permitted_activities.ilike.%credit institution%");
+  if (activity === "asset_management") candidateQuery = candidateQuery.or("permitted_activities.ilike.%asset management%,permitted_activities.ilike.%portfolio management%,permitted_activities.ilike.%fund management%,permitted_activities.ilike.%AIFM%,permitted_activities.ilike.%UCITS%");
+  if (activity === "insurance") candidateQuery = candidateQuery.or("permitted_activities.ilike.%insurance%,permitted_activities.ilike.%insurer%,permitted_activities.ilike.%assicurazione%,permitted_activities.ilike.%versicherung%");
 
   const [{ data: candidates, error, count }, { data: sources, error: sourceError }] = await Promise.all([
     candidateQuery,
@@ -153,6 +159,13 @@ export default async function RegulatoryCandidateReviewPage({
           <option value="accepted">已接受、待建档</option>
         </select></label>
         <label>候选名称搜索<input name="q" defaultValue={q} maxLength={120} placeholder="按候选法律实体名称搜索" /></label>
+        <label>许可活动（关键词筛选）<select name="activity" defaultValue={activity}>
+          <option value="">全部许可活动</option>
+          <option value="investment">投资服务 / 经纪 / 订单执行</option>
+          <option value="bank">银行 / 存款 / 信贷</option>
+          <option value="asset_management">资产 / 基金 / 投资组合管理</option>
+          <option value="insurance">保险</option>
+        </select></label>
         <label>监管来源<select name="source" defaultValue={source}>
           <option value="">全部监管来源</option>
           {(sources ?? []).map(item => <option key={item.source_key} value={item.source_key}>{item.regulator_name} · {item.source_key}</option>)}
@@ -189,9 +202,9 @@ export default async function RegulatoryCandidateReviewPage({
       </article>)}
     </section>
     <nav className="actions" aria-label="候选分页">
-      {page > 1 && <a className="btn secondary" href={"/admin/platform-regulatory-candidates?" + new URLSearchParams({ ...(q ? { q } : {}), ...(source ? { source } : {}), status, page: String(page - 1) })}>上一页</a>}
+      {page > 1 && <a className="btn secondary" href={"/admin/platform-regulatory-candidates?" + new URLSearchParams({ ...(q ? { q } : {}), ...(source ? { source } : {}), ...(activity ? { activity } : {}), status, page: String(page - 1) })}>上一页</a>}
       <span className="muted">第 {page} / {pageCount} 页</span>
-      {page < pageCount && <a className="btn secondary" href={"/admin/platform-regulatory-candidates?" + new URLSearchParams({ ...(q ? { q } : {}), ...(source ? { source } : {}), status, page: String(page + 1) })}>下一页</a>}
+      {page < pageCount && <a className="btn secondary" href={"/admin/platform-regulatory-candidates?" + new URLSearchParams({ ...(q ? { q } : {}), ...(source ? { source } : {}), ...(activity ? { activity } : {}), status, page: String(page + 1) })}>下一页</a>}
     </nav>
   </main>;
 }
