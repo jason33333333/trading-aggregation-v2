@@ -791,7 +791,7 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
               recommendation: "检查延迟。"
             }
           ],
-          next_steps: ["扩容队列。", "检查队列状态。", "检查任务延迟。", "检查任务重复。"]
+          next_steps: ["扩容队列。", "检查队列状态。", "检查任务延迟。", "检查任务重复。", "优化任务处理时间。", "检查队列状态。"]
         })
       })
     }
