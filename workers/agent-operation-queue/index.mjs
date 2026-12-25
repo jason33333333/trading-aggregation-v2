@@ -579,7 +579,7 @@ export async function runQueueCycle(env, {
 }
 
 export async function enqueueDailyAuditTask(env, utcDate = new Date().toISOString().slice(0, 10), fetchImpl = fetch) {
-  const parsedDate = typeof utcDate === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(utcDate)
+  const parsedDate = typeof utcDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(utcDate)
     ? new Date(utcDate + "T00:00:00.000Z")
     : null;
   if (!parsedDate || Number.isNaN(parsedDate.getTime())
