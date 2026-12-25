@@ -572,7 +572,7 @@ test("scheduled daily audit enqueues an idempotent AI operations analysis task",
   assert.equal(result.status, "pending");
   assert.equal(result.deduplicated, false);
   assert.ok(request.url.endsWith("/rpc/enqueue_agent_operation_task"));
-  assert.equal(request.body.p_idempotency_key, "daily-maintenance-parent:2026-12-24");
+  assert.equal(request.body.p_idempotency_key, "daily-maintenance-ai-analysis-parent:2026-12-24");
   assert.equal(request.body.p_agent_key, "quality_audit");
   assert.equal(request.body.p_action, "create_internal_task");
   assert.equal(request.body.p_risk_level, "low");
