@@ -1,3 +1,18 @@
+-- Inspect the private registry as the migration owner; service_role and
+-- authenticated users intentionally have no direct table access.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM private.agent_operation_action_handlers
+    WHERE action='analyze_operations'
+      AND enabled=true
+      AND requires_approval=false
+      AND handler_version='1'
+  ) THEN
+    RAISE EXCEPTION 'AI operations analysis handler is not enabled';
+  END IF;
+END $$;
+
 -- The AI analysis action is explicitly low-risk, but only claimable when
 -- the private handler registry enables its implemented read-only Worker.
 SET ROLE service_role;
@@ -9,16 +24,6 @@ DECLARE
   v_task_id uuid;
   v_status text;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM private.agent_operation_action_handlers
-    WHERE action='analyze_operations'
-      AND enabled=true
-      AND requires_approval=false
-      AND handler_version='1'
-  ) THEN
-    RAISE EXCEPTION 'AI operations analysis handler is not enabled';
-  END IF;
-
   v_result := public.enqueue_agent_operation_task(
     'queue-runtime-ai-analysis-low-1','quality_audit','analyze_operations',
     'audit_scope','six_hour_window','low',
