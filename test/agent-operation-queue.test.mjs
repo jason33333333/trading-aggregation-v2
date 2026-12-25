@@ -657,6 +657,7 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
   assert.equal(summary.failure_count, 1);
   assert.deepEqual(summary.findings[0].evidence_event_types, ["worker.failed"]);
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
+  assert.ok(result.summary.length < 4000);
   assert.doesNotMatch(result.summary, /private diagnostic|sensitive-target|sensitive-actor|invented.event/);
 });
 
