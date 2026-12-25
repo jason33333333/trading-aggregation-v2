@@ -61,4 +61,4 @@ jobs:
           fi
       - name: Verify deployed worker health
         run: |
-          curl --fail --silent --show-error https://trading-aggregation-agent-operation-queue.bruno19353883732.workers.dev/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(x.ok!==true||x.worker!=="agent-operation-queue"||x.databaseConfigured!==true)process.exit(1);console.log("Agent queue worker health verified")})'
+          curl --fail --silent --show-error https://trading-aggregation-agent-operation-queue.bruno19353883732.workers.dev/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(x.ok!==true||x.worker!=="agent-operation-queue"||x.databaseConfigured!==true||x.aiEnabled!==true)process.exit(1);console.log("Agent queue worker and AI binding health verified")})'
