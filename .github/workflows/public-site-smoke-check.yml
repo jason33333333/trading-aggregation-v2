@@ -2,7 +2,7 @@ name: Scheduled public site smoke check
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "5,35 * * * *"
   workflow_dispatch:
   workflow_run:
     workflows: ["Deploy main site to Cloudflare Workers"]
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: public-site-smoke-check-${{ github.run_id }}
+  group: public-site-smoke-check
   cancel-in-progress: false
 
 jobs:
