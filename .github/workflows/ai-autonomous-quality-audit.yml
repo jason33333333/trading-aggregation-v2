@@ -338,8 +338,8 @@ jobs:
         if: always() && steps.setup_node.outcome == 'success' && steps.install.outcome == 'success'
         continue-on-error: true
         env:
-          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -348,8 +348,8 @@ jobs:
           test -n "$SUPABASE_SERVICE_ROLE_KEY"
           case "$SUPABASE_URL" in https://*) ;; *) echo "Supabase URL must use HTTPS"; exit 1 ;; esac
           body="$(jq -n \
-            --arg key "ai-quality-audit:\${GITHUB_RUN_ID}:analyze-operations" \
-            --arg target "\${GITHUB_RUN_ID}" \
+            --arg key "ai-quality-audit:${GITHUB_RUN_ID}:analyze-operations" \
+            --arg target "${GITHUB_RUN_ID}" \
             '{p_idempotency_key:$key,p_agent_key:"quality_audit",p_action:"analyze_operations",p_target_type:"github_workflow",p_target_id:$target,p_risk_level:"low",p_payload:{limit:50,since_minutes:360,module:""}}')"
           response_file="$(mktemp)"
           http_code="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' --max-time 20 \
