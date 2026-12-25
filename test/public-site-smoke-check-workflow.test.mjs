@@ -6,7 +6,7 @@ test("public smoke check runs after deployment and checks the deployed revision"
   const workflow = await readFile(new URL("../.github/workflows/public-site-smoke-check.yml", import.meta.url), "utf8");
   assert.match(workflow, /workflow_run:\s*\n\s+workflows:\s*\["Deploy main site to Cloudflare Workers"\]/);
   assert.match(workflow, /ref:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\|\|\s*github\.sha\s*\}\}/);
-  assert.match(workflow, /schedule:\s*\n\s+- cron: "5,35 \\* \\* \\* \\*"/);
+  assert.ok(workflow.includes('cron: "5,35 * * * *"'), "smoke schedule must remain staggered");
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /scripts\/public-site-smoke-check\.mjs/);
   assert.match(workflow, /group:\s*public-site-smoke-check\s*\n/);
