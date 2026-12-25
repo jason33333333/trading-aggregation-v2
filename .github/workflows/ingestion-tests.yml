@@ -115,6 +115,8 @@ jobs:
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/academy-curriculum-bootstrap.sql
       - name: Apply six-stage academy publication migration
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261222120000_publish_complete_six_stage_academy.sql
+      - name: Apply authenticated academy progress grants
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225160300_academy_progress_authenticated_grants.sql
       - name: Verify all six courses and twelve lessons are published with bilingual-length Chinese content
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/academy-curriculum-assertions.sql
 
