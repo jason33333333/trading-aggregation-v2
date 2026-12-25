@@ -578,6 +578,36 @@ export async function runQueueCycle(env, {
   };
 }
 
+export async function enqueueDailyAuditTask(env, utcDate = new Date().toISOString().slice(0, 10), fetchImpl = fetch) {
+  const parsedDate = typeof utcDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(utcDate)
+    ? new Date(utcDate + "T00:00:00.000Z")
+    : null;
+  if (!parsedDate || Number.isNaN(parsedDate.getTime())
+    || parsedDate.toISOString().slice(0, 10) !== utcDate) {
+    throw new Error("Daily audit date must be a real UTC YYYY-MM-DD calendar date");
+  }
+  const result = await rpc(env, "enqueue_agent_operation_task", {
+    p_idempotency_key: "daily-maintenance-parent:" + utcDate,
+    p_agent_key: "quality_audit",
+    p_action: "create_internal_task",
+    p_target_type: "scheduled_audit",
+    p_target_id: utcDate,
+    p_risk_level: "low",
+    p_payload: {
+      idempotency_key: "daily-maintenance-readlogs:" + utcDate,
+      action: "read_logs",
+      target_type: "audit_scope",
+      target_id: "agent_operation_queue",
+      payload: { limit: 50, since_minutes: 1440, module: "agent_operation_queue" }
+    }
+  }, fetchImpl);
+  if (!result || typeof result !== "object" || typeof result.task_id !== "string"
+    || typeof result.status !== "string") {
+    throw new Error("Daily audit enqueue returned an invalid response");
+  }
+  return { task_id: result.task_id, status: result.status, deduplicated: result.deduplicated === true };
+}
+
 export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(
@@ -585,7 +615,17 @@ export default {
         module: "agent_operation_queue",
         workerName: "trading-aggregation-agent-operation-queue",
         action: "scheduled"
-      }, () => runQueueCycle(env))
+      }, async () => {
+        let dailyAudit;
+        try {
+          dailyAudit = await enqueueDailyAuditTask(env);
+        } catch (error) {
+          dailyAudit = { status: "enqueue_failed" };
+          console.error("daily agent audit enqueue failed", safeErrorCode(error?.code || "daily_audit_enqueue_failed"));
+        }
+        const result = await runQueueCycle(env);
+        return { ...result, dailyAuditEnqueueStatus: dailyAudit.status };
+      })
         .then(result => console.log(JSON.stringify(result)))
         .catch(error => console.error("agent operation queue cycle failed", String(error?.message || error).slice(0, 200)))
     );
