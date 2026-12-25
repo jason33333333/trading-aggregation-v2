@@ -15,7 +15,7 @@ SET search_path = pg_catalog, public
 AS $$
 BEGIN
   IF NOT public.is_admin() THEN
-    RAISE EXCEPTION 'staff access required'
+    RAISE EXCEPTION 'admin access required'
       USING ERRCODE = '42501';
   END IF;
 
