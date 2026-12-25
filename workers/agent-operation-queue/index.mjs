@@ -2,7 +2,7 @@ import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
-const MAX_SUMMARY_LENGTH = 1000;
+const MAX_SUMMARY_LENGTH = 4000;
 const OPERATIONS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "analyze_operations", "read_public_source", "flag_for_human_review", "draft_user_reply", "create_internal_task"]);
 
