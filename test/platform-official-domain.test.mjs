@@ -4,6 +4,7 @@ import { normalizeHttpsHost, hasVerifiedOfficialDomain } from "../lib/platform-o
 
 test("normalizes only public HTTPS hostnames without credentials or custom ports", () => {
   assert.equal(normalizeHttpsHost("https://www.Example.com/path"), "www.example.com");
+  assert.equal(normalizeHttpsHost("https://example.com./path"), "example.com");
   assert.equal(normalizeHttpsHost("http://example.com"), null);
   assert.equal(normalizeHttpsHost("https://user:pass@example.com"), null);
   assert.equal(normalizeHttpsHost("https://example.com:8443"), null);
