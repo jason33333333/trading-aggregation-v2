@@ -59,6 +59,7 @@ drop policy if exists platform_official_domain_staff_insert on public.platform_o
 create policy platform_official_domain_staff_insert on public.platform_official_domain_evidence
   for insert to authenticated with check (public.is_staff() and submitted_by = auth.uid() and verification_status = 'pending');
 drop policy if exists platform_official_domain_staff_update on public.platform_official_domain_evidence;
+drop policy if exists platform_official_domain_admin_update on public.platform_official_domain_evidence;
 create policy platform_official_domain_admin_update on public.platform_official_domain_evidence
   for update to authenticated using (public.is_active_admin()) with check (public.is_active_admin());
 grant select on public.platform_official_domain_evidence to anon, authenticated;
