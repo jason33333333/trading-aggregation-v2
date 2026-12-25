@@ -78,6 +78,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       </div>
       <section className="admin-console-grid">
         <a className="admin-console-card" href="/admin/platforms"><span className="admin-console-icon">◎</span><span><b>全球交易平台档案</b><small>平台资料、官方来源证据与核验发布</small></span><i>↗</i></a>
+        <a className="admin-console-card" href="/admin/platform-domains"><span className="admin-console-icon">⌘</span><span><b>品牌官网域名核验</b><small>核对品牌与官网域名归属证据；仅核验通过的精确域名可公开</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/platform-classification"><span className="admin-console-icon">⌗</span><span><b>AI 市场分类审核</b><small>并排核对官网采集证据、AI 监管线索与市场分类</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/platform-regulatory"><span className="admin-console-icon">⌖</span><span><b>监管登记核验</b><small>按法律实体、司法辖区和官方登记编号逐条核验</small></span><i>↗</i></a>
         <a className="admin-console-card" href="/admin/platform-regulatory-candidates"><span className="admin-console-icon">▣</span><span><b>监管发现候选复核</b><small>逐条接受、标记重复或驳回监管来源候选，不自动发布</small></span><i>↗</i></a>
