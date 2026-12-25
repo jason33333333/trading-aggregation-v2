@@ -614,7 +614,10 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
           findings: [{
             severity: "high",
             title: "研究任务出现失败",
-            evidence_event_types: ["worker.failed", "invented.event"],
+            evidence_event_refs: [
+              { event_type: "worker.failed", status: "failed", error_code: "upstream_503" },
+              { event_type: "invented.event", status: "failed", error_code: null }
+            ],
             recommendation: "检查对应 Worker 最近一次运行和错误码。"
           }],
           next_steps: ["查看失败 Worker 的运行记录。"]
@@ -656,7 +659,7 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
   assert.equal(summary.analysis_engine, "cloudflare_ai");
   assert.equal(summary.ai_status, "completed");
   assert.equal(summary.failure_count, 1);
-  assert.deepEqual(summary.findings[0].evidence_event_types, ["worker.failed"]);
+  assert.deepEqual(summary.findings[0].evidence_event_refs, [{ event_type: "worker.failed", status: "failed", error_code: "upstream_503" }]);
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
   assert.ok(result.summary.length < 4000);
   assert.doesNotMatch(result.summary, /private diagnostic|sensitive-target|sensitive-actor|invented.event/);
@@ -723,4 +726,88 @@ test("analyze_operations records invalid model JSON separately and keeps safe fa
   assert.equal(summary.ai_status, "invalid_json_response");
   assert.equal(summary.failure_count, 1);
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
+});
+
+
+test("analyze_operations rejects fabricated high-risk claims on successful events", async () => {
+  const fetchImpl = async () => response(JSON.stringify([
+    {
+      occurred_at: "2026-12-25T09:00:00.000Z",
+      event_type: "task.ai_autonomous_quality_audit.success",
+      module: "ai_autonomous_quality_audit",
+      action: "scheduled",
+      status: "success",
+      error_code: null,
+      target_type: "github_workflow",
+      duration_ms: 100
+    },
+    {
+      occurred_at: "2026-12-25T09:00:01.000Z",
+      event_type: "agent.operation_task.claimed",
+      module: "agent_operation_queue",
+      action: "claim",
+      status: "started",
+      error_code: null,
+      target_type: "agent_operation_task",
+      duration_ms: null
+    }
+  ]));
+  const aiEnv = {
+    ...env,
+    AI: {
+      run: async () => ({
+        response: JSON.stringify({
+          overall_status: "critical",
+          summary: "系统发生任务失败，队列饱和。",
+          findings: [
+            {
+              severity: "critical",
+              title: "任务失败",
+              evidence_event_refs: [{
+                event_type: "task.ai_autonomous_quality_audit.success",
+                status: "success",
+                error_code: null
+              }],
+              recommendation: "立即修复失败任务。"
+            },
+            {
+              severity: "medium",
+              title: "队列饱和",
+              evidence_event_refs: [{
+                event_type: "agent.operation_task.claimed",
+                status: "started",
+                error_code: null
+              }],
+              recommendation: "扩容队列。"
+            },
+            {
+              severity: "medium",
+              title: "任务延迟",
+              evidence_event_refs: [{
+                event_type: "agent.operation_task.claimed",
+                status: "started",
+                error_code: null
+              }],
+              recommendation: "检查延迟。"
+            }
+          ],
+          next_steps: ["扩容队列。", "检查队列状态。"]
+        })
+      })
+    }
+  };
+  const result = await handleQueueTask({
+    id: "task-ai-analysis-evidence-guard",
+    action: "analyze_operations",
+    payload: { limit: 5, since_minutes: 30, module: "" }
+  }, aiEnv, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(result.completed, true);
+  assert.equal(summary.analysis_engine, "cloudflare_ai");
+  assert.equal(summary.overall_status, "healthy");
+  assert.equal(summary.ai_assessed_status, "critical");
+  assert.equal(summary.failure_count, 0);
+  assert.equal(summary.findings.length, 0);
+  assert.deepEqual(summary.next_steps, ["检查队列状态。"]);
+  assert.match(summary.summary, /未发现明确失败事件/);
 });
