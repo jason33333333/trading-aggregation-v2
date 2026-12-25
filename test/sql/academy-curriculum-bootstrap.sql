@@ -1,3 +1,20 @@
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'anon') then
+    create role anon nologin;
+  end if;
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+    create role authenticated nologin;
+  end if;
+end $$;
+
+create schema if not exists auth;
+create table auth.users (id uuid primary key);
+create or replace function auth.uid()
+returns uuid
+language sql stable
+as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+
 create table public.academy_articles (
   id uuid primary key,
   slug text not null unique,
@@ -16,6 +33,21 @@ create table public.academy_lessons (
   updated_at timestamptz not null default now(),
   unique (article_id, slug)
 );
+
+create table public.academy_progress (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  lesson_id uuid not null references public.academy_lessons(id) on delete cascade,
+  completed boolean not null default false,
+  completed_at timestamptz,
+  updated_at timestamptz not null default now(),
+  unique (user_id, lesson_id)
+);
+alter table public.academy_progress enable row level security;
+create policy progress_owner_all on public.academy_progress
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
 
 with courses(slug, stage) as (
   values
