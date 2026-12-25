@@ -80,7 +80,7 @@ async function createDraftFromCandidate(formData: FormData) {
 export default async function RegulatoryCandidateReviewPage({
   searchParams
 }: {
-  searchParams: Promise<{ q?: string; source?: string; page?: string; status?: string; result?: string }>;
+  searchParams: Promise<{ q?: string; source?: string; activity?: string; page?: string; status?: string; result?: string }>;
 }) {
   const { db } = await requireStaff();
   const params = await searchParams;
