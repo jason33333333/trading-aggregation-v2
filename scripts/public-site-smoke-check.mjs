@@ -72,8 +72,9 @@ const marketProfileSlugs = [
   "etoro", "futu", "interactive-brokers", "robinhood", "saxo-bank"
 ];
 const detailMarkers = ["价格与费用记录", "Pricing records", "执行质量与滑点", "Execution quality & slippage", "待工作人员审核", "Pending staff review", "Founding / history"];
-for (let offset = 0; offset < marketProfileSlugs.length; offset += 4) {
-  const batch = marketProfileSlugs.slice(offset, offset + 4);
+const marketProfileBatchSize = 2;
+for (let offset = 0; offset < marketProfileSlugs.length; offset += marketProfileBatchSize) {
+  const batch = marketProfileSlugs.slice(offset, offset + marketProfileBatchSize);
   const results = await Promise.all(batch.map(async (slug) => {
     const path = `/platforms/${slug}`;
     let lastError = "";
