@@ -608,7 +608,7 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
     AI: {
       async run(model, input) {
         modelInput = { model, input };
-        return { response: JSON.stringify({
+        const json = JSON.stringify({
           overall_status: "watch",
           summary: "样本中发现一项失败事件，需要继续排查。",
           findings: [{
@@ -618,7 +618,8 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
             recommendation: "检查对应 Worker 最近一次运行和错误码。"
           }],
           next_steps: ["查看失败 Worker 的运行记录。"]
-        }) };
+        });
+        return { response: "分析结果如下：\\n" + " ` ` `json\\n".replaceAll(" ", "") + json + "\\n" + " ` ` `".replaceAll(" ", "") };
       }
     }
   };
@@ -696,4 +697,30 @@ test("analyze_operations rejects unsupported filters before database or model ac
     payload: { limit: 500, command: "delete" }
   }, aiEnv, fetchImpl), /analyze_operations/);
   assert.equal(calls, 0);
+});
+
+
+test("analyze_operations records invalid model JSON separately and keeps safe fallback", async () => {
+  const fetchImpl = async () => response(JSON.stringify([{
+    occurred_at: "2026-12-25T09:00:00.000Z",
+    event_type: "worker.failed",
+    module: "agent_operation_queue",
+    action: "scheduled",
+    status: "failed",
+    error_code: "worker_error",
+    target_type: "worker",
+    duration_ms: 100
+  }]));
+  const aiEnv = { ...env, AI: { run: async () => ({ response: "model returned non-JSON text" }) } };
+  const result = await handleQueueTask({
+    id: "task-ai-analysis-invalid-json",
+    action: "analyze_operations",
+    payload: { limit: 5, since_minutes: 30, module: "" }
+  }, aiEnv, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(result.completed, true);
+  assert.equal(summary.analysis_engine, "deterministic_fallback");
+  assert.equal(summary.ai_status, "invalid_json_response");
+  assert.equal(summary.failure_count, 1);
+  assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
 });
