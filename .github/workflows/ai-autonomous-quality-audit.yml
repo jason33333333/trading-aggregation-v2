@@ -333,6 +333,47 @@ jobs:
           NODE
           rm -f "$response_file"
 
+      - name: Enqueue scheduled AI operations analysis
+        id: enqueue_operations_analysis
+        if: always() && steps.setup_node.outcome == 'success' && steps.install.outcome == 'success'
+        continue-on-error: true
+        env:
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: \${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          test -n "$SUPABASE_URL"
+          test -n "$SUPABASE_SERVICE_ROLE_KEY"
+          case "$SUPABASE_URL" in https://*) ;; *) echo "Supabase URL must use HTTPS"; exit 1 ;; esac
+          body="$(jq -n \
+            --arg key "ai-quality-audit:\${GITHUB_RUN_ID}:analyze-operations" \
+            --arg target "\${GITHUB_RUN_ID}" \
+            '{p_idempotency_key:$key,p_agent_key:"quality_audit",p_action:"analyze_operations",p_target_type:"github_workflow",p_target_id:$target,p_risk_level:"low",p_payload:{limit:50,since_minutes:360,module:""}}')"
+          response_file="$(mktemp)"
+          http_code="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' --max-time 20 \
+            -X POST "$SUPABASE_URL/rest/v1/rpc/enqueue_agent_operation_task" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: return=representation" \
+            --data "$body")"
+          if [[ "$http_code" != "200" ]]; then
+            echo "Scheduled AI operations analysis enqueue failed with HTTP $http_code"
+            exit 1
+          fi
+          node - "$response_file" <<'NODE'
+          const fs = require("node:fs");
+          const data = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          if (!data || typeof data.task_id !== "string" || typeof data.status !== "string"
+            || data.requires_approval !== false) {
+            throw new Error("AI operations analysis was not enqueued as a low-risk read-only task");
+          }
+          console.log(JSON.stringify({task_id:data.task_id,status:data.status,requires_approval:false,deduplicated:data.deduplicated===true}));
+          NODE
+          rm -f "$response_file"
+
       - name: Enqueue one-time bounded public regulator source read
         id: enqueue_public_source
         if: github.event_name == 'workflow_dispatch' && steps.setup_node.outcome == 'success' && steps.install.outcome == 'success'
