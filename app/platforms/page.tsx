@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { PlatformDirectory } from "@/components/PlatformDirectory";
 import { getEsmaSnapshotRecord, isOfficialGovernmentRegisterUrl } from "@/lib/platform-regulatory-snapshot.mjs";
+import { isPublicPlatformDirectoryEntry } from "@/lib/platform-directory-eligibility.mjs";
 
 async function fetchAllRows<T>(buildQuery:()=>any):Promise<T[]> {
   const all:T[]=[];
@@ -66,7 +67,9 @@ export default async function Platforms() {
       if(esmaSnapshot) licenseMap.set(platform.id,[esmaSnapshot]);
     }
     const eligiblePlatformIds=new Set(licenseMap.keys());
-    rows=publishedRows.filter((platform:any)=>eligiblePlatformIds.has(platform.id));
+    // A government-register legal entity is not automatically a retail trading platform.
+    // Require a classified market category and the brand's own official HTTPS website.
+    rows=publishedRows.filter((platform:any)=>eligiblePlatformIds.has(platform.id)&&isPublicPlatformDirectoryEntry(platform));
     if(rows.length) {
       const idGroups=chunks(rows.map((platform:any)=>platform.id),200);
       const related=await Promise.all(idGroups.map(async ids=>{
@@ -124,9 +127,9 @@ export default async function Platforms() {
     <p className="muted">按市场展示交易量、用户数量和综合排名。平台档案不设数量上限；首页不再铺开平台目录列表，用户可通过排名或搜索查询进入平台详情。数据仅采用可追溯来源，不接受付费排名或平台广告。</p>
     <p><a className="btn secondary" href="/platform-sources">全球金融监管官方查询入口 →</a></p>
     {!ready&&<div className="notice">平台数据库暂时无法读取。请稍后重试；不会用虚构数据填充排名。</div>}
-    {ready&&rows.length===0&&<div className="notice">目前没有同时满足“已发布 + 政府监管机构官方登记显示有效”的平台档案。监管来源扫描发现的候选会先进入人工核验流程。</div>}
+    {ready&&rows.length===0&&<div className="notice">目前没有同时满足“已发布 + 市场类别明确 + 官方 HTTPS 官网 + 政府监管登记有效”的交易平台档案。仅有监管登记的法律实体不会被当作零售交易平台；监管来源扫描发现的候选会先进入人工核验流程。</div>}
     {ready&&rows.length>0&&<>
-      <div className="notice">本目录仅展示已发布、且能匹配政府监管机构官方登记页面并显示有效状态的法律实体。标注“交叉印证”的记录已匹配官方来源，但本站工作人员最终审核尚未完成；牌照仅适用于列明实体、司法辖区及授权范围，不代表品牌在全球所有地区或产品均获许可。</div>
+      <div className="notice">本目录仅展示已发布、市场类别明确、具有对应品牌官方 HTTPS 官网，且能匹配政府监管机构官方登记并显示有效状态的交易平台档案。仅出现在监管登记册中的银行、投资公司或其他法律实体，不会自动归类为零售交易平台。标注“交叉印证”的记录已匹配官方来源，但本站工作人员最终审核尚未完成；牌照仅适用于列明实体、司法辖区及授权范围，不代表品牌在全球所有地区或产品均获许可。</div>
       <PlatformDirectory platforms={rows} rankingMetrics={rankingMetrics} reviewCounts={reviewCounts} pendingCandidateCount={pendingCandidateCount}/>
     </>}
   </main>;
