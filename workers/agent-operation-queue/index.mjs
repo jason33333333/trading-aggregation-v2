@@ -737,7 +737,7 @@ export async function enqueueDailyAuditTask(env, utcDate = new Date().toISOStrin
     throw new Error("Daily audit date must be a real UTC YYYY-MM-DD calendar date");
   }
   const result = await rpc(env, "enqueue_agent_operation_task", {
-    p_idempotency_key: "daily-maintenance-parent:" + utcDate,
+    p_idempotency_key: "daily-maintenance-ai-analysis-parent:" + utcDate,
     p_agent_key: "quality_audit",
     p_action: "create_internal_task",
     p_target_type: "scheduled_audit",
