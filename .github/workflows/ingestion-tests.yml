@@ -181,7 +181,7 @@ jobs:
           postgres_container_id="$(docker ps --filter 'ancestor=postgres:17' --format '{{.ID}}' | head -n1)"
           if [ -z "$postgres_container_id" ]; then
             echo "::error::PostgreSQL 17 service container was not found"
-            docker ps --format 'table {{.ID}}\\t{{.Image}}\\t{{.Names}}'
+            docker ps --format '{{.ID}}'
             exit 1
           fi
           echo "POSTGRES_CONTAINER_ID=$postgres_container_id" >> "$GITHUB_ENV"
