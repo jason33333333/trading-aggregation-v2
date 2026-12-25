@@ -82,6 +82,13 @@ jobs:
       - name: Verify draft-only reply creation, admin review, RLS and audit behavior
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-draft-user-reply-assertions.sql
 
+      - name: Register read-only AI operations analysis action
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225103000_agent_operation_analyze_operations.sql
+      - name: Verify AI analysis low-risk policy, high-risk override and private handler registry
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-ai-analysis-assertions.sql
+      - name: Verify AI analysis registration migration is idempotent
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225103000_agent_operation_analyze_operations.sql
+
   academy-curriculum-migration:
     runs-on: ubuntu-latest
     services:
