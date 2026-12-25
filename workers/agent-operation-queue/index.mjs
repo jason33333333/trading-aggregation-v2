@@ -16,6 +16,7 @@ function queueHealthStatus(env) {
     ok: true,
     worker: "agent-operation-queue",
     databaseConfigured: Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY),
+    aiEnabled: Boolean(env.AI && typeof env.AI.run === "function"),
     supportedActions: [...SUPPORTED_ACTIONS]
   };
 }
@@ -538,7 +539,8 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
           const data = queueHealthStatus(env);
           const bodyOk = data.ok === true
             && data.worker === "agent-operation-queue"
-            && data.databaseConfigured === true;
+            && data.databaseConfigured === true
+            && data.aiEnabled === true;
           return {
             name: check.name,
             ok: bodyOk,
@@ -569,7 +571,7 @@ export async function handleQueueTask(task, env, fetchImpl = fetch) {
           }
           bodyOk = check.healthJson === "research"
             ? data?.ok === true && data?.aiEnabled === true && data?.databaseConfigured === true
-            : data?.ok === true && data?.worker === "agent-operation-queue" && data?.databaseConfigured === true;
+            : data?.ok === true && data?.worker === "agent-operation-queue" && data?.databaseConfigured === true && data?.aiEnabled === true;
         } else if (response.body && typeof response.body.cancel === "function") {
           await response.body.cancel().catch(() => {});
         }
