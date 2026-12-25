@@ -2,7 +2,8 @@ name: Collector runtime health audit
 
 on:
   schedule:
-    - cron: "41 */3 * * *"
+    # Run after the scheduled smoke window and away from the :00/:15/:30/:45 research Cron.
+    - cron: "52 */3 * * *"
   workflow_dispatch:
   pull_request:
     branches: [main]
