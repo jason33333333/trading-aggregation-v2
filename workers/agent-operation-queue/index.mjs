@@ -308,16 +308,21 @@ async function analyzeOperations(task, env, fetchImpl) {
     const hasDelayEvidence = events.some(event =>
       Number(event.duration_ms) >= 30000 || /timeout|lease_expired/i.test(event.error_code || "")
     );
-    const nextSteps = modelNextSteps.slice(0, 5)
+    const seenNextSteps = new Set();
+    const nextSteps = modelNextSteps.slice(0, 10)
       .filter(value => typeof value === "string")
       .map(value => safeAnalysisText(value, 240))
       .filter(value => {
         if (!value || /(execute|run sql|shell command|delete|publish|scale|expand|saturation|queue capacity|queue full|自动删除|自动发布|扩容|队列饱和|队列容量)/i.test(value)) return false;
         if (/(duplicate|duplicated|重复)/i.test(value)) return false;
-        if (!hasDelayEvidence && /(delay|delayed|slow|timeout|延迟|超时|缓慢)/i.test(value)) return false;
+        if (!hasDelayEvidence && /(delay|delayed|slow|timeout|latency|duration|processing time|execution time|performance|optimi[sz]|延迟|超时|缓慢|耗时|处理时间|执行时间|运行时间|性能|优化时间|处理速度)/i.test(value)) return false;
         if (fallback.failure_count === 0 && /(failure|failed|error|失败|错误|故障|异常)/i.test(value)) return false;
+        const key = value.toLocaleLowerCase();
+        if (seenNextSteps.has(key)) return false;
+        seenNextSteps.add(key);
         return true;
-      });
+      })
+      .slice(0, 5);
     return {
       completed: true,
       summary: JSON.stringify({
