@@ -1,4 +1,4 @@
--- Verify that only staff can read completed analyze_operations summaries,
+-- Verify that only active administrators can read completed analyze_operations summaries,
 -- and that the RPC never exposes other task actions.
 INSERT INTO auth.users (id) VALUES
   ('00000000-0000-0000-0000-0000000000a1'),
@@ -57,7 +57,7 @@ DO $$
 BEGIN
   BEGIN
     PERFORM * FROM public.get_admin_agent_operation_analysis_summaries(10);
-    RAISE EXCEPTION 'ordinary member unexpectedly read AI analysis reports';
+    RAISE EXCEPTION 'non-admin unexpectedly read AI analysis reports';
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
