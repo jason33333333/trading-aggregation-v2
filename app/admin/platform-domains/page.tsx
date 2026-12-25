@@ -9,7 +9,7 @@ async function requireStaff() {
   if (!user) redirect("/login");
   const { data: profile } = await db.from("profiles").select("role,account_status").eq("id", user.id).maybeSingle();
   if (!profile || !["admin", "moderator"].includes(profile.role) || profile.account_status !== "active") redirect("/platforms");
-  return { db, user };
+  return { db, user, role: profile.role };
 }
 
 async function submitDomainEvidence(formData: FormData) {
@@ -56,7 +56,8 @@ async function submitDomainEvidence(formData: FormData) {
 
 async function reviewDomainEvidence(formData: FormData) {
   "use server";
-  const { db, user } = await requireStaff();
+  const { db, user, role } = await requireStaff();
+  if (role !== "admin") redirect("/admin/platform-domains?result=admin_required");
   const evidenceId = String(formData.get("evidence_id") || "").trim();
   const platformId = String(formData.get("platform_id") || "").trim();
   const decision = String(formData.get("decision") || "");
@@ -105,7 +106,7 @@ async function reviewDomainEvidence(formData: FormData) {
 }
 
 export default async function PlatformOfficialDomainsPage({ searchParams }: { searchParams: Promise<{ result?: string }> }) {
-  const { db } = await requireStaff();
+  const { db, role } = await requireStaff();
   const params = await searchParams;
   const [{ data: platforms, error: platformError }, { data: evidence, error: evidenceError }] = await Promise.all([
     db.from("platforms").select("id,name,name_en,website_url").not("website_url", "is", null).order("name").limit(1000),
@@ -119,7 +120,8 @@ export default async function PlatformOfficialDomainsPage({ searchParams }: { se
     submitted: "官网归属证据已登记为待审核，尚未对公众生效。",
     review_invalid: "审核参数无效；核验通过必须填写至少 8 个字符的审核说明，过期时间必须是未来时间。",
     review_error: "审核失败，请检查记录和权限。",
-    reviewed: "审核结果已保存，并已刷新公开目录缓存。"
+    reviewed: "审核结果已保存，并已刷新公开目录缓存。",
+    admin_required: "只有处于 active 状态的管理员可以核验、驳回或撤销官网归属证据；审核员可提交证据并查看队列。"
   };
   return <main className="container content-page">
     <p><a href="/admin">← 返回管理控制台</a></p>
@@ -145,7 +147,7 @@ export default async function PlatformOfficialDomainsPage({ searchParams }: { se
         <p>{item.evidence_summary}</p>
         <p className="muted">提交：{new Date(item.created_at).toLocaleString("zh-CN")} · 到期：{item.expires_at ? new Date(item.expires_at).toLocaleDateString("zh-CN") : "未设置"}</p>
         {item.review_note && <p>上次审核说明：{item.review_note}</p>}
-        <form action={reviewDomainEvidence} className="form">
+        {role === "admin" ? <form action={reviewDomainEvidence} className="form">
           <input type="hidden" name="evidence_id" value={item.id}/><input type="hidden" name="platform_id" value={item.platform_id}/>
           <label>审核说明<input name="review_note" required minLength={8} maxLength={1000} placeholder="核验品牌与域名归属的具体证据"/></label>
           <label>核验到期日（可选）<input name="expires_at" type="date"/></label>
@@ -154,7 +156,7 @@ export default async function PlatformOfficialDomainsPage({ searchParams }: { se
             <button className="btn secondary" name="decision" value="rejected">驳回</button>
             <button className="btn secondary" name="decision" value="revoked">撤销核验</button>
           </div>
-        </form>
+        </form> : <p className="muted">仅 active 管理员可审核官网归属证据。</p>}
       </article>;
     })}</div>}</section>
   </main>;
