@@ -76,12 +76,15 @@ test("official ASIC GET caps Retry-After and retries network exceptions", async 
     fetchImpl: async () => {
       calls += 1;
       if (calls === 1) throw new Error("temporary network failure");
-      return { status: 429, headers: { get: name => name === "retry-after" ? "60" : null } };
+      if (calls === 2) {
+        return { status: 429, headers: { get: name => name === "retry-after" ? "60" : null } };
+      }
+      return { status: 200, headers: { get: () => null } };
     },
     sleep: async ms => delays.push(ms),
   });
-  assert.equal(response.status, 429);
-  assert.equal(calls, 2);
+  assert.equal(response.status, 200);
+  assert.equal(calls, 3);
   assert.deepEqual(delays, [1000, 10000]);
 });
 
