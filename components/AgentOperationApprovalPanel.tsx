@@ -181,6 +181,7 @@ export function AgentOperationApprovalPanel() {
                       完成：{dateLabel(report.completedAt)} · 样本：{report.evidenceCount} 条 · 失败：{report.failureCount} 条
                     </small>
                     {report.model && <small className="muted">模型：{report.model}</small>}
+                    {report.aiStatus && <small className="muted">AI 状态：{report.aiStatus}</small>}
                     {report.aiAssessedStatus && report.aiAssessedStatus !== report.overallStatus && (
                       <p className="notice">模型原始判断为“{analysisStatusLabel(report.aiAssessedStatus)}”，与证据校验后的状态不同；以证据校验状态为准。</p>
                     )}
