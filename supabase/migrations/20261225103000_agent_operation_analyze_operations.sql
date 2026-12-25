@@ -1,7 +1,8 @@
 -- Risk-tiered approval policy for autonomous agent operations.
 -- Routine, explicitly classified neutral content may pass the approval gate automatically.
 -- Negative platform claims, exposure, complaints, regulatory/legal allegations and other
--- high-impact actions remain administrator-gated. This migration does NOT enable handlers.
+-- high-impact actions remain administrator-gated. This migration enables only the
+-- read-only analyze_operations handler after its Worker implementation is deployed.
 
 CREATE OR REPLACE FUNCTION private.enqueue_agent_operation_task(
   p_idempotency_key text,
