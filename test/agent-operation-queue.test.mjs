@@ -83,7 +83,7 @@ test("health action reports unhealthy endpoints and enqueues bounded read-only d
     }
     if (target.endsWith("/news")) throw new Error("private upstream response text");
     if (target.endsWith("/health")) {
-      return response(JSON.stringify({ ok: true, worker: "agent-operation-queue", databaseConfigured: true }));
+      return response(JSON.stringify({ ok: true, worker: "agent-operation-queue", databaseConfigured: true, aiEnabled: true }));
     }
     if (target.endsWith("/rpc/enqueue_agent_operation_task")) {
       const body = JSON.parse(init.body);
@@ -268,7 +268,7 @@ test("claimed supported task completes through the lease-protected RPC", async (
         const research = target.includes("platform-profile-research");
         return response(JSON.stringify(research
           ? { ok: true, aiEnabled: true, databaseConfigured: true }
-          : { ok: true, worker: "agent-operation-queue", databaseConfigured: true }));
+          : { ok: true, worker: "agent-operation-queue", databaseConfigured: true, aiEnabled: true }));
       }
       return response("<html>ok</html>");
     }
