@@ -1,5 +1,20 @@
 -- Auditable brand-to-official-domain evidence. HTTPS syntax alone is never proof of ownership.
 begin;
+
+create or replace function public.is_active_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public, auth
+as $function$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin' and account_status = 'active'
+  );
+$function$;
+revoke all on function public.is_active_admin() from public;
+grant execute on function public.is_active_admin() to authenticated;
 create table if not exists public.platform_official_domain_evidence (
   id uuid primary key default gen_random_uuid(),
   platform_id uuid not null references public.platforms(id) on delete cascade,
@@ -44,8 +59,8 @@ drop policy if exists platform_official_domain_staff_insert on public.platform_o
 create policy platform_official_domain_staff_insert on public.platform_official_domain_evidence
   for insert to authenticated with check (public.is_staff() and submitted_by = auth.uid() and verification_status = 'pending');
 drop policy if exists platform_official_domain_staff_update on public.platform_official_domain_evidence;
-create policy platform_official_domain_staff_update on public.platform_official_domain_evidence
-  for update to authenticated using (public.is_staff()) with check (public.is_staff());
+create policy platform_official_domain_admin_update on public.platform_official_domain_evidence
+  for update to authenticated using (public.is_active_admin()) with check (public.is_active_admin());
 grant select on public.platform_official_domain_evidence to anon, authenticated;
 grant insert, update on public.platform_official_domain_evidence to authenticated;
 commit;
