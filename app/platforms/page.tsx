@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PlatformDirectory } from "@/components/PlatformDirectory";
 import { getEsmaSnapshotRecord, isOfficialGovernmentRegisterUrl } from "@/lib/platform-regulatory-snapshot.mjs";
 import { isPublicPlatformDirectoryEntry } from "@/lib/platform-directory-eligibility.mjs";
+import { hasVerifiedOfficialDomain } from "@/lib/platform-official-domain.mjs";
 
 async function fetchAllRows<T>(buildQuery:()=>any):Promise<T[]> {
   const all:T[]=[];
@@ -31,7 +32,7 @@ export default async function Platforms() {
     const db=await createClient();
     // These three reads are independent; run them concurrently so directory startup
     // does not pay three sequential Supabase round trips.
-    const [candidateCountResult,licenseResult,publishedRowsResult]=await Promise.all([
+    const [candidateCountResult,licenseResult,publishedRowsResult,officialDomainRows]=await Promise.all([
       db.from("platform_regulatory_discovery_candidates")
         .select("*",{count:"exact",head:true}).eq("candidate_status","pending_review"),
       db.from("platform_regulatory_records")
@@ -39,7 +40,11 @@ export default async function Platforms() {
         .eq("record_status","active").in("verification_status",["verified","corroborated"]),
       fetchAllRows<any>(()=>db.from("platforms")
         .select("id,name,name_en,slug,category,region,founded_info,founded_info_en,description_zh,description_en,verification_status,last_verified_at,website_url,logo_url,instruments,legal_entities,regulators,fees,execution_notes,execution_notes_en,risk_records")
-        .eq("published",true).order("name"))
+        .eq("published",true).order("name")),
+      fetchAllRows<any>(()=>db.from("platform_official_domain_evidence")
+        .select("platform_id,website_host,verification_status,expires_at")
+        .eq("verification_status","verified")
+        .or("expires_at.is.null,expires_at.gt."+new Date().toISOString()))
     ]);
     if(candidateCountResult.error) console.error("Regulatory discovery candidate count query failed",candidateCountResult.error);
     else pendingCandidateCount=candidateCountResult.count??0;
@@ -65,10 +70,21 @@ export default async function Platforms() {
       const esmaSnapshot=getEsmaSnapshotRecord(platform);
       if(esmaSnapshot) licenseMap.set(platform.id,[esmaSnapshot]);
     }
+    const officialDomainMap=new Map<string,any[]>();
+    for(const evidence of officialDomainRows) {
+      const list=officialDomainMap.get(evidence.platform_id)??[];
+      list.push(evidence);
+      officialDomainMap.set(evidence.platform_id,list);
+    }
     const eligiblePlatformIds=new Set(licenseMap.keys());
     // A government-register legal entity is not automatically a retail trading platform.
-    // Require a classified market category and the brand's own official HTTPS website.
-    rows=publishedRows.filter((platform:any)=>eligiblePlatformIds.has(platform.id)&&isPublicPlatformDirectoryEntry(platform));
+    // In addition to a market category and a valid HTTPS URL, require a staff-reviewed,
+    // unexpired record that binds the exact hostname to this platform brand.
+    rows=publishedRows.filter((platform:any)=>
+      eligiblePlatformIds.has(platform.id)
+      && isPublicPlatformDirectoryEntry(platform)
+      && hasVerifiedOfficialDomain(platform.website_url,officialDomainMap.get(platform.id)??[])
+    );
     if(rows.length) {
       const idGroups=chunks(rows.map((platform:any)=>platform.id),200);
       const related=await Promise.all(idGroups.map(async ids=>{
