@@ -14,7 +14,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
-  IF NOT public.is_staff() THEN
+  IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'staff access required'
       USING ERRCODE = '42501';
   END IF;
