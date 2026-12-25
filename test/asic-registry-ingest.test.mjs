@@ -32,16 +32,22 @@ test("official ASIC GET retries transient HTTP failures and then succeeds", asyn
   const statuses = [503, 503, 200];
   const delays = [];
   let calls = 0;
+  let cancelledBodies = 0;
   const { fetchOfficialWithRetry } = await import("../scripts/asic-registry-ingest.mjs");
   const response = await fetchOfficialWithRetry("https://data.gov.au/example", {}, 1000, {
     fetchImpl: async () => {
       calls += 1;
-      return { status: statuses.shift(), headers: { get: () => null } };
+      return {
+        status: statuses.shift(),
+        headers: { get: () => null },
+        body: { cancel: async () => { cancelledBodies += 1; } },
+      };
     },
     sleep: async ms => delays.push(ms),
   });
   assert.equal(response.status, 200);
   assert.equal(calls, 3);
+  assert.equal(cancelledBodies, 2);
   assert.deepEqual(delays, [1000, 3000]);
 });
 
