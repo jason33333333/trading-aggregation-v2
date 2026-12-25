@@ -305,11 +305,16 @@ async function analyzeOperations(task, env, fetchImpl) {
       ? /(all tasks (are )?complete|no failures|system healthy|everything is normal|全部完成|没有失败|无异常|系统正常)/i.test(summaryText)
       : /(failure|failed|error|exception|失败|错误|故障|异常)/i.test(summaryText);
     const safeSummary = summaryContradictsEvidence ? fallback.summary : summaryText;
+    const hasDelayEvidence = events.some(event =>
+      Number(event.duration_ms) >= 30000 || /timeout|lease_expired/i.test(event.error_code || "")
+    );
     const nextSteps = modelNextSteps.slice(0, 5)
       .filter(value => typeof value === "string")
       .map(value => safeAnalysisText(value, 240))
       .filter(value => {
         if (!value || /(execute|run sql|shell command|delete|publish|scale|expand|saturation|queue capacity|queue full|自动删除|自动发布|扩容|队列饱和|队列容量)/i.test(value)) return false;
+        if (/(duplicate|duplicated|重复)/i.test(value)) return false;
+        if (!hasDelayEvidence && /(delay|delayed|slow|timeout|延迟|超时|缓慢)/i.test(value)) return false;
         if (fallback.failure_count === 0 && /(failure|failed|error|失败|错误|故障|异常)/i.test(value)) return false;
         return true;
       });
