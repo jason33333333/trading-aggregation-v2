@@ -3,7 +3,7 @@ import { fetchTextWithTimeout, runWithWorkerAudit } from "../../lib/audit/worker
 const PLATFORM_SCAN_CONCURRENCY = 2;
 const PLATFORM_RUNS_PER_DAY = 96;
 const MAX_PLATFORM_SCAN_BATCH = 20;
-const MAX_REGULATOR_SOURCE_BATCH = 10;
+const MAX_REGULATOR_SOURCE_BATCH = 2;
 const DAILY_SCAN_INTERVAL_MINUTES = 15;
 const DAILY_SCAN_AGE_MS = 24 * 60 * 60 * 1000;
 const FAILED_REGULATOR_RETRY_AGE_MS = 60 * 60 * 1000;
@@ -214,6 +214,10 @@ export function getRegulatorSourceBatchSize(dueCount,runsPerDay=PLATFORM_RUNS_PE
   // Two sources per run prevents a long-running resumable cursor from starving
   // other due official registers. The 15-minute schedule has ample daily capacity.
   return Math.min(cap,Math.max(due>1?2:1,Math.ceil(due/runs)));
+}
+
+export function getRegulatorSourceConcurrency(sourceCount) {
+  return Math.min(1, Math.max(0, Math.floor(Number(sourceCount) || 0)));
 }
 
 export function selectRegulatorSourceBatch(sources,limit) {
@@ -2032,7 +2036,7 @@ async function scanOfficialRegulatorSources(env,sources,progress=async()=>false)
       }
     }
   }
-  await Promise.all(Array.from({length:Math.min(4,sources.length)},()=>worker()));
+  await Promise.all(Array.from({length:getRegulatorSourceConcurrency(sources.length)},()=>worker()));
   return results;
 }
 export function getResearchRunRecoveryPlan(runs,nowMs=Date.now(),staleAgeMs=12*60*1000){

@@ -498,13 +498,22 @@ test("ESMA scan batch stays within a bounded subrequest budget", async () => {
 
 
 test("regulator batch size processes two due authorities per run to prevent cursor starvation", async () => {
- const {getRegulatorSourceBatchSize}=await import("../workers/platform-profile-research-crawler/index.mjs");
- assert.equal(getRegulatorSourceBatchSize(0),0);
- assert.equal(getRegulatorSourceBatchSize(1),1);
- assert.equal(getRegulatorSourceBatchSize(2),2);
- assert.equal(getRegulatorSourceBatchSize(5),2);
- assert.equal(getRegulatorSourceBatchSize(192,96,10),2);
- assert.equal(getRegulatorSourceBatchSize(1920,96,10),10);
+  const {getRegulatorSourceBatchSize}=await import("../workers/platform-profile-research-crawler/index.mjs");
+  assert.equal(getRegulatorSourceBatchSize(0),0);
+  assert.equal(getRegulatorSourceBatchSize(1),1);
+  assert.equal(getRegulatorSourceBatchSize(2),2);
+  assert.equal(getRegulatorSourceBatchSize(5),2);
+  assert.equal(getRegulatorSourceBatchSize(192,96,10),2);
+  assert.equal(getRegulatorSourceBatchSize(1920,96),2);
+  assert.equal(getRegulatorSourceBatchSize(1920,96,10),10);
+});
+
+test("regulator source adapters run sequentially per scheduled invocation to cap peak load", async () => {
+  const {getRegulatorSourceConcurrency}=await import("../workers/platform-profile-research-crawler/index.mjs");
+  assert.equal(getRegulatorSourceConcurrency(0),0);
+  assert.equal(getRegulatorSourceConcurrency(1),1);
+  assert.equal(getRegulatorSourceConcurrency(2),1);
+  assert.equal(getRegulatorSourceConcurrency(10),1);
 });
 
 test("regulator source batch reserves a slot for first-time or retrying portals while resumable registers continue",async()=>{
