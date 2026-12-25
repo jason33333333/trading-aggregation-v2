@@ -791,7 +791,7 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
               recommendation: "检查延迟。"
             }
           ],
-          next_steps: ["检查队列状态。"]
+          next_steps: ["扩容队列。", "检查队列状态。"]
         })
       })
     }
@@ -808,5 +808,6 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
   assert.equal(summary.ai_assessed_status, "critical");
   assert.equal(summary.failure_count, 0);
   assert.equal(summary.findings.length, 0);
+  assert.deepEqual(summary.next_steps, ["检查队列状态。"]);
   assert.match(summary.summary, /未发现明确失败事件/);
 });
