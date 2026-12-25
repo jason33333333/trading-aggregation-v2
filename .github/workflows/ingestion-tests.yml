@@ -89,9 +89,9 @@ jobs:
       - name: Verify AI analysis registration migration is idempotent
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225103000_agent_operation_analyze_operations.sql
 
-      - name: Create staff-only AI operations report reader
+      - name: Create admin-only AI operations report reader
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225110000_admin_agent_operation_analysis_reports.sql
-      - name: Verify staff-only AI operations report access
+      - name: Verify admin-only AI operations report access
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/admin-agent-operation-analysis-report-assertions.sql
       - name: Verify AI operations report reader migration is idempotent
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225110000_admin_agent_operation_analysis_reports.sql
