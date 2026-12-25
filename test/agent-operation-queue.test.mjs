@@ -551,7 +551,7 @@ test("create_internal_task delegates the daily audit to bounded AI operations an
   assert.equal(request.body.p_risk_level, "low");
   assert.equal(request.body.p_target_type, "audit_scope");
   assert.equal(request.body.p_target_id, "agent_operation_queue");
-  assert.deepEqual(request.body.p_payload, { limit: 50, since_minutes: 1440, module: "agent_operation_queue" });
+  assert.deepEqual(request.body.p_payload, { limit: 50, since_minutes: 1440, module: "" });
   assert.match(result.summary, /daily-readlogs-child/);
   assert.doesNotMatch(JSON.stringify(request.body), /publish|delete|regulatory_status|platform_verification/i);
 });
@@ -578,10 +578,10 @@ test("scheduled daily audit enqueues an idempotent AI operations analysis task",
   assert.equal(request.body.p_risk_level, "low");
   assert.deepEqual(request.body.p_payload, {
     idempotency_key: "daily-maintenance-analysis:2026-12-24",
-    action: "read_logs",
+    action: "analyze_operations",
     target_type: "audit_scope",
     target_id: "agent_operation_queue",
-    payload: { limit: 50, since_minutes: 1440, module: "agent_operation_queue" }
+    payload: { limit: 50, since_minutes: 1440, module: "" }
   });
   assert.doesNotMatch(JSON.stringify(request.body), /publish|delete|regulatory_status|platform_verification/i);
 });
