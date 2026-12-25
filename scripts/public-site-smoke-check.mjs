@@ -49,6 +49,10 @@ for (const path of paths) {
         lastError = describeHttpFailure(response, "non-success response", body);
       } else if (body.length < 100) {
         lastError = describeHttpFailure(response, `response body unexpectedly small (${body.length} bytes)`, body);
+      } else if (path === "/platforms" && body.includes("平台数据库暂时无法读取")) {
+        // HTTP 200 is not sufficient: the directory must not silently render its
+        // database-failure fallback as a successful smoke check.
+        lastError = describeHttpFailure(response, "directory rendered database-unavailable fallback", body);
       } else {
         console.log(`PASS ${path} -> HTTP ${response.status}; ${body.length} bytes; duration_ms=${durationMs}`);
         passed = true;
@@ -199,7 +203,8 @@ const protectedPaths = [
   "/admin/platform-regulatory",
   "/admin/platform-regulatory-candidates",
   "/admin/platform-research-runs",
-  "/admin/platform-reviews"
+  "/admin/platform-reviews",
+  "/admin/platform-domains"
 ];
 for (const path of protectedPaths) {
   const url = baseUrl + path;
