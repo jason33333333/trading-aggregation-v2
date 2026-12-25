@@ -12,7 +12,7 @@ test("public smoke check runs after deployment and checks the deployed revision"
   assert.match(workflow, /group:\s*public-site-smoke-check\s*\n/);
   assert.match(workflow, /cancel-in-progress:\s*false/);
   const collectorWorkflow = await readFile(new URL("../.github/workflows/collector-runtime-audit.yml", import.meta.url), "utf8");
-  assert.match(collectorWorkflow, /schedule:\s*\n\s+- cron: "52 \\*\\/3 \\* \\* \\*"/);
+  assert.ok(collectorWorkflow.includes('cron: "52 */3 * * *"'), "collector audit schedule must remain staggered");
 
   const smokeScript = await readFile(new URL("../scripts/public-site-smoke-check.mjs", import.meta.url), "utf8");
   assert.match(smokeScript, /marketProfileSlugs\s*=\s*\[/);
