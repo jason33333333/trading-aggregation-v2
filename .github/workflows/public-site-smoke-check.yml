@@ -3,7 +3,7 @@ name: Scheduled public site smoke check
 on:
   schedule:
     # Stagger away from the platform research Worker Cron at :00/:15/:30/:45.
-    - cron: "8,38 * * * *"
+    - cron: "5,35 * * * *"
   workflow_dispatch:
   workflow_run:
     workflows: ["Deploy main site to Cloudflare Workers"]
