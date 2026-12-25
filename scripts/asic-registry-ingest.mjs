@@ -76,6 +76,13 @@ export async function fetchOfficialWithRetry(url, init = {}, timeoutMs = 30_000,
     }
     if (response) {
       if (!isRetryableOfficialHttpStatus(response.status) || attempt === 2) return response;
+      // Discard the retryable response before opening another connection.
+      // A cancellation failure must not hide the original HTTP retry path.
+      try {
+        await response.body?.cancel();
+      } catch {
+        // Best-effort cleanup only; the bounded retry policy remains authoritative.
+      }
       await sleep(retryDelayMs(response, attempt));
       continue;
     }
