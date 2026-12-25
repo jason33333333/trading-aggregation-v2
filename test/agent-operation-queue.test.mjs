@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   handleQueueTask,
   processClaimedTask,
-  runQueueCycle
+  runQueueCycle,
+  enqueueDailyAuditTask
 } from "../workers/agent-operation-queue/index.mjs";
 
 const env = {
@@ -219,7 +220,7 @@ test("create_internal_task enqueues only a bounded low-risk child action", async
     }
   }, env, fetchImpl);
   assert.equal(result.completed, true);
-  assert.match(request.url, /rpc\/enqueue_agent_operation_task$/);
+  assert.ok(request.url.endsWith("/rpc/enqueue_agent_operation_task"));
   assert.equal(request.body.p_idempotency_key, "research:readlogs:0001");
   assert.equal(request.body.p_agent_key, "research_agent");
   assert.equal(request.body.p_action, "read_logs");
@@ -522,4 +523,76 @@ test("create_internal_task can delegate only a validated reply draft and cannot 
   assert.equal(request.body.p_target_type, "comment");
   assert.equal(request.body.p_target_id, "comment-123");
   assert.match(result.summary, /child-reply-draft-1/);
+});
+
+test("create_internal_task delegates the daily audit only to a bounded read-only log reader", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body) };
+    return response(JSON.stringify({ task_id: "daily-readlogs-child", status: "pending", requires_approval: false, deduplicated: false }));
+  };
+  const result = await handleQueueTask({
+    id: "daily-audit-parent",
+    action: "create_internal_task",
+    agent_key: "quality_audit",
+    payload: {
+      idempotency_key: "daily-maintenance-readlogs:2026-12-25",
+      action: "read_logs",
+      target_type: "audit_scope",
+      target_id: "agent_operation_queue",
+      payload: { limit: 50, since_minutes: 1440, module: "agent_operation_queue" }
+    }
+  }, env, fetchImpl);
+  assert.equal(result.completed, true);
+  assert.ok(request.url.endsWith("/rpc/enqueue_agent_operation_task"));
+  assert.equal(request.body.p_agent_key, "quality_audit");
+  assert.equal(request.body.p_action, "read_logs");
+  assert.equal(request.body.p_risk_level, "low");
+  assert.equal(request.body.p_target_type, "audit_scope");
+  assert.equal(request.body.p_target_id, "agent_operation_queue");
+  assert.deepEqual(request.body.p_payload, { limit: 50, since_minutes: 1440, module: "agent_operation_queue" });
+  assert.match(result.summary, /daily-readlogs-child/);
+  assert.doesNotMatch(JSON.stringify(request.body), /publish|delete|regulatory_status|platform_verification/i);
+});
+
+test("scheduled daily audit enqueues an idempotent internal task for bounded read-only logs", async () => {
+  let request;
+  const fetchImpl = async (url, init) => {
+    request = { url: String(url), body: JSON.parse(init.body) };
+    return response(JSON.stringify({
+      task_id: "daily-parent-task",
+      status: "pending",
+      requires_approval: false,
+      deduplicated: false
+    }));
+  };
+  const result = await enqueueDailyAuditTask(env, "2026-12-24", fetchImpl);
+  assert.equal(result.task_id, "daily-parent-task");
+  assert.equal(result.status, "pending");
+  assert.equal(result.deduplicated, false);
+  assert.match(request.url, /rpc\/enqueue_agent_operation_task$/);
+  assert.equal(request.body.p_idempotency_key, "daily-maintenance-parent:2026-12-24");
+  assert.equal(request.body.p_agent_key, "quality_audit");
+  assert.equal(request.body.p_action, "create_internal_task");
+  assert.equal(request.body.p_risk_level, "low");
+  assert.deepEqual(request.body.p_payload, {
+    idempotency_key: "daily-maintenance-readlogs:2026-12-24",
+    action: "read_logs",
+    target_type: "audit_scope",
+    target_id: "agent_operation_queue",
+    payload: { limit: 50, since_minutes: 1440, module: "agent_operation_queue" }
+  });
+  assert.doesNotMatch(JSON.stringify(request.body), /publish|delete|regulatory_status|platform_verification/i);
+});
+
+test("scheduled daily audit rejects malformed and impossible calendar dates before network access", async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; throw new Error("must not call"); };
+  for (const invalidDate of ["not-a-date", "2026-02-30", "2026-13-01", "2025-02-29", "2026-04-31"]) {
+    await assert.rejects(
+      enqueueDailyAuditTask(env, invalidDate, fetchImpl),
+      /real UTC YYYY-MM-DD calendar date/
+    );
+  }
+  assert.equal(calls, 0);
 });
