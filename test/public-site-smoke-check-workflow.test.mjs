@@ -6,11 +6,13 @@ test("public smoke check runs after deployment and checks the deployed revision"
   const workflow = await readFile(new URL("../.github/workflows/public-site-smoke-check.yml", import.meta.url), "utf8");
   assert.match(workflow, /workflow_run:\s*\n\s+workflows:\s*\["Deploy main site to Cloudflare Workers"\]/);
   assert.match(workflow, /ref:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\|\|\s*github\.sha\s*\}\}/);
-  assert.match(workflow, /schedule:\s*\n\s+- cron: "8,38 \\* \\* \\* \\*"/);
+  assert.match(workflow, /schedule:\s*\n\s+- cron: "5,35 \\* \\* \\* \\*"/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /scripts\/public-site-smoke-check\.mjs/);
   assert.match(workflow, /group:\s*public-site-smoke-check\s*\n/);
   assert.match(workflow, /cancel-in-progress:\s*false/);
+  const collectorWorkflow = await readFile(new URL("../.github/workflows/collector-runtime-audit.yml", import.meta.url), "utf8");
+  assert.match(collectorWorkflow, /schedule:\s*\n\s+- cron: "52 \\*\\/3 \\* \\* \\*"/);
 
   const smokeScript = await readFile(new URL("../scripts/public-site-smoke-check.mjs", import.meta.url), "utf8");
   assert.match(smokeScript, /marketProfileSlugs\s*=\s*\[/);
