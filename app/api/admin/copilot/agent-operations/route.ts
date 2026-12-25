@@ -11,6 +11,88 @@ function sameOrigin(request: NextRequest) {
   }
 }
 
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function safeText(value: unknown, limit = 400): string {
+  return typeof value === "string"
+    ? value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, limit)
+    : "";
+}
+
+function normalizeAnalysisReports(rows: unknown) {
+  if (!Array.isArray(rows)) return [];
+  return rows.slice(0, 10).flatMap((row: unknown) => {
+    if (!isRecord(row) || typeof row.result_summary !== "string") return [];
+    let parsed: unknown;
+    try { parsed = JSON.parse(row.result_summary); } catch { return []; }
+    if (!isRecord(parsed)) return [];
+    const engine = parsed.analysis_engine;
+    if (engine !== "cloudflare_ai" && engine !== "deterministic_fallback") return [];
+    const statuses = new Set(["healthy", "watch", "critical"]);
+    const overallStatus = typeof parsed.overall_status === "string" && statuses.has(parsed.overall_status)
+      ? parsed.overall_status
+      : "watch";
+    const aiAssessedStatus = typeof parsed.ai_assessed_status === "string" && statuses.has(parsed.ai_assessed_status)
+      ? parsed.ai_assessed_status
+      : null;
+    const severities = new Set(["low", "medium", "high", "critical"]);
+    const findings = Array.isArray(parsed.findings) ? parsed.findings.slice(0, 5).flatMap((item: unknown) => {
+      if (!isRecord(item) || typeof item.severity !== "string" || !severities.has(item.severity)) return [];
+      const title = safeText(item.title, 120);
+      const recommendation = safeText(item.recommendation, 400);
+      if (!title || !recommendation) return [];
+      const evidenceRefs = Array.isArray(item.evidence_event_refs)
+        ? item.evidence_event_refs.slice(0, 5).flatMap((ref: unknown) => {
+          if (!isRecord(ref)) return [];
+          const eventType = safeText(ref.event_type, 120);
+          if (!eventType) return [];
+          return [{
+            eventType,
+            status: safeText(ref.status, 40),
+            errorCode: safeText(ref.error_code, 100) || null
+          }];
+        })
+        : Array.isArray(item.evidence_event_types)
+          ? item.evidence_event_types.slice(0, 5).map((eventType: unknown) => ({
+            eventType: safeText(eventType, 120),
+            status: "legacy",
+            errorCode: null
+          })).filter((ref: { eventType: string }) => ref.eventType)
+          : [];
+      return [{ severity: item.severity, title, recommendation, evidenceRefs }];
+    }) : [];
+    const nextSteps = Array.isArray(parsed.next_steps)
+      ? parsed.next_steps.slice(0, 5).map((value: unknown) => safeText(value, 240)).filter(Boolean)
+      : [];
+    const topErrorCodes = Array.isArray(parsed.top_error_codes)
+      ? parsed.top_error_codes.slice(0, 5).flatMap((item: unknown) => {
+        if (!isRecord(item)) return [];
+        const code = safeText(item.code, 100);
+        const count = Number(item.count);
+        return code && Number.isFinite(count) ? [{ code, count: Math.max(0, Math.min(100000, Math.trunc(count))) }] : [];
+      })
+      : [];
+    return [{
+      id: safeText(row.id, 80),
+      completedAt: safeText(row.completed_at, 80),
+      analysisEngine: engine,
+      aiStatus: safeText(parsed.ai_status, 60),
+      model: safeText(parsed.model, 120),
+      overallStatus,
+      aiAssessedStatus,
+      evidenceCount: Math.max(0, Math.min(10000, Number(parsed.evidence_count) || 0)),
+      failureCount: Math.max(0, Math.min(10000, Number(parsed.failure_count) || 0)),
+      summary: safeText(parsed.summary, 600),
+      findings,
+      topErrorCodes,
+      nextSteps
+    }];
+  });
+}
+
 async function requireAdmin() {
   const db = await createClient();
   const { data: { user }, error: authError } = await db.auth.getUser();
@@ -35,9 +117,18 @@ export async function GET() {
       console.error("[agent-operations] summary read failed", { code: error.code, message: error.message });
       return NextResponse.json({ error: "读取自主运维任务失败；请确认队列只读视图迁移已部署。" }, { status: 503 });
     }
+    const { data: reportData, error: reportError } = await auth.db.rpc(
+      "get_admin_agent_operation_analysis_summaries",
+      { p_limit: 10 }
+    );
+    if (reportError) {
+      console.error("[agent-operations] AI report read failed", { code: reportError.code, message: reportError.message });
+    }
     return NextResponse.json({
       checkedAt: new Date().toISOString(),
-      tasks: Array.isArray(data) ? data : []
+      tasks: Array.isArray(data) ? data : [],
+      analysisReports: normalizeAnalysisReports(reportData),
+      analysisError: reportError ? "AI 分析报告暂不可用；请检查管理员报告读取迁移。" : null
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[agent-operations] list failed", error);

@@ -24,12 +24,53 @@ type Task = {
   completed_at: string | null;
 };
 
-type Payload = { checkedAt: string; tasks: Task[] };
+type AnalysisFinding = {
+  severity: "low" | "medium" | "high" | "critical";
+  title: string;
+  recommendation: string;
+  evidenceRefs: Array<{ eventType: string; status: string; errorCode: string | null }>;
+};
+
+type AnalysisReport = {
+  id: string;
+  completedAt: string;
+  analysisEngine: "cloudflare_ai" | "deterministic_fallback";
+  aiStatus: string;
+  model: string;
+  overallStatus: "healthy" | "watch" | "critical";
+  aiAssessedStatus: "healthy" | "watch" | "critical" | null;
+  evidenceCount: number;
+  failureCount: number;
+  summary: string;
+  findings: AnalysisFinding[];
+  topErrorCodes: Array<{ code: string; count: number }>;
+  nextSteps: string[];
+};
+
+type Payload = {
+  checkedAt: string;
+  tasks: Task[];
+  analysisReports?: AnalysisReport[];
+  analysisError?: string | null;
+};
 
 function dateLabel(value?: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "时间不可用" : date.toLocaleString("zh-CN");
+}
+
+function analysisStatusLabel(status: AnalysisReport["overallStatus"]) {
+  if (status === "critical") return "严重";
+  if (status === "watch") return "需要关注";
+  return "未发现明确失败";
+}
+
+function severityLabel(severity: AnalysisFinding["severity"]) {
+  const labels: Record<AnalysisFinding["severity"], string> = {
+    low: "低", medium: "中", high: "高", critical: "严重"
+  };
+  return labels[severity];
 }
 
 function statusLabel(status: string, requiresApproval: boolean) {
@@ -117,6 +158,63 @@ export function AgentOperationApprovalPanel() {
             <article className="card"><p className="muted">等待人工审批</p><h3>{awaiting.length}</h3></article>
             <article className="card"><p className="muted">待执行 / 执行中</p><h3>{active.length}</h3></article>
           </div>
+          <section className="card" aria-label="AI 运营分析报告">
+            <div className="admin-heading">
+              <div>
+                <h3>AI 运营分析报告</h3>
+                <p className="muted">只展示已完成的只读分析。模型建议经过证据匹配后才显示，不会自动执行建议。</p>
+              </div>
+            </div>
+            {data.analysisError && <p className="notice" role="alert">{data.analysisError}</p>}
+            {!(data.analysisReports || []).length ? (
+              <p className="muted">暂无可展示的 AI 分析报告。完成下一轮分析任务后会自动出现在这里。</p>
+            ) : (
+              <div className="grid">
+                {(data.analysisReports || []).map(report => (
+                  <article className="card" key={report.id}>
+                    <div className="admin-heading">
+                      <strong>{analysisStatusLabel(report.overallStatus)}</strong>
+                      <span className="tag">{report.analysisEngine === "cloudflare_ai" ? "Cloudflare AI" : "规则回退"}</span>
+                    </div>
+                    <p>{report.summary || "本次分析没有生成摘要。"}</p>
+                    <small className="muted">
+                      完成：{dateLabel(report.completedAt)} · 样本：{report.evidenceCount} 条 · 失败：{report.failureCount} 条
+                    </small>
+                    {report.model && <small className="muted">模型：{report.model}</small>}
+                    {report.aiStatus && <small className="muted">AI 状态：{report.aiStatus}</small>}
+                    {report.aiAssessedStatus && report.aiAssessedStatus !== report.overallStatus && (
+                      <p className="notice">模型原始判断为“{analysisStatusLabel(report.aiAssessedStatus)}”，与证据校验后的状态不同；以证据校验状态为准。</p>
+                    )}
+                    <div>
+                      <b>证据校验后的发现</b>
+                      {!report.findings.length ? (
+                        <p className="muted">没有保留缺乏证据支持的异常发现。</p>
+                      ) : report.findings.map((finding, index) => (
+                        <div key={index}>
+                          <p><span className="tag">{severityLabel(finding.severity)}</span> <strong>{finding.title}</strong></p>
+                          <p>{finding.recommendation}</p>
+                          {!!finding.evidenceRefs.length && (
+                            <small className="muted">
+                              证据：{finding.evidenceRefs.map(ref => `${ref.eventType}（${ref.status}${ref.errorCode ? ` / ${ref.errorCode}` : ""}）`).join("；")}
+                            </small>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    {!!report.topErrorCodes.length && (
+                      <p className="muted">错误码：{report.topErrorCodes.map(item => `${item.code} × ${item.count}`).join("；")}</p>
+                    )}
+                    {!!report.nextSteps.length && (
+                      <div>
+                        <b>建议检查</b>
+                        <ul>{report.nextSteps.map((step, index) => <li key={index}>{step}</li>)}</ul>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
           {!tasks.length ? (
             <p className="notice">当前队列为空。定时 Worker 正常运行不等于 AI 已生成维护任务；任务生产器接入后，建议和审批请求会显示在这里。</p>
           ) : (
