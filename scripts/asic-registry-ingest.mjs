@@ -39,6 +39,52 @@ async function fetchWithTimeout(url, init = {}, timeoutMs = 30_000) {
   }
 }
 
+export function isRetryableOfficialHttpStatus(status) {
+  return status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599);
+}
+
+function retryDelayMs(response, attempt) {
+  const retryAfter = response?.headers?.get?.("retry-after");
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    const parsed = Number.isFinite(seconds)
+      ? seconds * 1000
+      : Date.parse(retryAfter) - Date.now();
+    if (Number.isFinite(parsed) && parsed > 0) return Math.min(parsed, 10_000);
+  }
+  return attempt === 0 ? 1_000 : 3_000;
+}
+
+export async function fetchOfficialWithRetry(url, init = {}, timeoutMs = 30_000, options = {}) {
+  const fetchImpl = options.fetchImpl || fetch;
+  const sleep = options.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        ...init,
+        signal: controller.signal,
+        redirect: "follow",
+      });
+    } catch (error) {
+      lastError = error;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (response) {
+      if (!isRetryableOfficialHttpStatus(response.status) || attempt === 2) return response;
+      await sleep(retryDelayMs(response, attempt));
+      continue;
+    }
+    if (attempt === 2) throw lastError;
+    await sleep(attempt === 0 ? 1_000 : 3_000);
+  }
+  throw lastError || new Error("Official ASIC request failed without a response");
+}
+
 async function readDataset(response) {
   if (!response.ok) throw new Error("ASIC dataset download HTTP " + response.status);
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -59,7 +105,7 @@ async function fetchOfficialDataset() {
   const metadataErrors = [];
   for (const metadataUrl of metadataUrls) {
     try {
-      const response = await fetchWithTimeout(metadataUrl, {
+      const response = await fetchOfficialWithRetry(metadataUrl, {
         headers: { Accept: "application/json", "User-Agent": "TradingAggregationASICIngest/1.0" },
       }, 20_000);
       if (!response.ok) throw new Error("metadata HTTP " + response.status);
@@ -85,7 +131,7 @@ async function fetchOfficialDataset() {
   for (const url of candidates) {
     try {
       assertOfficialDataGovUrl(url);
-      const response = await fetchWithTimeout(url, {
+      const response = await fetchOfficialWithRetry(url, {
         headers: {
           Accept: "text/tab-separated-values,text/csv,application/octet-stream,*/*",
           "User-Agent": "TradingAggregationASICIngest/1.0",
