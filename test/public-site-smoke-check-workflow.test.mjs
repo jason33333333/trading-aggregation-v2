@@ -16,6 +16,8 @@ test("public smoke check runs after deployment and checks the deployed revision"
   assert.match(smokeScript, /marketProfileSlugs\s*=\s*\[/);
   assert.match(smokeScript, /duration_ms=/);
   assert.match(smokeScript, /CLOUDFLARE_WORKER_RESOURCE_LIMIT/);
+  assert.match(smokeScript, /marketProfileBatchSize = 2/);
+  assert.match(smokeScript, /offset \+= marketProfileBatchSize/);
   assert.match(smokeScript, /response\.status === 503 && \/Worker exceeded resource limits\/i\.test/);
   assert.match(smokeScript, /if \(failures > 0\) process\.exitCode = 1/);
   for (const slug of ["coinbase", "kraken", "exness", "ig", "oanda", "pepperstone", "cmc-markets", "plus500", "xtb", "amp-futures", "charles-schwab", "ninjatrader", "etoro", "futu", "interactive-brokers", "robinhood", "saxo-bank"]) {
