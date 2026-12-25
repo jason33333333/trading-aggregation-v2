@@ -10,7 +10,8 @@ import {
 const env = {
   SUPABASE_URL: "https://example.supabase.co",
   SUPABASE_SERVICE_ROLE_KEY: "test-only-secret",
-  AGENT_QUEUE_WORKER_ID: "test-worker"
+  AGENT_QUEUE_WORKER_ID: "test-worker",
+  AI: { run: async () => ({ response: "{}" }) }
 };
 
 function response(body = "", status = 200, headers = {}) {
@@ -38,7 +39,7 @@ test("health action probes only the fixed production endpoints and reports each 
       const research = String(url).includes("platform-profile-research");
       return response(JSON.stringify(research
         ? { ok: true, aiEnabled: true, databaseConfigured: true }
-        : { ok: true, worker: "agent-operation-queue", databaseConfigured: true }));
+        : { ok: true, worker: "agent-operation-queue", databaseConfigured: true, aiEnabled: true }));
     }
     return response("<html>ok</html>");
   };
@@ -674,7 +675,7 @@ test("analyze_operations falls back to deterministic evidence summary when AI bi
     id: "task-ai-analysis-fallback",
     action: "analyze_operations",
     payload: { limit: 5, since_minutes: 30, module: "agent_operation_queue" }
-  }, env, fetchImpl);
+  }, { ...env, AI: undefined }, fetchImpl);
   const summary = JSON.parse(result.summary);
   assert.equal(result.completed, true);
   assert.equal(summary.analysis_engine, "deterministic_fallback");
