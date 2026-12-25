@@ -619,7 +619,7 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
           }],
           next_steps: ["查看失败 Worker 的运行记录。"]
         });
-        return { response: "分析结果如下：\\n" + " ` ` `json\\n".replaceAll(" ", "") + json + "\\n" + " ` ` `".replaceAll(" ", "") };
+        return { response: "分析结果如下：" + json + " 以上是分析结果。" };
       }
     }
   };
