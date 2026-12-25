@@ -526,7 +526,7 @@ test("create_internal_task can delegate only a validated reply draft and cannot 
 });
 
 
-test("create_internal_task delegates the daily audit only to a bounded read-only log reader", async () => {
+test("create_internal_task delegates the daily audit to bounded AI operations analysis", async () => {
   let request;
   const fetchImpl = async (url, init) => {
     request = { url: String(url), body: JSON.parse(init.body) };
@@ -537,17 +537,17 @@ test("create_internal_task delegates the daily audit only to a bounded read-only
     action: "create_internal_task",
     agent_key: "quality_audit",
     payload: {
-      idempotency_key: "daily-maintenance-readlogs:2026-12-25",
-      action: "read_logs",
+      idempotency_key: "daily-maintenance-analysis:2026-12-25",
+      action: "analyze_operations",
       target_type: "audit_scope",
       target_id: "agent_operation_queue",
-      payload: { limit: 50, since_minutes: 1440, module: "agent_operation_queue" }
+      payload: { limit: 50, since_minutes: 1440, module: "" }
     }
   }, env, fetchImpl);
   assert.equal(result.completed, true);
   assert.ok(request.url.endsWith("/rpc/enqueue_agent_operation_task"));
   assert.equal(request.body.p_agent_key, "quality_audit");
-  assert.equal(request.body.p_action, "read_logs");
+  assert.equal(request.body.p_action, "analyze_operations");
   assert.equal(request.body.p_risk_level, "low");
   assert.equal(request.body.p_target_type, "audit_scope");
   assert.equal(request.body.p_target_id, "agent_operation_queue");
@@ -556,7 +556,7 @@ test("create_internal_task delegates the daily audit only to a bounded read-only
   assert.doesNotMatch(JSON.stringify(request.body), /publish|delete|regulatory_status|platform_verification/i);
 });
 
-test("scheduled daily audit enqueues an idempotent internal task for bounded read-only logs", async () => {
+test("scheduled daily audit enqueues an idempotent AI operations analysis task", async () => {
   let request;
   const fetchImpl = async (url, init) => {
     request = { url: String(url), body: JSON.parse(init.body) };
@@ -577,7 +577,7 @@ test("scheduled daily audit enqueues an idempotent internal task for bounded rea
   assert.equal(request.body.p_action, "create_internal_task");
   assert.equal(request.body.p_risk_level, "low");
   assert.deepEqual(request.body.p_payload, {
-    idempotency_key: "daily-maintenance-readlogs:2026-12-24",
+    idempotency_key: "daily-maintenance-analysis:2026-12-24",
     action: "read_logs",
     target_type: "audit_scope",
     target_id: "agent_operation_queue",
@@ -595,5 +595,103 @@ test("scheduled daily audit rejects malformed and impossible calendar dates befo
       /real UTC YYYY-MM-DD calendar date/
     );
   }
+  assert.equal(calls, 0);
+});
+
+
+test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit projection", async () => {
+  let requested;
+  let modelInput;
+  const aiEnv = {
+    ...env,
+    AI: {
+      async run(model, input) {
+        modelInput = { model, input };
+        return { response: JSON.stringify({
+          overall_status: "watch",
+          summary: "样本中发现一项失败事件，需要继续排查。",
+          findings: [{
+            severity: "high",
+            title: "研究任务出现失败",
+            evidence_event_types: ["worker.failed", "invented.event"],
+            recommendation: "检查对应 Worker 最近一次运行和错误码。"
+          }],
+          next_steps: ["查看失败 Worker 的运行记录。"]
+        }) };
+      }
+    }
+  };
+  const fetchImpl = async (url, init) => {
+    requested = { url: new URL(url), init };
+    return response(JSON.stringify([{
+      occurred_at: "2026-12-25T09:00:00.000Z",
+      event_type: "worker.failed",
+      module: "platform_profile_research_crawler",
+      action: "scheduled",
+      status: "failed",
+      error_code: "upstream_503",
+      target_type: "worker",
+      duration_ms: 1200,
+      metadata: { private: "never selected" },
+      error_summary: "private diagnostic text",
+      target_id: "sensitive-target",
+      actor_id: "sensitive-actor"
+    }]));
+  };
+  const result = await handleQueueTask({
+    id: "task-ai-analysis-1",
+    action: "analyze_operations",
+    payload: { limit: 10, since_minutes: 60, module: "" }
+  }, aiEnv, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(result.completed, true);
+  assert.equal(requested.url.pathname, "/rest/v1/audit_events");
+  assert.equal(requested.url.searchParams.get("limit"), "10");
+  assert.equal(requested.url.searchParams.get("select"),
+    "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
+  assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
+  assert.equal(modelInput.model, "@cf/meta/llama-3.1-8b-instruct-fast");
+  assert.equal(summary.analysis_engine, "cloudflare_ai");
+  assert.equal(summary.ai_status, "completed");
+  assert.equal(summary.failure_count, 1);
+  assert.deepEqual(summary.findings[0].evidence_event_types, ["worker.failed"]);
+  assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
+  assert.doesNotMatch(result.summary, /private diagnostic|sensitive-target|sensitive-actor|invented.event/);
+});
+
+test("analyze_operations falls back to deterministic evidence summary when AI binding is unavailable", async () => {
+  const fetchImpl = async () => response(JSON.stringify([{
+    occurred_at: "2026-12-25T09:00:00.000Z",
+    event_type: "agent.operation_task.failed",
+    module: "agent_operation_queue",
+    action: "complete",
+    status: "failed",
+    error_code: "lease_expired",
+    target_type: "agent_operation_task",
+    duration_ms: 50
+  }]));
+  const result = await handleQueueTask({
+    id: "task-ai-analysis-fallback",
+    action: "analyze_operations",
+    payload: { limit: 5, since_minutes: 30, module: "agent_operation_queue" }
+  }, env, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(result.completed, true);
+  assert.equal(summary.analysis_engine, "deterministic_fallback");
+  assert.equal(summary.ai_status, "ai_binding_unavailable");
+  assert.equal(summary.failure_count, 1);
+  assert.equal(summary.top_error_codes[0].code, "lease_expired");
+  assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
+});
+
+test("analyze_operations rejects unsupported filters before database or model access", async () => {
+  let calls = 0;
+  const aiEnv = { ...env, AI: { run: async () => { calls++; return {}; } } };
+  const fetchImpl = async () => { calls++; throw new Error("must not fetch"); };
+  await assert.rejects(handleQueueTask({
+    id: "task-ai-analysis-invalid",
+    action: "analyze_operations",
+    payload: { limit: 500, command: "delete" }
+  }, aiEnv, fetchImpl), /analyze_operations/);
   assert.equal(calls, 0);
 });
