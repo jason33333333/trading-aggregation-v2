@@ -26,3 +26,35 @@ test("ASIC discovery rows retain official evidence and are never auto-published"
   assert.equal("published" in rows[0], false);
   assert.equal("verification_status" in rows[0], false);
 });
+
+
+test("official ASIC GET retries transient HTTP failures and then succeeds", async () => {
+  const statuses = [503, 503, 200];
+  const delays = [];
+  let calls = 0;
+  const { fetchOfficialWithRetry } = await import("../scripts/asic-registry-ingest.mjs");
+  const response = await fetchOfficialWithRetry("https://data.gov.au/example", {}, 1000, {
+    fetchImpl: async () => {
+      calls += 1;
+      return { status: statuses.shift(), headers: { get: () => null } };
+    },
+    sleep: async ms => delays.push(ms),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [1000, 3000]);
+});
+
+test("official ASIC GET does not retry permanent client errors", async () => {
+  let calls = 0;
+  const { fetchOfficialWithRetry } = await import("../scripts/asic-registry-ingest.mjs");
+  const response = await fetchOfficialWithRetry("https://data.gov.au/example", {}, 1000, {
+    fetchImpl: async () => {
+      calls += 1;
+      return { status: 404, headers: { get: () => null } };
+    },
+    sleep: async () => assert.fail("permanent 404 must not be retried"),
+  });
+  assert.equal(response.status, 404);
+  assert.equal(calls, 1);
+});
