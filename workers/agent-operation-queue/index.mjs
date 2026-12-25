@@ -308,7 +308,9 @@ async function analyzeOperations(task, env, fetchImpl) {
     const nextSteps = modelNextSteps.slice(0, 5)
       .filter(value => typeof value === "string")
       .map(value => safeAnalysisText(value, 240))
-      .filter(value => value && !/(execute|run sql|shell command|delete|publish|自动删除|自动发布)/i.test(value));
+      .filter(value => value
+        && !/(execute|run sql|shell command|delete|publish|scale|expand|saturation|queue capacity|queue full|自动删除|自动发布|扩容|队列饱和|队列容量)/i.test(value)
+        && !/(failure|failed|error|失败|错误|故障|异常)/i.test(value) || (fallback.failure_count > 0 && typeof value === "string" && safeAnalysisText(value, 240)));
     return {
       completed: true,
       summary: JSON.stringify({
