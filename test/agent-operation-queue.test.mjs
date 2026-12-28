@@ -645,7 +645,13 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
             ],
             recommendation: "检查对应 Worker 最近一次运行和错误码。"
           }],
-          next_steps: ["查看失败 Worker 的运行记录。", "查看失败 Worker 的运行记录。", "优化任务处理时间。", "核对相关模块的配置。"]
+          next_steps: [
+            { step: "查看失败 Worker 的运行记录。", evidence_event_refs: [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] },
+            { step: "查看失败 Worker 的运行记录。", evidence_event_refs: [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] },
+            { step: "优化任务处理时间。", evidence_event_refs: [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] },
+            { step: "核对相关模块的配置。", evidence_event_refs: [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] },
+            { step: "执行未授权的删除操作。", evidence_event_refs: [{ event_ref: "invented", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] }
+          ]
         });
         return { response: "分析结果如下：" + json + " 以上是分析结果。" };
       }
@@ -697,6 +703,11 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
   assert.match(summary.summary, /样本范围/);
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
   assert.deepEqual(summary.next_steps, ["查看失败 Worker 的运行记录。", "核对相关模块的配置。"]);
+  assert.equal(summary.next_step_evidence_refs.length, 2);
+  assert.deepEqual(summary.next_step_evidence_refs[0].evidence_event_refs, [{
+    event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503"
+  }]);
+  assert.doesNotMatch(JSON.stringify(summary.next_step_evidence_refs), /invented/);
   assert.ok(result.summary.length < 4000);
   assert.doesNotMatch(result.summary, /private diagnostic|sensitive-target|sensitive-actor|invented.event/);
 });
