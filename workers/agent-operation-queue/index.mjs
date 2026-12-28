@@ -138,7 +138,7 @@ async function readAuditLogs(task, env, fetchImpl) {
     });
     if (countResponse.ok) {
       const contentRange = countResponse.headers.get("content-range") || "";
-      const match = contentRange.match(/\\/(\\d+|\\*)$/);
+      const match = contentRange.match(/\/(\d+|\*)$/);
       if (match && match[1] !== "*") totalCount = Number(match[1]);
     }
   } catch {
