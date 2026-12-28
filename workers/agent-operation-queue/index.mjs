@@ -2,13 +2,24 @@ import { runWithWorkerAudit } from "../../lib/audit/worker.mjs";
 
 const DEFAULT_BATCH_SIZE = 5;
 const DEFAULT_LEASE_SECONDS = 120;
-const MAX_SUMMARY_LENGTH = 4000;
+const MAX_SUMMARY_LENGTH = 32000;
 const OPERATIONS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const SUPPORTED_ACTIONS = new Set(["read_health", "read_queue", "read_logs", "analyze_operations", "read_public_source", "flag_for_human_review", "draft_user_reply", "create_internal_task"]);
 
 function safeErrorCode(value) {
   const code = String(value || "agent_task_failed").toLowerCase().replace(/[^a-z0-9_-]/g, "_").slice(0, 80);
   return /^[a-z][a-z0-9_-]{1,79}$/.test(code) ? code : "agent_task_failed";
+}
+
+export function boundTaskResultSummary(value) {
+  const summary = String(value || "");
+  if (summary.length <= MAX_SUMMARY_LENGTH) return summary;
+  if (summary.trimStart().startsWith("{") || summary.trimStart().startsWith("[")) {
+    const error = new Error("Structured task result exceeds the safe storage limit");
+    error.code = "result_summary_exceeds_storage_limit";
+    throw error;
+  }
+  return summary.slice(0, MAX_SUMMARY_LENGTH);
 }
 
 function queueHealthStatus(env) {
@@ -861,7 +872,7 @@ export async function processClaimedTask(task, env, workerId, fetchImpl = fetch)
       await rpc(env, "complete_agent_operation_task", {
         p_task_id: task.id,
         p_worker_id: workerId,
-        p_result_summary: String(result.summary || "").slice(0, MAX_SUMMARY_LENGTH)
+        p_result_summary: boundTaskResultSummary(result.summary || "")
       }, fetchImpl);
       return { task_id: task.id, status: "completed" };
     }
