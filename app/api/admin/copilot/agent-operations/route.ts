@@ -31,7 +31,7 @@ function normalizeAnalysisReports(rows: unknown) {
     if (!isRecord(parsed)) return [];
     const engine = parsed.analysis_engine;
     if (engine !== "cloudflare_ai" && engine !== "deterministic_fallback") return [];
-    const statuses = new Set(["healthy", "watch", "critical"]);
+    const statuses = new Set(["healthy", "watch", "critical", "insufficient_evidence"]);
     const overallStatus = typeof parsed.overall_status === "string" && statuses.has(parsed.overall_status)
       ? parsed.overall_status
       : "watch";
@@ -50,6 +50,7 @@ function normalizeAnalysisReports(rows: unknown) {
           const eventType = safeText(ref.event_type, 120);
           if (!eventType) return [];
           return [{
+            eventRef: safeText(ref.event_ref, 40),
             eventType,
             status: safeText(ref.status, 40),
             errorCode: safeText(ref.error_code, 100) || null
@@ -67,6 +68,41 @@ function normalizeAnalysisReports(rows: unknown) {
     const nextSteps = Array.isArray(parsed.next_steps)
       ? parsed.next_steps.slice(0, 5).map((value: unknown) => safeText(value, 240)).filter(Boolean)
       : [];
+    const nextStepEvidenceRefs = Array.isArray(parsed.next_step_evidence_refs)
+      ? parsed.next_step_evidence_refs.slice(0, 5).flatMap((item: unknown) => {
+        if (!isRecord(item)) return [];
+        const step = safeText(item.step, 240);
+        if (!step || !Array.isArray(item.evidence_event_refs)) return [];
+        const evidenceRefs = item.evidence_event_refs.slice(0, 5).flatMap((ref: unknown) => {
+          if (!isRecord(ref)) return [];
+          const eventRef = safeText(ref.event_ref, 40);
+          const eventType = safeText(ref.event_type, 120);
+          const status = safeText(ref.status, 40);
+          if (!eventRef || !eventType || !status) return [];
+          return [{ eventRef, eventType, status, errorCode: safeText(ref.error_code, 100) || null }];
+        });
+        return evidenceRefs.length ? [{ step, evidenceRefs }] : [];
+      })
+      : [];
+    const moduleFreshness = Array.isArray(parsed.module_freshness)
+      ? parsed.module_freshness.slice(0, 50).flatMap((item: unknown) => {
+        if (!isRecord(item)) return [];
+        const module = safeText(item.module, 60);
+        const eventCount = Number(item.event_count);
+        if (!module || !Number.isFinite(eventCount) || eventCount < 0) return [];
+        const newestAge = item.newest_event_age_seconds;
+        return [{
+          module,
+          eventCount: Math.min(10000, Math.trunc(eventCount)),
+          newestEventAt: safeText(item.newest_event_at, 80) || null,
+          oldestEventAt: safeText(item.oldest_event_at, 80) || null,
+          newestEventAgeSeconds: typeof newestAge === "number" && Number.isFinite(newestAge) && newestAge >= 0
+            ? Math.min(315360000, Math.trunc(newestAge)) : null
+        }];
+      })
+      : [];
+    const totalCount = parsed.total_count;
+    const requestedLimit = parsed.requested_limit;
     const topErrorCodes = Array.isArray(parsed.top_error_codes)
       ? parsed.top_error_codes.slice(0, 5).flatMap((item: unknown) => {
         if (!isRecord(item)) return [];
@@ -85,10 +121,18 @@ function normalizeAnalysisReports(rows: unknown) {
       aiAssessedStatus,
       evidenceCount: Math.max(0, Math.min(10000, Number(parsed.evidence_count) || 0)),
       failureCount: Math.max(0, Math.min(10000, Number(parsed.failure_count) || 0)),
-      summary: safeText(parsed.summary, 600),
+      summary: safeText(parsed.summary, 800),
+      sampleCompleteness: ["complete", "truncated", "unknown"].includes(String(parsed.sample_completeness))
+        ? String(parsed.sample_completeness) : "unknown",
+      totalCount: typeof totalCount === "number" && Number.isFinite(totalCount) && totalCount >= 0
+        ? Math.min(1000000000, Math.trunc(totalCount)) : null,
+      requestedLimit: typeof requestedLimit === "number" && Number.isFinite(requestedLimit) && requestedLimit >= 0
+        ? Math.min(50, Math.trunc(requestedLimit)) : null,
+      moduleFreshness,
       findings,
       topErrorCodes,
-      nextSteps
+      nextSteps,
+      nextStepEvidenceRefs
     }];
   });
 }
