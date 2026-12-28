@@ -738,7 +738,7 @@ test("analyze_operations falls back to deterministic evidence summary when AI bi
   assert.equal(summary.next_step_evidence_refs.length, summary.next_steps.length);
   assert.ok(summary.next_step_evidence_refs.every(item =>
     item.evidence_event_refs.some(reference => reference.event_ref === "event_1"
-      && reference.event_type === "agent.operation_task.completed"
+      && reference.event_type === "agent.operation_task.failed"
       && reference.status === "failed"
       && reference.error_code === "lease_expired")
   ));
