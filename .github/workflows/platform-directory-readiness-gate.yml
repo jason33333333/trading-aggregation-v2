@@ -1,0 +1,167 @@
+name: Platform directory production readiness gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+    branches: [main]
+    paths:
+      - "app/platforms/page.tsx"
+      - "lib/platform-directory-eligibility.mjs"
+      - "lib/platform-official-domain.mjs"
+      - "supabase/migrations/**"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  production-readiness:
+    name: Require verified production backfill before directory eligibility changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check PR plan and read production domain evidence
+        uses: actions/github-script@v7
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        with:
+          script: |
+            // SECURITY: pull_request_target deliberately uses only this trusted base-branch
+            // workflow and inline code. Never check out or execute the PR head in this job.
+            const { owner, repo } = context.repo;
+            const pullNumber = context.payload.pull_request.number;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number: pullNumber,
+              per_page: 100
+            });
+
+            const relevant = files.some(file => {
+              const path = file.filename;
+              const patch = file.patch || "";
+              if ([
+                "app/platforms/page.tsx",
+                "lib/platform-directory-eligibility.mjs",
+                "lib/platform-official-domain.mjs"
+              ].includes(path)) {
+                return /eligiblePlatformIds|isPublicPlatformDirectoryEntry|hasVerifiedOfficialDomain|platform_official_domain_evidence|verification_status/.test(patch);
+              }
+              if (path.startsWith("supabase/migrations/")) {
+                return /platform_official_domain_evidence|isPublicPlatformDirectoryEntry|hasVerifiedOfficialDomain|eligiblePlatformIds|platforms/.test(patch);
+              }
+              return false;
+            });
+
+            if (!relevant) {
+              core.notice("No platform-directory hard-filter or official-domain migration change detected; production directory gate not applicable.");
+              return;
+            }
+
+            const body = context.payload.pull_request.body || "";
+            function sectionText(heading) {
+              const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+              const match = body.match(new RegExp("##\\s+" + escaped + "\\s*([\\s\\S]*?)(?=\\n##\\s+|$)", "i"));
+              return match ? match[1].trim() : "";
+            }
+            const backfillPlan = sectionText("Production directory backfill");
+            const predeployPlan = sectionText("Pre-deploy verification");
+            if (backfillPlan.length < 40 || predeployPlan.length < 40) {
+              core.setFailed("This change alters platform-directory eligibility or official-domain evidence. The PR must include non-empty '## Production directory backfill' and '## Pre-deploy verification' sections.");
+              return;
+            }
+
+            const supabaseUrl = process.env.SUPABASE_URL;
+            const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+            if (!supabaseUrl || !serviceKey) {
+              core.setFailed("Production readiness gate is missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY repository secrets.");
+              return;
+            }
+
+            function normalizeHttpsHost(value) {
+              if (typeof value !== "string" || !value.trim()) return null;
+              try {
+                const url = new URL(value.trim());
+                if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return null;
+                const host = url.hostname.toLowerCase().replace(/\\.$/, "");
+                if (!host.includes(".") || host === "localhost" || host.length > 253) return null;
+                return host;
+              } catch {
+                return null;
+              }
+            }
+
+            async function readRows(table, filters) {
+              const url = new URL("/rest/v1/" + table, supabaseUrl);
+              for (const [key, value] of Object.entries(filters)) url.searchParams.set(key, value);
+              const response = await fetch(url, {
+                method: "GET",
+                headers: {
+                  apikey: serviceKey,
+                  Authorization: "Bearer " + serviceKey,
+                  Accept: "application/json"
+                }
+              });
+              if (!response.ok) {
+                core.setFailed("Read-only production readiness query failed for " + table + " (HTTP " + response.status + ").");
+                return null;
+              }
+              return response.json();
+            }
+
+            const categories = ["forex", "gold", "stocks", "futures", "crypto", "indices", "commodities", "bonds", "options", "funds"];
+            const now = new Date();
+            const platforms = await readRows("platforms", {
+              select: "id,name,website_url,category",
+              published: "eq.true",
+              category: "in.(" + categories.join(",") + ")",
+              website_url: "not.is.null",
+              limit: "2000"
+            });
+            if (!platforms) return;
+
+            const evidence = await readRows("platform_official_domain_evidence", {
+              select: "platform_id,website_host,website_url,verification_status,expires_at",
+              verification_status: "eq.verified",
+              or: "(expires_at.is.null,expires_at.gt." + now.toISOString() + ")",
+              limit: "5000"
+            });
+            if (!evidence) return;
+
+            const targets = platforms.filter(platform =>
+              categories.includes(String(platform.category || "").trim().toLowerCase())
+              && typeof platform.website_url === "string"
+              && platform.website_url.trim()
+            );
+            if (targets.length === 0) {
+              core.setFailed("Production readiness check found no published, market-classified platform profiles with website URLs; refusing to treat an empty result as ready.");
+              return;
+            }
+
+            const missing = targets.filter(platform => {
+              const host = normalizeHttpsHost(platform.website_url);
+              if (!host) return true;
+              return !evidence.some(row =>
+                row.platform_id === platform.id
+                && row.verification_status === "verified"
+                && typeof row.website_host === "string"
+                && row.website_host.toLowerCase() === host
+                && normalizeHttpsHost(row.website_url) === host
+                && (!row.expires_at || Date.parse(row.expires_at) > now.getTime())
+              );
+            });
+
+            if (missing.length > 0) {
+              const names = missing.map(platform => platform.name + " (" + (normalizeHttpsHost(platform.website_url) || "invalid HTTPS host") + ")");
+              core.setFailed(
+                "Production directory backfill is incomplete: " + missing.length + "/" + targets.length +
+                " published market-classified profiles lack active, exact-host verified evidence. Missing: " +
+                names.join("; ") +
+                ". Submit evidence through /admin/platform-domains, obtain active-admin review, and attach the successful Public platform directory smoke run before merging."
+              );
+              return;
+            }
+
+            core.info("Production directory readiness passed: " + targets.length + "/" + targets.length +
+              " published market-classified profiles have active verified evidence matching the exact HTTPS hostname.");
