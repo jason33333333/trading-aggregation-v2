@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "app/platforms/page.tsx"
+      - "app/admin/platform-domains/page.tsx"
       - "lib/platform-directory-eligibility.mjs"
       - "lib/platform-official-domain.mjs"
       - "supabase/migrations/**"
@@ -43,10 +44,11 @@ jobs:
               const patch = file.patch || "";
               if ([
                 "app/platforms/page.tsx",
+                "app/admin/platform-domains/page.tsx",
                 "lib/platform-directory-eligibility.mjs",
                 "lib/platform-official-domain.mjs"
               ].includes(path)) {
-                return /eligiblePlatformIds|isPublicPlatformDirectoryEntry|hasVerifiedOfficialDomain|platform_official_domain_evidence|verification_status/.test(patch);
+                return /eligiblePlatformIds|isPublicPlatformDirectoryEntry|hasVerifiedOfficialDomain|platform_official_domain_evidence|verification_status|submitDomainEvidence|reviewDomainEvidence|website_host|normalizeHttpsHost/.test(patch);
               }
               if (path.startsWith("supabase/migrations/")) {
                 return /platform_official_domain_evidence|isPublicPlatformDirectoryEntry|hasVerifiedOfficialDomain|eligiblePlatformIds|platforms/.test(patch);
