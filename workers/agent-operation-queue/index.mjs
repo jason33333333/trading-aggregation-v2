@@ -209,6 +209,12 @@ function deterministicOperationsAnalysis(events, since, module, aiStatus = "unav
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 5)
     .map(([code, count]) => ({ code, count }));
+  const failureEvidenceRefs = failures.slice(0, 5).map(event => ({
+    event_ref: event.event_ref, event_type: event.event_type, status: event.status, error_code: event.error_code
+  }));
+  const nextSteps = failures.length
+    ? ["按错误码聚合失败事件并检查最近一次运行。", "核对相关 Worker 的资源与运行日志。", "涉及监管、投诉或用户权益的变更交由管理员审批。"]
+    : [];
   return {
     analysis_engine: "deterministic_fallback",
     ai_status: aiStatus,
@@ -224,15 +230,12 @@ function deterministicOperationsAnalysis(events, since, module, aiStatus = "unav
       severity: "medium",
       title: "存在失败或异常审计记录",
       evidence_event_types: [...new Set(failures.map(event => event.event_type).filter(Boolean))].slice(0, 5),
-      evidence_event_refs: failures.slice(0, 5).map(event => ({
-        event_ref: event.event_ref, event_type: event.event_type, status: event.status, error_code: event.error_code
-      })),
+      evidence_event_refs: failureEvidenceRefs,
       recommendation: "先检查对应模块和错误码，确认是否重复发生；不要仅凭审计摘要自动修改生产数据。"
     }] : [],
     top_error_codes: topErrors,
-    next_steps: failures.length
-      ? ["按错误码聚合失败事件并检查最近一次运行。", "核对相关 Worker 的资源与运行日志。", "涉及监管、投诉或用户权益的变更交由管理员审批。"]
-      : [],
+    next_steps: nextSteps,
+    next_step_evidence_refs: nextSteps.map(step => ({ step, evidence_event_refs: failureEvidenceRefs })),
     execution_policy: "recommendations_only_no_actions_taken"
   };
 }
