@@ -331,8 +331,7 @@ test("queue cycle claims a bounded batch and completes each claimed task", async
 
 test("read_public_source returns only bounded public metadata for active verified sources", async () => {
   let requested;
-  const fetchImpl = async (url, init = {}) => {
-    if (init.method === "HEAD") return response("", 200, { "content-range": "0-0/1" });
+  const fetchImpl = async (url, init) => {
     requested = { url: new URL(url), init };
     return response(JSON.stringify([{
       regulator_name: "Example Financial Regulator",
