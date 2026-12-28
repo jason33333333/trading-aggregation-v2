@@ -14,7 +14,7 @@ function safeErrorCode(value) {
 export function boundTaskResultSummary(value) {
   const summary = String(value || "");
   if (summary.length <= MAX_SUMMARY_LENGTH) return summary;
-  if (/^\\s*[\\[{]/.test(summary)) {
+  if (summary.trimStart().startsWith("{") || summary.trimStart().startsWith("[")) {
     const error = new Error("Structured task result exceeds the safe storage limit");
     error.code = "result_summary_exceeds_storage_limit";
     throw error;
