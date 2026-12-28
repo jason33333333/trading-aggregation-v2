@@ -193,6 +193,13 @@ test("read_logs returns an allowlisted bounded sample with exact completeness me
   assert.equal(summary.sample_completeness, "truncated");
   assert.deepEqual(summary.modules_observed, ["agent_operation_queue"]);
   assert.equal(summary.module_coverage_count, 1);
+  assert.deepEqual(summary.module_freshness, [{
+    module: "agent_operation_queue",
+    event_count: 1,
+    newest_event_at: "2026-12-21T08:00:00.000Z",
+    oldest_event_at: "2026-12-21T08:00:00.000Z",
+    newest_event_age_seconds: summary.module_freshness[0].newest_event_age_seconds
+  }]);
   assert.equal(summary.newest_event_at, "2026-12-21T08:00:00.000Z");
   assert.equal(summary.oldest_event_at, "2026-12-21T08:00:00.000Z");
   assert.match(result.summary, /agent\.operation\.success/);
