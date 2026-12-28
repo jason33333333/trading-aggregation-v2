@@ -8,6 +8,7 @@ test("platform directory hard-filter changes require a production backfill and p
   assert.match(workflow, /pull_request_target:/);
   assert.match(workflow, /branches:\s*\[main\]/);
   assert.match(workflow, /app\/platforms\/page\.tsx/);
+  assert.match(workflow, /app\/admin\/platform-domains\/page\.tsx/);
   assert.match(workflow, /lib\/platform-directory-eligibility\.mjs/);
   assert.match(workflow, /lib\/platform-official-domain\.mjs/);
   assert.match(workflow, /supabase\/migrations\/\*\*/);
