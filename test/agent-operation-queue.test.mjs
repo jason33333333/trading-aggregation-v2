@@ -144,9 +144,14 @@ test("read_queue only requests task IDs/counts and returns no task payload", asy
   assert.match(result.summary, /"pending":7/);
 });
 
-test("read_logs returns only an allowlisted, bounded audit projection", async () => {
+test("read_logs returns an allowlisted bounded sample with exact completeness metadata", async () => {
   let requested;
-  const fetchImpl = async (url, init) => {
+  let countRequested;
+  const fetchImpl = async (url, init = {}) => {
+    if (init.method === "HEAD") {
+      countRequested = { url: new URL(url), init };
+      return response("", 200, { "content-range": "0-0/12" });
+    }
     requested = { url: new URL(url), init };
     return response(JSON.stringify([{
       occurred_at: "2026-12-21T08:00:00.000Z",
@@ -170,6 +175,9 @@ test("read_logs returns only an allowlisted, bounded audit projection", async ()
   }, env, fetchImpl);
   assert.equal(result.completed, true);
   assert.equal(requested.init.method || "GET", "GET");
+  assert.equal(countRequested.init.method, "HEAD");
+  assert.equal(countRequested.url.searchParams.get("limit"), "7");
+  assert.equal(countRequested.init.headers.Prefer, "count=exact");
   assert.equal(requested.url.searchParams.get("limit"), "7");
   assert.equal(requested.url.searchParams.get("module"), "eq.agent_operation_queue");
   assert.equal(requested.url.searchParams.get("order"), "occurred_at.desc");
@@ -177,6 +185,16 @@ test("read_logs returns only an allowlisted, bounded audit projection", async ()
     "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
   assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
   assert.doesNotMatch(result.summary, /must not be returned|private error text|sensitive-target|sensitive-actor/);
+  const summary = JSON.parse(result.summary);
+  assert.equal(summary.total_count, 12);
+  assert.equal(summary.count, 1);
+  assert.equal(summary.requested_limit, 7);
+  assert.equal(summary.sample_truncated, true);
+  assert.equal(summary.sample_completeness, "truncated");
+  assert.deepEqual(summary.modules_observed, ["agent_operation_queue"]);
+  assert.equal(summary.module_coverage_count, 1);
+  assert.equal(summary.newest_event_at, "2026-12-21T08:00:00.000Z");
+  assert.equal(summary.oldest_event_at, "2026-12-21T08:00:00.000Z");
   assert.match(result.summary, /agent\.operation\.success/);
 });
 
@@ -313,7 +331,8 @@ test("queue cycle claims a bounded batch and completes each claimed task", async
 
 test("read_public_source returns only bounded public metadata for active verified sources", async () => {
   let requested;
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (url, init = {}) => {
+    if (init.method === "HEAD") return response("", 200, { "content-range": "0-0/1" });
     requested = { url: new URL(url), init };
     return response(JSON.stringify([{
       regulator_name: "Example Financial Regulator",
@@ -656,6 +675,11 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
     "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
   assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
   assert.equal(modelInput.model, "@cf/meta/llama-3.1-8b-instruct-fast");
+  assert.match(modelInput.input.messages[1].content, /"total_count":1/);
+  assert.match(modelInput.input.messages[1].content, /"sample_completeness":"complete"/);
+  assert.equal(summary.total_count, 1);
+  assert.equal(summary.sample_truncated, false);
+  assert.equal(summary.sample_completeness, "complete");
   assert.equal(summary.analysis_engine, "cloudflare_ai");
   assert.equal(summary.ai_status, "completed");
   assert.equal(summary.failure_count, 1);
