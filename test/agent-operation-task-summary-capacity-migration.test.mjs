@@ -13,8 +13,8 @@ test("agent task completion preserves structured summaries up to 32,000 characte
 });
 
 test("summary capacity migration preserves service-role-only lease-protected completion", () => {
-  assert.match(migration, /SECURITY DEFINER/);
-  assert.match(migration, /SET search_path TO 'pg_catalog', 'public', 'auth', 'private'/);
+  assert.match(migration, /SECURITY DEFINER/i);
+  assert.match(migration, /SET search_path TO 'pg_catalog', 'public', 'auth', 'private'/i);
   assert.match(migration, /auth\.role\(\) IS DISTINCT FROM 'service_role'/);
   assert.match(migration, /lease_owner=btrim\(coalesce\(p_worker_id,''\)\)/);
   assert.match(migration, /lease_until > now\(\)/);
