@@ -168,7 +168,7 @@ function deterministicOperationsAnalysis(events, since, module, aiStatus = "unav
     top_error_codes: topErrors,
     next_steps: failures.length
       ? ["按错误码聚合失败事件并检查最近一次运行。", "核对相关 Worker 的资源与运行日志。", "涉及监管、投诉或用户权益的变更交由管理员审批。"]
-      : ["继续按计划巡检，并扩大对研究爬虫和部署流程的覆盖。"],
+      : [],
     execution_policy: "recommendations_only_no_actions_taken"
   };
 }
