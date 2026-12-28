@@ -4,7 +4,8 @@ import {
   handleQueueTask,
   processClaimedTask,
   runQueueCycle,
-  enqueueDailyAuditTask
+  enqueueDailyAuditTask,
+  boundTaskResultSummary
 } from "../workers/agent-operation-queue/index.mjs";
 
 const env = {
@@ -891,4 +892,63 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
   assert.equal(summary.findings.length, 0);
   assert.deepEqual(summary.next_steps, []);
   assert.match(summary.summary, /未发现明确失败事件/);
+});
+
+
+test("structured task summaries are never sliced into invalid JSON", () => {
+  const validJson = JSON.stringify({
+    summary: "x".repeat(1400),
+    sample_completeness: "truncated",
+    module_freshness: [{ module: "agent_operation_queue", event_count: 11 }]
+  });
+  const preserved = boundTaskResultSummary(validJson);
+  assert.equal(preserved, validJson);
+  assert.doesNotThrow(() => JSON.parse(preserved));
+
+  const oversizedJson = JSON.stringify({ summary: "x".repeat(33000) });
+  assert.throws(() => boundTaskResultSummary(oversizedJson), {
+    code: "result_summary_exceeds_storage_limit"
+  });
+  assert.equal(boundTaskResultSummary("x".repeat(33000)).length, 32000);
+});
+
+test("processClaimedTask preserves complete read_logs JSON beyond the former 1,000-character database cap", async () => {
+  const events = Array.from({ length: 20 }, (_, index) => ({
+    occurred_at: "2026-12-28T07:00:00.000Z",
+    event_type: "agent.operation.audit.test." + String(index).padStart(2, "0") + "." + "x".repeat(90),
+    module: "agent_operation_queue",
+    action: "read_logs",
+    status: "success",
+    error_code: null,
+    target_type: "agent_operation_task",
+    duration_ms: 12
+  }));
+  let completionPayload;
+  const fetchImpl = async (url, init = {}) => {
+    const target = new URL(url);
+    if (target.pathname.endsWith("/audit_events")) {
+      if (init.method === "HEAD") return response("", 200, { "content-range": "0-0/20" });
+      return response(JSON.stringify(events));
+    }
+    if (target.pathname.endsWith("/rpc/complete_agent_operation_task")) {
+      completionPayload = JSON.parse(init.body);
+      return response("true");
+    }
+    throw new Error("Unexpected request: " + target.pathname);
+  };
+
+  const result = await processClaimedTask({
+    id: "task-summary-capacity",
+    action: "read_logs",
+    payload: { limit: 20, since_minutes: 60, module: "" }
+  }, env, "test-worker", fetchImpl);
+
+  assert.equal(result.status, "completed");
+  assert.ok(completionPayload.p_result_summary.length > 1000);
+  const stored = JSON.parse(completionPayload.p_result_summary);
+  assert.equal(stored.count, 20);
+  assert.equal(stored.total_count, 20);
+  assert.equal(stored.sample_completeness, "complete");
+  assert.equal(stored.events.length, 20);
+  assert.equal(stored.module_freshness[0].event_count, 20);
 });
