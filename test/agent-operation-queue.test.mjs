@@ -690,6 +690,29 @@ test("analyze_operations falls back to deterministic evidence summary when AI bi
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
 });
 
+test("analyze_operations fallback does not invent next steps when the bounded sample has no failures", async () => {
+  const fetchImpl = async () => response(JSON.stringify([{
+    occurred_at: "2026-12-25T09:00:00.000Z",
+    event_type: "agent.operation_task.completed",
+    module: "agent_operation_queue",
+    action: "complete",
+    status: "success",
+    error_code: null,
+    target_type: "agent_operation_task",
+    duration_ms: 50
+  }]));
+  const result = await handleQueueTask({
+    id: "task-ai-analysis-fallback-no-failures",
+    action: "analyze_operations",
+    payload: { limit: 5, since_minutes: 30, module: "agent_operation_queue" }
+  }, { ...env, AI: undefined }, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(summary.analysis_engine, "deterministic_fallback");
+  assert.equal(summary.overall_status, "insufficient_evidence");
+  assert.equal(summary.failure_count, 0);
+  assert.deepEqual(summary.next_steps, []);
+});
+
 test("analyze_operations rejects unsupported filters before database or model access", async () => {
   let calls = 0;
   const aiEnv = { ...env, AI: { run: async () => { calls++; return {}; } } };
