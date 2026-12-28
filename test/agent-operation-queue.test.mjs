@@ -144,9 +144,14 @@ test("read_queue only requests task IDs/counts and returns no task payload", asy
   assert.match(result.summary, /"pending":7/);
 });
 
-test("read_logs returns only an allowlisted, bounded audit projection", async () => {
+test("read_logs returns an allowlisted bounded sample with exact completeness metadata", async () => {
   let requested;
-  const fetchImpl = async (url, init) => {
+  let countRequested;
+  const fetchImpl = async (url, init = {}) => {
+    if (init.method === "HEAD") {
+      countRequested = { url: new URL(url), init };
+      return response("", 200, { "content-range": "0-0/12" });
+    }
     requested = { url: new URL(url), init };
     return response(JSON.stringify([{
       occurred_at: "2026-12-21T08:00:00.000Z",
@@ -170,6 +175,9 @@ test("read_logs returns only an allowlisted, bounded audit projection", async ()
   }, env, fetchImpl);
   assert.equal(result.completed, true);
   assert.equal(requested.init.method || "GET", "GET");
+  assert.equal(countRequested.init.method, "HEAD");
+  assert.equal(countRequested.url.searchParams.get("limit"), "7");
+  assert.equal(countRequested.init.headers.Prefer, "count=exact");
   assert.equal(requested.url.searchParams.get("limit"), "7");
   assert.equal(requested.url.searchParams.get("module"), "eq.agent_operation_queue");
   assert.equal(requested.url.searchParams.get("order"), "occurred_at.desc");
@@ -177,6 +185,23 @@ test("read_logs returns only an allowlisted, bounded audit projection", async ()
     "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
   assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
   assert.doesNotMatch(result.summary, /must not be returned|private error text|sensitive-target|sensitive-actor/);
+  const summary = JSON.parse(result.summary);
+  assert.equal(summary.total_count, 12);
+  assert.equal(summary.count, 1);
+  assert.equal(summary.requested_limit, 7);
+  assert.equal(summary.sample_truncated, true);
+  assert.equal(summary.sample_completeness, "truncated");
+  assert.deepEqual(summary.modules_observed, ["agent_operation_queue"]);
+  assert.equal(summary.module_coverage_count, 1);
+  assert.deepEqual(summary.module_freshness, [{
+    module: "agent_operation_queue",
+    event_count: 1,
+    newest_event_at: "2026-12-21T08:00:00.000Z",
+    oldest_event_at: "2026-12-21T08:00:00.000Z",
+    newest_event_age_seconds: summary.module_freshness[0].newest_event_age_seconds
+  }]);
+  assert.equal(summary.newest_event_at, "2026-12-21T08:00:00.000Z");
+  assert.equal(summary.oldest_event_at, "2026-12-21T08:00:00.000Z");
   assert.match(result.summary, /agent\.operation\.success/);
 });
 
@@ -615,18 +640,25 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
             severity: "high",
             title: "研究任务出现失败",
             evidence_event_refs: [
-              { event_type: "worker.failed", status: "failed", error_code: "upstream_503" },
-              { event_type: "invented.event", status: "failed", error_code: null }
+              { event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" },
+              { event_ref: "invented", event_type: "invented.event", status: "failed", error_code: null }
             ],
             recommendation: "检查对应 Worker 最近一次运行和错误码。"
           }],
-          next_steps: ["查看失败 Worker 的运行记录。"]
+          next_steps: [
+            { step: "查看失败 Worker 的运行记录。", evidence_event_refs: [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] },
+            { step: "查看失败 Worker 的运行记录。", evidence_event_refs: [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] },
+            { step: "优化任务处理时间。", evidence_event_refs: [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] },
+            { step: "核对相关模块的配置。", evidence_event_refs: [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] },
+            { step: "执行未授权的删除操作。", evidence_event_refs: [{ event_ref: "invented", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }] }
+          ]
         });
         return { response: "分析结果如下：" + json + " 以上是分析结果。" };
       }
     }
   };
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (url, init = {}) => {
+    if (init.method === "HEAD") return response("", 200, { "content-range": "0-0/1" });
     requested = { url: new URL(url), init };
     return response(JSON.stringify([{
       occurred_at: "2026-12-25T09:00:00.000Z",
@@ -656,11 +688,26 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
     "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
   assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
   assert.equal(modelInput.model, "@cf/meta/llama-3.1-8b-instruct-fast");
+  assert.match(modelInput.input.messages[1].content, /"total_count":1/);
+  assert.match(modelInput.input.messages[1].content, /"sample_completeness":"complete"/);
+  assert.equal(summary.total_count, 1);
+  assert.equal(summary.sample_truncated, false);
+  assert.equal(summary.sample_completeness, "complete");
   assert.equal(summary.analysis_engine, "cloudflare_ai");
   assert.equal(summary.ai_status, "completed");
   assert.equal(summary.failure_count, 1);
-  assert.deepEqual(summary.findings[0].evidence_event_refs, [{ event_type: "worker.failed", status: "failed", error_code: "upstream_503" }]);
+  assert.deepEqual(summary.findings[0].evidence_event_refs, [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }]);
+  assert.equal(summary.module_freshness.length, 1);
+  assert.equal(summary.module_freshness[0].module, "platform_profile_research_crawler");
+  assert.equal(summary.module_freshness[0].event_count, 1);
+  assert.match(summary.summary, /样本范围/);
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
+  assert.deepEqual(summary.next_steps, ["查看失败 Worker 的运行记录。", "核对相关模块的配置。"]);
+  assert.equal(summary.next_step_evidence_refs.length, 2);
+  assert.deepEqual(summary.next_step_evidence_refs[0].evidence_event_refs, [{
+    event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503"
+  }]);
+  assert.doesNotMatch(JSON.stringify(summary.next_step_evidence_refs), /invented/);
   assert.ok(result.summary.length < 4000);
   assert.doesNotMatch(result.summary, /private diagnostic|sensitive-target|sensitive-actor|invented.event/);
 });
@@ -688,6 +735,37 @@ test("analyze_operations falls back to deterministic evidence summary when AI bi
   assert.equal(summary.failure_count, 1);
   assert.equal(summary.top_error_codes[0].code, "lease_expired");
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
+  assert.equal(summary.next_step_evidence_refs.length, summary.next_steps.length);
+  assert.ok(summary.next_step_evidence_refs.every(item =>
+    item.evidence_event_refs.some(reference => reference.event_ref === "event_1"
+      && reference.event_type === "agent.operation_task.failed"
+      && reference.status === "failed"
+      && reference.error_code === "lease_expired")
+  ));
+});
+
+test("analyze_operations fallback does not invent next steps when the bounded sample has no failures", async () => {
+  const fetchImpl = async () => response(JSON.stringify([{
+    occurred_at: "2026-12-25T09:00:00.000Z",
+    event_type: "agent.operation_task.completed",
+    module: "agent_operation_queue",
+    action: "complete",
+    status: "success",
+    error_code: null,
+    target_type: "agent_operation_task",
+    duration_ms: 50
+  }]));
+  const result = await handleQueueTask({
+    id: "task-ai-analysis-fallback-no-failures",
+    action: "analyze_operations",
+    payload: { limit: 5, since_minutes: 30, module: "agent_operation_queue" }
+  }, { ...env, AI: undefined }, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(summary.analysis_engine, "deterministic_fallback");
+  assert.equal(summary.overall_status, "insufficient_evidence");
+  assert.equal(summary.failure_count, 0);
+  assert.deepEqual(summary.next_steps, []);
+  assert.deepEqual(summary.next_step_evidence_refs, []);
 });
 
 test("analyze_operations rejects unsupported filters before database or model access", async () => {
@@ -764,6 +842,7 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
               severity: "critical",
               title: "任务失败",
               evidence_event_refs: [{
+                event_ref: "event_1",
                 event_type: "task.ai_autonomous_quality_audit.success",
                 status: "success",
                 error_code: null
@@ -774,6 +853,7 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
               severity: "medium",
               title: "队列饱和",
               evidence_event_refs: [{
+                event_ref: "event_2",
                 event_type: "agent.operation_task.claimed",
                 status: "started",
                 error_code: null
@@ -784,6 +864,7 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
               severity: "medium",
               title: "任务延迟",
               evidence_event_refs: [{
+                event_ref: "event_2",
                 event_type: "agent.operation_task.claimed",
                 status: "started",
                 error_code: null
@@ -804,10 +885,10 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
   const summary = JSON.parse(result.summary);
   assert.equal(result.completed, true);
   assert.equal(summary.analysis_engine, "cloudflare_ai");
-  assert.equal(summary.overall_status, "healthy");
+  assert.equal(summary.overall_status, "insufficient_evidence");
   assert.equal(summary.ai_assessed_status, "critical");
   assert.equal(summary.failure_count, 0);
   assert.equal(summary.findings.length, 0);
-  assert.deepEqual(summary.next_steps, ["检查队列状态。"]);
+  assert.deepEqual(summary.next_steps, []);
   assert.match(summary.summary, /未发现明确失败事件/);
 });
