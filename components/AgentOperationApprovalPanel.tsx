@@ -28,7 +28,7 @@ type AnalysisFinding = {
   severity: "low" | "medium" | "high" | "critical";
   title: string;
   recommendation: string;
-  evidenceRefs: Array<{ eventType: string; status: string; errorCode: string | null }>;
+  evidenceRefs: Array<{ eventRef: string; eventType: string; status: string; errorCode: string | null }>;
 };
 
 type AnalysisReport = {
@@ -37,14 +37,25 @@ type AnalysisReport = {
   analysisEngine: "cloudflare_ai" | "deterministic_fallback";
   aiStatus: string;
   model: string;
-  overallStatus: "healthy" | "watch" | "critical";
-  aiAssessedStatus: "healthy" | "watch" | "critical" | null;
+  overallStatus: "healthy" | "watch" | "critical" | "insufficient_evidence";
+  aiAssessedStatus: "healthy" | "watch" | "critical" | "insufficient_evidence" | null;
   evidenceCount: number;
   failureCount: number;
   summary: string;
+  sampleCompleteness: "complete" | "truncated" | "unknown";
+  totalCount: number | null;
+  requestedLimit: number | null;
+  moduleFreshness: Array<{
+    module: string; eventCount: number; newestEventAt: string | null; oldestEventAt: string | null;
+    newestEventAgeSeconds: number | null;
+  }>;
   findings: AnalysisFinding[];
   topErrorCodes: Array<{ code: string; count: number }>;
   nextSteps: string[];
+  nextStepEvidenceRefs: Array<{
+    step: string;
+    evidenceRefs: Array<{ eventRef: string; eventType: string; status: string; errorCode: string | null }>;
+  }>;
 };
 
 type Payload = {
@@ -63,7 +74,8 @@ function dateLabel(value?: string | null) {
 function analysisStatusLabel(status: AnalysisReport["overallStatus"]) {
   if (status === "critical") return "严重";
   if (status === "watch") return "需要关注";
-  return "未发现明确失败";
+  if (status === "insufficient_evidence") return "证据不足";
+  return "未发现明确失败（仅限样本）";
 }
 
 function severityLabel(severity: AnalysisFinding["severity"]) {
@@ -180,6 +192,22 @@ export function AgentOperationApprovalPanel() {
                     <small className="muted">
                       完成：{dateLabel(report.completedAt)} · 样本：{report.evidenceCount} 条 · 失败：{report.failureCount} 条
                     </small>
+                    <small className="muted">
+                      样本完整性：{report.sampleCompleteness === "truncated" ? `已截断（匹配总量 ${report.totalCount ?? "未知"} 条）` : report.sampleCompleteness === "unknown" ? "总量未知" : "完整覆盖当前查询范围"}
+                      {report.requestedLimit !== null ? ` · 读取上限 ${report.requestedLimit} 条` : ""}
+                    </small>
+                    {!!report.moduleFreshness.length && (
+                      <div>
+                        <b>样本内模块新鲜度</b>
+                        <ul>{report.moduleFreshness.map(item => (
+                          <li key={item.module}>
+                            {item.module}：{item.eventCount} 条 · 最新 {dateLabel(item.newestEventAt)}
+                            {item.newestEventAgeSeconds !== null ? `（${Math.floor(item.newestEventAgeSeconds / 60)} 分钟前）` : ""}
+                          </li>
+                        ))}</ul>
+                        <small className="muted">仅代表本次审计样本中出现的模块，不代表系统全部模块。</small>
+                      </div>
+                    )}
                     {report.model && <small className="muted">模型：{report.model}</small>}
                     {report.aiStatus && <small className="muted">AI 状态：{report.aiStatus}</small>}
                     {report.aiAssessedStatus && report.aiAssessedStatus !== report.overallStatus && (
@@ -195,7 +223,7 @@ export function AgentOperationApprovalPanel() {
                           <p>{finding.recommendation}</p>
                           {!!finding.evidenceRefs.length && (
                             <small className="muted">
-                              证据：{finding.evidenceRefs.map(ref => `${ref.eventType}（${ref.status}${ref.errorCode ? ` / ${ref.errorCode}` : ""}）`).join("；")}
+                              证据：{finding.evidenceRefs.map(ref => `${ref.eventRef ? ref.eventRef + " · " : ""}${ref.eventType}（${ref.status}${ref.errorCode ? ` / ${ref.errorCode}` : ""}）`).join("；")}
                             </small>
                           )}
                         </div>
@@ -206,8 +234,20 @@ export function AgentOperationApprovalPanel() {
                     )}
                     {!!report.nextSteps.length && (
                       <div>
-                        <b>建议检查</b>
-                        <ul>{report.nextSteps.map((step, index) => <li key={index}>{step}</li>)}</ul>
+                        <b>建议检查（附失败事件证据）</b>
+                        <ul>{report.nextSteps.map((step, index) => {
+                          const linked = report.nextStepEvidenceRefs.find(item => item.step === step);
+                          return (
+                            <li key={index}>
+                              {step}
+                              {!!linked?.evidenceRefs.length && (
+                                <small className="muted">证据：{linked.evidenceRefs.map(ref =>
+                                  `${ref.eventRef} · ${ref.eventType}（${ref.status}${ref.errorCode ? ` / ${ref.errorCode}` : ""}）`
+                                ).join("；")}</small>
+                              )}
+                            </li>
+                          );
+                        })}</ul>
                       </div>
                     )}
                   </article>
