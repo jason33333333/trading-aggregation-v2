@@ -633,8 +633,8 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
             severity: "high",
             title: "研究任务出现失败",
             evidence_event_refs: [
-              { event_type: "worker.failed", status: "failed", error_code: "upstream_503" },
-              { event_type: "invented.event", status: "failed", error_code: null }
+              { event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" },
+              { event_ref: "invented", event_type: "invented.event", status: "failed", error_code: null }
             ],
             recommendation: "检查对应 Worker 最近一次运行和错误码。"
           }],
@@ -683,7 +683,11 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
   assert.equal(summary.analysis_engine, "cloudflare_ai");
   assert.equal(summary.ai_status, "completed");
   assert.equal(summary.failure_count, 1);
-  assert.deepEqual(summary.findings[0].evidence_event_refs, [{ event_type: "worker.failed", status: "failed", error_code: "upstream_503" }]);
+  assert.deepEqual(summary.findings[0].evidence_event_refs, [{ event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503" }]);
+  assert.equal(summary.module_freshness.length, 1);
+  assert.equal(summary.module_freshness[0].module, "platform_profile_research_crawler");
+  assert.equal(summary.module_freshness[0].event_count, 1);
+  assert.match(summary.summary, /样本范围/);
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
   assert.deepEqual(summary.next_steps, ["查看失败 Worker 的运行记录。", "核对相关模块的配置。"]);
   assert.ok(result.summary.length < 4000);
@@ -812,6 +816,7 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
               severity: "critical",
               title: "任务失败",
               evidence_event_refs: [{
+                event_ref: "event_1",
                 event_type: "task.ai_autonomous_quality_audit.success",
                 status: "success",
                 error_code: null
@@ -822,6 +827,7 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
               severity: "medium",
               title: "队列饱和",
               evidence_event_refs: [{
+                event_ref: "event_2",
                 event_type: "agent.operation_task.claimed",
                 status: "started",
                 error_code: null
@@ -832,6 +838,7 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
               severity: "medium",
               title: "任务延迟",
               evidence_event_refs: [{
+                event_ref: "event_2",
                 event_type: "agent.operation_task.claimed",
                 status: "started",
                 error_code: null
