@@ -735,6 +735,13 @@ test("analyze_operations falls back to deterministic evidence summary when AI bi
   assert.equal(summary.failure_count, 1);
   assert.equal(summary.top_error_codes[0].code, "lease_expired");
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
+  assert.equal(summary.next_step_evidence_refs.length, summary.next_steps.length);
+  assert.ok(summary.next_step_evidence_refs.every(item =>
+    item.evidence_event_refs.some(reference => reference.event_ref === "event_1"
+      && reference.event_type === "agent.operation_task.completed"
+      && reference.status === "failed"
+      && reference.error_code === "lease_expired")
+  ));
 });
 
 test("analyze_operations fallback does not invent next steps when the bounded sample has no failures", async () => {
@@ -758,6 +765,7 @@ test("analyze_operations fallback does not invent next steps when the bounded sa
   assert.equal(summary.overall_status, "insufficient_evidence");
   assert.equal(summary.failure_count, 0);
   assert.deepEqual(summary.next_steps, []);
+  assert.deepEqual(summary.next_step_evidence_refs, []);
 });
 
 test("analyze_operations rejects unsupported filters before database or model access", async () => {
