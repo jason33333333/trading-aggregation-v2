@@ -804,10 +804,10 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
   const summary = JSON.parse(result.summary);
   assert.equal(result.completed, true);
   assert.equal(summary.analysis_engine, "cloudflare_ai");
-  assert.equal(summary.overall_status, "healthy");
+  assert.equal(summary.overall_status, "insufficient_evidence");
   assert.equal(summary.ai_assessed_status, "critical");
   assert.equal(summary.failure_count, 0);
   assert.equal(summary.findings.length, 0);
-  assert.deepEqual(summary.next_steps, ["检查队列状态。"]);
+  assert.deepEqual(summary.next_steps, []);
   assert.match(summary.summary, /未发现明确失败事件/);
 });
