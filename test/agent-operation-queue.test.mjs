@@ -644,7 +644,8 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
       }
     }
   };
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (url, init = {}) => {
+    if (init.method === "HEAD") return response("", 200, { "content-range": "0-0/1" });
     requested = { url: new URL(url), init };
     return response(JSON.stringify([{
       occurred_at: "2026-12-25T09:00:00.000Z",
