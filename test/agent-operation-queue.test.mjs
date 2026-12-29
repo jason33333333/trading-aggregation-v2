@@ -183,7 +183,7 @@ test("read_logs returns an allowlisted bounded sample with exact completeness me
   assert.equal(requested.url.searchParams.get("module"), "eq.agent_operation_queue");
   assert.equal(requested.url.searchParams.get("order"), "occurred_at.desc");
   assert.equal(requested.url.searchParams.get("select"),
-    "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
+    "event_id,occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
   assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
   assert.doesNotMatch(result.summary, /must not be returned|private error text|sensitive-target|sensitive-actor/);
   const summary = JSON.parse(result.summary);
