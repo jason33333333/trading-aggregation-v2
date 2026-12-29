@@ -54,7 +54,11 @@ async function supabaseRequest(env, path, { method = "GET", body, prefer, fetchI
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const raw = await response.text();
-  if (!response.ok) throw new Error("Supabase request failed with HTTP " + response.status);
+  if (!response.ok) {
+    const error = new Error("Supabase request failed with HTTP " + response.status);
+    error.code = "supabase_http_" + response.status;
+    throw error;
+  }
   return raw ? JSON.parse(raw) : null;
 }
 
