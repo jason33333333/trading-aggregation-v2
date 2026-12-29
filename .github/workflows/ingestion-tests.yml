@@ -90,6 +90,8 @@ jobs:
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261229120000_agent_operation_internal_task_retry.sql
       - name: Verify bounded internal task retry and approval exclusions
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-internal-task-retry-assertions.sql
+      - name: Verify bounded internal task retry migration is idempotent
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261229120000_agent_operation_internal_task_retry.sql
       - name: Verify AI analysis registration migration is idempotent
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225103000_agent_operation_analyze_operations.sql
 
