@@ -183,7 +183,7 @@ test("read_logs returns an allowlisted bounded sample with exact completeness me
   assert.equal(requested.url.searchParams.get("module"), "eq.agent_operation_queue");
   assert.equal(requested.url.searchParams.get("order"), "occurred_at.desc");
   assert.equal(requested.url.searchParams.get("select"),
-    "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
+    "event_id,occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
   assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
   assert.doesNotMatch(result.summary, /must not be returned|private error text|sensitive-target|sensitive-actor/);
   const summary = JSON.parse(result.summary);
@@ -204,6 +204,62 @@ test("read_logs returns an allowlisted bounded sample with exact completeness me
   assert.equal(summary.newest_event_at, "2026-12-21T08:00:00.000Z");
   assert.equal(summary.oldest_event_at, "2026-12-21T08:00:00.000Z");
   assert.match(result.summary, /agent\.operation\.success/);
+});
+
+test("analyze_operations prioritizes failure and partial events before recent success events", async () => {
+  const requests = [];
+  let modelInput = "";
+  const failureRows = [
+    { occurred_at: "2026-12-29T04:00:00.000Z", event_type: "worker.failed", module: "worker_a", action: "scheduled", status: "failed", error_code: "upstream_503", target_type: "cloudflare_worker", duration_ms: 1200 },
+    { occurred_at: "2026-12-29T04:01:00.000Z", event_type: "worker.partial", module: "worker_b", action: "scheduled", status: "partial", error_code: "PARTIAL_RESULT", target_type: "cloudflare_worker", duration_ms: 900 },
+    { occurred_at: "2026-12-29T04:02:00.000Z", event_type: "worker.error", module: "worker_c", action: "scheduled", status: "failure", error_code: null, target_type: "cloudflare_worker", duration_ms: 1500 }
+  ];
+  const recentRows = [
+    { occurred_at: "2026-12-29T04:03:00.000Z", event_type: "worker.success", module: "worker_a", action: "scheduled", status: "success", error_code: null, target_type: "cloudflare_worker", duration_ms: 100 },
+    failureRows[1],
+    { occurred_at: "2026-12-29T04:04:00.000Z", event_type: "worker.started", module: "worker_d", action: "scheduled", status: "started", error_code: null, target_type: "cloudflare_worker", duration_ms: 20 }
+  ];
+  const fetchImpl = async (url, init = {}) => {
+    const target = new URL(url);
+    requests.push({ target, method: init.method || "GET" });
+    const prioritized = target.searchParams.has("or");
+    if (init.method === "HEAD") {
+      return response("", 200, { "content-range": prioritized ? "0-0/5" : "0-0/12" });
+    }
+    return response(JSON.stringify(prioritized ? failureRows : recentRows));
+  };
+  const aiEnv = {
+    ...env,
+    AI: { run: async (_model, options) => {
+      modelInput = options.messages.find(message => message.role === "user").content;
+      return { response: JSON.stringify({
+        overall_status: "watch",
+        summary: "样本中发现异常事件，需要继续核查。",
+        findings: [],
+        next_steps: []
+      }) };
+    } }
+  };
+  const result = await handleQueueTask({
+    id: "task-ai-failure-priority",
+    action: "analyze_operations",
+    payload: { limit: 4, since_minutes: 60, module: "" }
+  }, aiEnv, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  const input = JSON.parse(modelInput.slice(modelInput.indexOf("{")));
+  assert.equal(result.completed, true);
+  assert.equal(summary.analysis_engine, "cloudflare_ai");
+  assert.equal(summary.priority_sample_count, 3);
+  assert.equal(summary.priority_total_count, 5);
+  assert.equal(summary.priority_sample_truncated, true);
+  assert.equal(summary.sample_truncated, true);
+  assert.equal(input.sample_metadata.priority_sample_count, 3);
+  assert.equal(input.sample_metadata.priority_total_count, 5);
+  assert.equal(input.sample_metadata.priority_sample_truncated, true);
+  assert.deepEqual(input.events.map(event => event.status), ["failed", "partial", "failure", "success"]);
+  assert.ok(requests.some(item => item.method === "GET" && item.target.searchParams.has("or")));
+  assert.ok(requests.some(item => item.method === "HEAD" && item.target.searchParams.has("or")));
+  assert.match(summary.summary, /异常事件样本仍有截断/);
 });
 
 test("read_logs rejects unbounded, malformed, and extra payload fields before network access", async () => {
@@ -740,7 +796,7 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
   assert.equal(requested.url.pathname, "/rest/v1/audit_events");
   assert.equal(requested.url.searchParams.get("limit"), "10");
   assert.equal(requested.url.searchParams.get("select"),
-    "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
+    "event_id,occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
   assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
   assert.equal(modelInput.model, "@cf/meta/llama-3.1-8b-instruct-fast");
   assert.match(modelInput.input.messages[1].content, /"total_count":1/);
