@@ -924,8 +924,8 @@ test("analyze_operations sends valid bounded JSON to the model without slicing J
     payload: { limit: 50, since_minutes: 360, module: "" }
   }, aiEnv, fetchImpl);
   const parsedInput = JSON.parse(modelInput.slice(modelInput.indexOf("{")));
-  assert.equal(parsedInput.sample_metadata.total_count, 50);
   assert.equal(parsedInput.sample_metadata.requested_limit, 50);
+  assert.equal(parsedInput.sample_metadata.sample_completeness, "unknown");
   assert.equal(parsedInput.sample_metadata.analysis_input_truncated, true);
   assert.ok(parsedInput.events.length < 50);
   assert.ok(parsedInput.events.length > 0);
