@@ -1133,5 +1133,5 @@ test("analyze_operations counts partial results as degraded anomalies", async ()
   assert.equal(result.completed, true);
   assert.equal(summary.failure_count, 1);
   assert.equal(summary.overall_status, "watch");
-  assert.match(summary.summary, /1 条失败或异常审计记录/);
+  assert.match(summary.summary, /异常优先抽样包含 1 条 .* 匹配异常事件总量 1 条/);
 });
