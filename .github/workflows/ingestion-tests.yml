@@ -91,6 +91,8 @@ jobs:
 
       - name: Create admin-only AI operations report reader
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225110000_admin_agent_operation_analysis_reports.sql
+      - name: Expand admin AI operations report reader capacity
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261229100000_admin_agent_operation_analysis_report_capacity.sql
       - name: Verify admin-only AI operations report access
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/admin-agent-operation-analysis-report-assertions.sql
       - name: Verify AI operations report reader migration is idempotent
