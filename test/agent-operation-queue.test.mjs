@@ -1023,7 +1023,17 @@ test("analyze_operations sends valid bounded JSON to the model without slicing J
     return { response: JSON.stringify({
       overall_status: "insufficient_evidence",
       summary: "当前有限样本未发现明确失败事件。",
-      findings: [],
+      findings: [{
+        severity: "low",
+        title: "引用模型输入中未包含的事件",
+        evidence_event_refs: [{
+          event_ref: "event_50",
+          event_type: rows[49].event_type,
+          status: rows[49].status,
+          error_code: rows[49].error_code
+        }],
+        recommendation: "不应采信未提供给模型的事件。"
+      }],
       next_steps: []
     }) };
   } } };
@@ -1038,7 +1048,11 @@ test("analyze_operations sends valid bounded JSON to the model without slicing J
   assert.equal(parsedInput.sample_metadata.analysis_input_truncated, true);
   assert.ok(parsedInput.events.length < 50);
   assert.ok(parsedInput.events.length > 0);
-  assert.equal(JSON.parse(result.summary).analysis_engine, "cloudflare_ai");
+  assert.equal(parsedInput.sample_metadata.analysis_input_priority_count, parsedInput.events.length);
+  assert.equal(parsedInput.sample_metadata.analysis_input_priority_truncated, true);
+  const summary = JSON.parse(result.summary);
+  assert.equal(summary.analysis_engine, "cloudflare_ai");
+  assert.deepEqual(summary.findings, []);
 });
  
 test("structured task summaries are never sliced into invalid JSON", () => {
