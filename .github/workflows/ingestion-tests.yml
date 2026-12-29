@@ -86,6 +86,10 @@ jobs:
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225103000_agent_operation_analyze_operations.sql
       - name: Verify AI analysis low-risk policy, high-risk override and private handler registry
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-ai-analysis-assertions.sql
+      - name: Install bounded retry policy for idempotent internal tasks
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261229120000_agent_operation_internal_task_retry.sql
+      - name: Verify bounded internal task retry and approval exclusions
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-internal-task-retry-assertions.sql
       - name: Verify AI analysis registration migration is idempotent
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225103000_agent_operation_analyze_operations.sql
 
