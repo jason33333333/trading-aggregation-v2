@@ -95,6 +95,12 @@ jobs:
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/admin-agent-operation-analysis-report-assertions.sql
       - name: Verify AI operations report reader migration is idempotent
         run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261225110000_admin_agent_operation_analysis_reports.sql
+      - name: Expand agent operation result summary capacity
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261228150700_agent_operation_result_summary_capacity.sql
+      - name: Verify structured result summary capacity and service-role-only completion
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < test/sql/agent-operation-result-summary-capacity-assertions.sql
+      - name: Verify result summary capacity migration is idempotent
+        run: docker exec -i "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/20261228150700_agent_operation_result_summary_capacity.sql
 
   academy-curriculum-migration:
     runs-on: ubuntu-latest
