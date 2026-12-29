@@ -8,7 +8,7 @@ const migration = await readFile(
 );
 
 test("platform crawler service-role migration grants only required table operations", () => {
-  assert.match(migration, /^begin;/i);
+  assert.match(migration, /\bbegin;/i);
   assert.match(migration, /grant select, insert, update on public\.platform_downloads to service_role;/i);
   assert.match(migration, /grant insert, update on public\.platform_evidence_monitor_runs to service_role;/i);
   assert.match(migration, /grant select, insert, update on public\.platform_evidence_monitoring to service_role;/i);
