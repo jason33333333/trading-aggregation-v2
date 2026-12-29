@@ -894,6 +894,42 @@ test("analyze_operations rejects fabricated high-risk claims on successful event
   assert.match(summary.summary, /未发现明确失败事件/);
 });
 
+
+test("analyze_operations sends valid bounded JSON to the model without slicing JSON text", async () => {
+  let modelInput = "";
+  const rows = Array.from({ length: 50 }, (_, index) => ({
+    occurred_at: new Date(Date.now() - index * 1000).toISOString(),
+    event_type: "worker.completed." + "e".repeat(80),
+    module: "agent_operation_queue." + "m".repeat(35),
+    action: "scheduled." + "a".repeat(65),
+    status: "success",
+    error_code: "synthetic_" + "x".repeat(60),
+    target_type: "worker." + "t".repeat(45),
+    duration_ms: 100
+  }));
+  const fetchImpl = async () => response(JSON.stringify(rows));
+  const aiEnv = { ...env, AI: { run: async (_model, options) => {
+    modelInput = options.messages.find(message => message.role === "user").content;
+    return { response: JSON.stringify({
+      overall_status: "insufficient_evidence",
+      summary: "当前有限样本未发现明确失败事件。",
+      findings: [],
+      next_steps: []
+    }) };
+  } } };
+  const result = await handleQueueTask({
+    id: "task-ai-analysis-valid-prompt-json",
+    action: "analyze_operations",
+    payload: { limit: 50, since_minutes: 360, module: "" }
+  }, aiEnv, fetchImpl);
+  const parsedInput = JSON.parse(modelInput.slice(modelInput.indexOf("{")));
+  assert.equal(parsedInput.sample_metadata.requested_limit, 50);
+  assert.equal(parsedInput.sample_metadata.sample_completeness, "unknown");
+  assert.equal(parsedInput.sample_metadata.analysis_input_truncated, true);
+  assert.ok(parsedInput.events.length < 50);
+  assert.ok(parsedInput.events.length > 0);
+  assert.equal(JSON.parse(result.summary).analysis_engine, "cloudflare_ai");
+});
  
 test("structured task summaries are never sliced into invalid JSON", () => {
   const validJson = JSON.stringify({
