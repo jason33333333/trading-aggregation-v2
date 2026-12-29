@@ -320,6 +320,60 @@ test("unsupported claimed task is marked failed via the controlled failure RPC",
   assert.equal(calls[0].body.p_retry_after_seconds, null);
 });
 
+test("internal task enqueue failures retain a safe diagnostic error code", async () => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const target = new URL(url);
+    calls.push({ path: target.pathname, body: init.body ? JSON.parse(init.body) : null });
+    if (target.pathname.endsWith("/rpc/enqueue_agent_operation_task")) {
+      return response('{"message":"private database response must not be stored"}', 503);
+    }
+    if (target.pathname.endsWith("/rpc/fail_agent_operation_task")) return response("true");
+    throw new Error("Unexpected request: " + target.pathname);
+  };
+
+  const result = await processClaimedTask({
+    id: "task-internal-enqueue-failure",
+    action: "create_internal_task",
+    agent_key: "quality_audit",
+    payload: {
+      idempotency_key: "audit:child:diagnostic:001",
+      action: "analyze_operations",
+      target_type: "audit_scope",
+      target_id: "agent_operation_queue",
+      payload: { limit: 50, since_minutes: 1440, module: "" }
+    }
+  }, env, "test-worker", fetchImpl);
+
+  assert.equal(result.status, "failure_transition_requested");
+  const failure = calls.find(call => call.path.endsWith("/rpc/fail_agent_operation_task"));
+  assert.ok(failure);
+  assert.equal(failure.body.p_error_code, "supabase_http_503");
+  assert.equal(failure.body.p_retry_after_seconds, null);
+  assert.doesNotMatch(JSON.stringify(failure.body), /private database response|audit:child|agent_operation_queue/);
+});
+
+test("invalid internal task payload records a stable diagnostic code", async () => {
+  let failureBody;
+  const fetchImpl = async (url, init = {}) => {
+    const target = new URL(url);
+    if (target.pathname.endsWith("/rpc/fail_agent_operation_task")) {
+      failureBody = JSON.parse(init.body);
+      return response("true");
+    }
+    throw new Error("Unexpected request: " + target.pathname);
+  };
+  const result = await processClaimedTask({
+    id: "task-internal-payload-invalid",
+    action: "create_internal_task",
+    agent_key: "quality_audit",
+    payload: { action: "analyze_operations", idempotency_key: "bad key" }
+  }, env, "test-worker", fetchImpl);
+
+  assert.equal(result.status, "failure_transition_requested");
+  assert.equal(failureBody.p_error_code, "internal_task_payload_invalid");
+});
+
 test("queue cycle claims a bounded batch and completes each claimed task", async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
