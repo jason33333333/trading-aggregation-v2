@@ -1098,3 +1098,40 @@ test("processClaimedTask preserves complete read_logs JSON beyond the former 1,0
   assert.equal(stored.events.length, 20);
   assert.equal(stored.module_freshness[0].event_count, 20);
 });
+
+
+test("analyze_operations counts partial results as degraded anomalies", async () => {
+  const partial = {
+    occurred_at: "2026-12-29T03:17:02.272Z",
+    event_type: "task.platform_download_crawler.partial",
+    module: "platform_download_crawler",
+    action: "scheduled",
+    status: "partial",
+    error_code: "PARTIAL_RESULT",
+    target_type: "worker",
+    duration_ms: 900
+  };
+  const fetchImpl = async (url, init = {}) => {
+    if (init.method === "HEAD") return response("", 200, { "content-range": "0-0/1" });
+    return response(JSON.stringify([partial]));
+  };
+  const aiEnv = {
+    ...env,
+    AI: { run: async () => ({ response: JSON.stringify({
+      overall_status: "insufficient_evidence",
+      summary: "样本有限，仍需观察。",
+      findings: [],
+      next_steps: []
+    }) }) }
+  };
+  const result = await handleQueueTask({
+    id: "task-ai-partial-count",
+    action: "analyze_operations",
+    payload: { limit: 10, since_minutes: 1440, module: "" }
+  }, aiEnv, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(result.completed, true);
+  assert.equal(summary.failure_count, 1);
+  assert.equal(summary.overall_status, "watch");
+  assert.match(summary.summary, /1 条失败或异常审计记录/);
+});
