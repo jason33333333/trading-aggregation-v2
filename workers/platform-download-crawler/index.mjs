@@ -351,11 +351,26 @@ async function run(env, triggerSource = "manual") {
     const evidenceFailures = evidenceRows.filter(row => !row.ok).length;
     const alerts = evidenceMonitoring.alerts || 0;
     const hasFailures = platformFailures > 0 || evidenceFailures > 0 || !!evidenceMonitoring.deferred;
+    const failureCodes = [];
+    if (platformFailures > 0) failureCodes.push("platform_scan_failures");
+    if (evidenceMonitoring.deferred && evidenceMonitoring.reason !== "not_run") failureCodes.push("evidence_monitoring_deferred");
+    if (evidenceFailures > 0) failureCodes.push("evidence_monitoring_failures");
+    if (results.length === 0) failureCodes.push("no_eligible_platforms");
+    if (!runId) failureCodes.push("run_history_unavailable");
     const summary = {
       checked: results.length,
       discovered: results.reduce((sum, row) => sum + (row.found || 0), 0),
       results,
-      evidenceMonitoring
+      evidenceMonitoring,
+      auditSummary: {
+        platforms_scanned: results.length,
+        platform_failures: platformFailures,
+        evidence_scanned: evidenceRows.length,
+        evidence_failures: evidenceFailures,
+        evidence_deferred: Boolean(evidenceMonitoring.deferred && evidenceMonitoring.reason !== "not_run"),
+        run_history_available: Boolean(runId),
+        failure_codes: failureCodes
+      }
     };
     if (runId) {
       await db(env, "platform_evidence_monitor_runs?id=eq." + runId, {
