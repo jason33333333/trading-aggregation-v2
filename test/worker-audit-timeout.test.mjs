@@ -43,6 +43,7 @@ test("runWithWorkerAudit persists bounded diagnostic metadata without raw error 
       { SUPABASE_URL: "https://project.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "test-key" },
       { module: "platform_download_crawler", workerName: "crawler", action: "scheduled" },
       async () => ({
+        status: "partial",
         auditSummary: {
           platforms_scanned: 17,
           platform_failures: 2,
