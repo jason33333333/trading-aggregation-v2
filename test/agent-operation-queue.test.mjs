@@ -259,7 +259,7 @@ test("analyze_operations prioritizes failure and partial events before recent su
   assert.deepEqual(input.events.map(event => event.status), ["failed", "partial", "failure", "success"]);
   assert.ok(requests.some(item => item.method === "GET" && item.target.searchParams.has("or")));
   assert.ok(requests.some(item => item.method === "HEAD" && item.target.searchParams.has("or")));
-  assert.match(summary.sample_scope_note, /异常事件样本仍有截断/);
+  assert.match(summary.summary, /异常事件样本仍有截断/);
 });
 
 test("read_logs rejects unbounded, malformed, and extra payload fields before network access", async () => {
