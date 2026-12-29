@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchTextWithTimeout } from "../lib/audit/worker.mjs";
+import { fetchTextWithTimeout, runWithWorkerAudit } from "../lib/audit/worker.mjs";
 
 test("fetchTextWithTimeout returns the response and consumed body", async () => {
   const originalFetch = globalThis.fetch;
@@ -26,6 +26,48 @@ test("fetchTextWithTimeout aborts and rejects a stalled request at its hard dead
   try {
     await assert.rejects(fetchTextWithTimeout("https://example.test/stall", {}, 15, "stalled test request"));
     assert.equal(aborted, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("runWithWorkerAudit persists bounded diagnostic metadata without raw error details", async () => {
+  const originalFetch = globalThis.fetch;
+  const events = [];
+  globalThis.fetch = async (_input, init) => {
+    events.push(JSON.parse(init.body));
+    return new Response(null, { status: 201 });
+  };
+  try {
+    await runWithWorkerAudit(
+      { SUPABASE_URL: "https://project.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "test-key" },
+      { module: "platform_download_crawler", workerName: "crawler", action: "scheduled" },
+      async () => ({
+        auditSummary: {
+          platforms_scanned: 17,
+          platform_failures: 2,
+          evidence_scanned: 0,
+          evidence_failures: 0,
+          evidence_deferred: true,
+          run_history_available: false,
+          failure_codes: ["platform_scan_failures", "evidence_monitoring_deferred", "BAD CODE"],
+          raw_error: "secret or provider response must not be persisted"
+        }
+      })
+    );
+    assert.equal(events.length, 2);
+    assert.deepEqual(events[0].metadata, {});
+    assert.equal(events[1].status, "partial");
+    assert.deepEqual(events[1].metadata, {
+      platforms_scanned: 17,
+      platform_failures: 2,
+      evidence_scanned: 0,
+      evidence_failures: 0,
+      evidence_deferred: true,
+      run_history_available: false,
+      failure_codes: ["platform_scan_failures", "evidence_monitoring_deferred"]
+    });
+    assert.equal(JSON.stringify(events).includes("secret or provider response"), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
