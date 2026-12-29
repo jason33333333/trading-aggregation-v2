@@ -391,7 +391,7 @@ async function run(env, triggerSource = "manual") {
         prefer: "return=minimal"
       });
     }
-    return { ...summary, runId, durationMs: Date.now() - startedAt };
+    return { ...summary, status: hasFailures ? "partial" : "success", runId, durationMs: Date.now() - startedAt };
   } catch (error) {
     if (runId) {
       try {
