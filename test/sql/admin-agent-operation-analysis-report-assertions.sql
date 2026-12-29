@@ -20,7 +20,7 @@ INSERT INTO public.agent_operation_tasks (
     'ai-analysis-report-admin-fixture', 'quality_audit', 'analyze_operations',
     'audit_scope', 'fixture', 'low', 'completed', '{}'::jsonb,
     'CI-only AI report visibility fixture', false, false, 1, 1,
-    '{"analysis_engine":"cloudflare_ai","ai_status":"completed","overall_status":"healthy","evidence_count":12,"failure_count":0,"summary":"CI AI report fixture","findings":[],"next_steps":[],"execution_policy":"recommendations_only_no_actions_taken"}',
+    jsonb_build_object('analysis_engine','cloudflare_ai','ai_status','completed','overall_status','healthy','evidence_count',12,'failure_count',0,'summary','CI AI report fixture ' || repeat('x',6000),'findings','[]'::jsonb,'next_steps','[]'::jsonb,'execution_policy','recommendations_only_no_actions_taken')::text,
     now()
   ),
   (
@@ -46,6 +46,12 @@ BEGIN
 
   IF v_count < 1 OR v_summary NOT LIKE '%CI AI report fixture%' THEN
     RAISE EXCEPTION 'admin should read the completed AI analysis report';
+  END IF;
+  IF length(v_summary) <= 4000 OR length(v_summary) > 32000 THEN
+    RAISE EXCEPTION 'admin AI report reader must preserve summaries above 4,000 and within 32,000 characters; got %', length(v_summary);
+  END IF;
+  IF jsonb_typeof(v_summary::jsonb) <> 'object' THEN
+    RAISE EXCEPTION 'admin AI report reader returned invalid structured JSON';
   END IF;
   IF v_summary LIKE '%must-not-be-returned%' THEN
     RAISE EXCEPTION 'non-analysis task result leaked through AI report RPC';
