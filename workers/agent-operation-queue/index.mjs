@@ -260,8 +260,8 @@ function safeAnalysisText(value, maxLength = 500) {
 
 function deterministicOperationsAnalysis(events, since, module, aiStatus = "unavailable") {
   const failures = events.filter(event =>
-    ["failed", "error", "failure"].includes(String(event.status || "").toLowerCase())
-    || /fail|error|exception|timeout/i.test(String(event.event_type || ""))
+    ["failed", "error", "failure", "partial"].includes(String(event.status || "").toLowerCase())
+    || /fail|error|exception|timeout|partial/i.test(String(event.event_type || ""))
   );
   const errorCounts = new Map();
   for (const event of failures) {
