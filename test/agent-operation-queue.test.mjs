@@ -899,14 +899,13 @@ test("analyze_operations sends valid bounded JSON to the model without slicing J
   let modelInput = "";
   const rows = Array.from({ length: 50 }, (_, index) => ({
     occurred_at: new Date(Date.now() - index * 1000).toISOString(),
-    event_type: "worker.completed",
-    module: "agent_operation_queue",
-    action: "scheduled",
+    event_type: "worker.completed." + "e".repeat(80),
+    module: "agent_operation_queue." + "m".repeat(35),
+    action: "scheduled." + "a".repeat(65),
     status: "success",
-    error_code: null,
-    target_type: "worker",
-    duration_ms: 100,
-    metadata: "x".repeat(900)
+    error_code: "synthetic_" + "x".repeat(60),
+    target_type: "worker." + "t".repeat(45),
+    duration_ms: 100
   }));
   const fetchImpl = async () => response(JSON.stringify(rows));
   const aiEnv = { ...env, AI: { run: async (_model, options) => {
