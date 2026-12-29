@@ -119,7 +119,7 @@ async function readAuditLogs(task, env, fetchImpl, { prioritizeFailures = false 
   const { limit, sinceMinutes, module } = parseReadLogsPayload(task.payload);
   const since = new Date(Date.now() - sinceMinutes * 60_000).toISOString();
   const params = new URLSearchParams({
-    select: "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms",
+    select: "event_id,occurred_at,event_type,module,action,status,error_code,target_type,duration_ms",
     occurred_at: "gte." + since,
     order: "occurred_at.desc",
     limit: String(limit)
@@ -149,10 +149,12 @@ async function readAuditLogs(task, env, fetchImpl, { prioritizeFailures = false 
   const uniqueRows = [];
   const seenRows = new Set();
   for (const row of rows) {
-    const signature = [
-      row.occurred_at, row.event_type, row.module, row.action, row.status,
-      row.error_code, row.target_type, row.duration_ms
-    ].map(value => value == null ? "" : String(value)).join("\u001f");
+    const signature = row.event_id
+      ? String(row.event_id)
+      : [
+        row.occurred_at, row.event_type, row.module, row.action, row.status,
+        row.error_code, row.target_type, row.duration_ms
+      ].map(value => value == null ? "" : String(value)).join("\u001f");
     if (seenRows.has(signature)) continue;
     seenRows.add(signature);
     uniqueRows.push(row);
