@@ -698,19 +698,37 @@ function parseInternalTaskPayload(payload, parentAgentKey) {
 }
 
 async function createInternalTask(task, env, fetchImpl) {
-  const child = parseInternalTaskPayload(task.payload, task.agent_key);
-  const result = await rpc(env, "enqueue_agent_operation_task", {
-    p_idempotency_key: child.idempotencyKey,
-    p_agent_key: child.agentKey,
-    p_action: child.action,
-    p_target_type: child.targetType,
-    p_target_id: child.targetId,
-    p_risk_level: "low",
-    p_payload: child.payload
-  }, fetchImpl);
+  let child;
+  try {
+    child = parseInternalTaskPayload(task.payload, task.agent_key);
+  } catch (error) {
+    if (!error?.code) error.code = "internal_task_payload_invalid";
+    throw error;
+  }
+
+  let result;
+  try {
+    result = await rpc(env, "enqueue_agent_operation_task", {
+      p_idempotency_key: child.idempotencyKey,
+      p_agent_key: child.agentKey,
+      p_action: child.action,
+      p_target_type: child.targetType,
+      p_target_id: child.targetId,
+      p_risk_level: "low",
+      p_payload: child.payload
+    }, fetchImpl);
+  } catch (error) {
+    // Preserve safe transport/database codes (for example supabase_http_503).
+    // Never persist exception messages, response bodies, or request payloads.
+    if (!error?.code) error.code = "internal_task_enqueue_failed";
+    throw error;
+  }
+
   if (!result || typeof result !== "object" || typeof result.task_id !== "string"
     || typeof result.status !== "string") {
-    throw new Error("Internal task enqueue returned an invalid response");
+    const error = new Error("Internal task enqueue returned an invalid response");
+    error.code = "internal_task_enqueue_invalid_response";
+    throw error;
   }
   return {
     completed: true,
