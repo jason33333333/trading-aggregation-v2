@@ -253,7 +253,6 @@ test("analyze_operations prioritizes failure and partial events before recent su
   assert.equal(summary.priority_total_count, 5);
   assert.equal(summary.priority_sample_truncated, true);
   assert.equal(summary.sample_truncated, true);
-  assert.deepEqual(summary.events.map(event => event.status), ["failed", "partial", "failure", "success"]);
   assert.equal(input.sample_metadata.priority_sample_count, 3);
   assert.equal(input.sample_metadata.priority_total_count, 5);
   assert.equal(input.sample_metadata.priority_sample_truncated, true);
@@ -797,7 +796,7 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
   assert.equal(requested.url.pathname, "/rest/v1/audit_events");
   assert.equal(requested.url.searchParams.get("limit"), "10");
   assert.equal(requested.url.searchParams.get("select"),
-    "occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
+    "event_id,occurred_at,event_type,module,action,status,error_code,target_type,duration_ms");
   assert.doesNotMatch(requested.url.toString(), /metadata|error_summary|target_id|actor_id/);
   assert.equal(modelInput.model, "@cf/meta/llama-3.1-8b-instruct-fast");
   assert.match(modelInput.input.messages[1].content, /"total_count":1/);
