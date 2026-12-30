@@ -103,10 +103,14 @@ export function shouldAttemptCandidatePage(attemptedPages, maxPages = MAX_PAGES)
 }
 export function getAiExtractionStatus({aiAvailable=true,aiError=false,platformResults=[],regulatorResults=[]}={}) {
   if(aiError)return "partial";
-  // No platform or regulator work means the AI extractor was not invoked.
-  // Keep this distinct from an attempted extraction with insufficient context.
-  if(!platformResults.length&&!regulatorResults.length)return "not_run";
+  // Deterministic regulator adapters do not invoke AI. Do not label their
+  // successful structured extraction as an AI context failure.
+  const aiCapableRegulatorWork=regulatorResults.some(item=>typeof item?.ai_status==="string");
+  if(!platformResults.length&&!aiCapableRegulatorWork)return "not_run";
   if(!aiAvailable)return "ai_binding_unavailable";
+  const platformAttempted=platformResults.some(item=>item?.ai_extraction_status&&item.ai_extraction_status!=="not_run");
+  const regulatorAttempted=aiCapableRegulatorWork;
+  if(!platformAttempted&&!regulatorAttempted)return "not_run";
   const platformCompleted=platformResults.some(item=>item?.ai_extraction_status==="completed");
   const regulatorCompleted=regulatorResults.some(item=>item?.ai_status==="completed");
   return platformCompleted||regulatorCompleted?"completed":"insufficient_source_context";
