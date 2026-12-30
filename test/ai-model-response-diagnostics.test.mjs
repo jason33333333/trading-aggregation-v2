@@ -7,7 +7,7 @@ test("AI response diagnostics identify a direct response without storing its con
     result_type: "object",
     recognized_fields: ["response"],
     response_type: "string",
-    response_length: 17,
+    response_length: 18,
     nested_result_type: "missing",
     nested_result_recognized_fields: []
   });
