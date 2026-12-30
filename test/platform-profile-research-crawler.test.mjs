@@ -2,7 +2,7 @@ import test from "node:test";
 import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray, parseAfmInvestmentFirmsXml, shouldScanRegulatorSourceInWorker } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
-import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse, classifyPlatformScanError } from "../workers/platform-profile-research-crawler/index.mjs";
+import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse, shouldRetryOfficialRegisterStatus, classifyPlatformScanError } from "../workers/platform-profile-research-crawler/index.mjs";
 
 test("MAS FID parser extracts only official capital-markets securities licensee candidates", () => {
   const html = `
@@ -82,6 +82,15 @@ test("official register requests accept HTML, PDF and JSON representations", () 
   assert.match(OFFICIAL_HTML_ACCEPT_HEADER, /application\/json/);
   const headers = officialRequestHeaders("https://legal.oanda.com/oc/api_license_agreement_oc/en");
   assert.equal(headers.Accept, OFFICIAL_HTML_ACCEPT_HEADER);
+});
+
+test("official regulator retries include transient Cloudflare origin errors but remain bounded", () => {
+  assert.equal(shouldRetryOfficialRegisterStatus(521), true);
+  assert.equal(shouldRetryOfficialRegisterStatus(503), true);
+  assert.equal(shouldRetryOfficialRegisterStatus(429), true);
+  assert.equal(shouldRetryOfficialRegisterStatus(404), false);
+  assert.equal(shouldRetryOfficialRegisterStatus(403), false);
+  assert.equal(shouldRetryOfficialRegisterStatus(200), false);
 });
 
 test("official crawler skips non-HTML success responses and HTTP 406 without counting them as fetch failures", () => {

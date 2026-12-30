@@ -293,10 +293,15 @@ export function officialRequestHeaders(url) {
     Accept: OFFICIAL_HTML_ACCEPT_HEADER
   };
 }
+export function shouldRetryOfficialRegisterStatus(status) {
+  // Cloudflare 521 means the origin refused the edge connection. Treat it as
+  // transient like 502/503 so one short bounded retry can recover brief outages.
+  return [429, 500, 502, 503, 504, 521].includes(Number(status));
+}
 async function fetchOfficialHtmlResponse(url) {
   for(let attempt=0;attempt<2;attempt++){
     const response=await fetch(url,{redirect:"manual",headers:officialRequestHeaders(url),signal:AbortSignal.timeout(getOfficialPageTimeoutMs(url))});
-    if(![429,500,502,503,504].includes(response.status)||attempt===1)return response;
+    if(!shouldRetryOfficialRegisterStatus(response.status)||attempt===1)return response;
     await new Promise(resolve=>setTimeout(resolve,attempt===0?350:900));
   }
   throw new Error("Official register retry loop exhausted");
