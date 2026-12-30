@@ -334,6 +334,32 @@ function parseOperationsAnalysisPayload(payload) {
   return parseReadLogsPayload(input);
 }
 
+export function inspectOperationsModelResponse(result) {
+  const recognizedFields = ["response", "result", "output", "choices", "content", "generated_text"];
+  const resultType = Array.isArray(result) ? "array" : result === null ? "null" : typeof result;
+  const nestedResult = result && typeof result === "object" ? result.result : undefined;
+  const fieldType = value => Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
+  const fieldLength = value => typeof value === "string" ? value.length : null;
+  const recognized = value => value && typeof value === "object"
+    ? recognizedFields.filter(key => Object.prototype.hasOwnProperty.call(value, key))
+    : [];
+  const response = typeof result === "string" ? result
+    : typeof result?.response === "string" ? result.response
+      : typeof result?.result?.response === "string" ? result.result.response : "";
+  return {
+    result_type: resultType,
+    recognized_fields: recognized(result),
+    response_type: typeof result === "string" ? "string"
+      : result && typeof result === "object" && Object.prototype.hasOwnProperty.call(result, "response")
+        ? fieldType(result.response)
+        : nestedResult && typeof nestedResult === "object" && Object.prototype.hasOwnProperty.call(nestedResult, "response")
+          ? fieldType(nestedResult.response) : "missing",
+    response_length: fieldLength(response),
+    nested_result_type: nestedResult === undefined ? "missing" : fieldType(nestedResult),
+    nested_result_recognized_fields: recognized(nestedResult)
+  };
+}
+
 function parseModelJson(value) {
   if (typeof value !== "string") return null;
   const cleaned = value.trim()
@@ -424,6 +450,7 @@ async function analyzeOperations(task, env, fetchImpl) {
     let modelResult;
     let modelText = "";
     let aiAttempts = 0;
+    let modelResponseDiagnostics = null;
     // Retry exactly once when the provider returns no text. Keep the deterministic
     // evidence-based fallback if the bounded retry is also empty.
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -433,6 +460,7 @@ async function analyzeOperations(task, env, fetchImpl) {
         temperature: 0
       });
       aiAttempts = attempt + 1;
+      modelResponseDiagnostics = inspectOperationsModelResponse(modelResult);
       modelText = typeof modelResult === "string"
         ? modelResult
         : typeof modelResult?.response === "string"
@@ -445,6 +473,7 @@ async function analyzeOperations(task, env, fetchImpl) {
     if (!modelText.trim()) {
       fallback.ai_status = "empty_model_response";
       fallback.ai_attempts = aiAttempts;
+      fallback.model_response_diagnostics = modelResponseDiagnostics;
       return { completed: true, summary: JSON.stringify(fallback) };
     }
     const parsed = parseModelJson(modelText);
