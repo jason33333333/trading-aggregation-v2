@@ -1149,3 +1149,71 @@ test("analyze_operations counts partial results as degraded anomalies", async ()
   assert.equal(summary.overall_status, "watch");
   assert.match(summary.summary, /异常优先抽样包含 1 条 .*匹配异常事件总量 1 条/);
 });
+
+
+test("analyze_operations retries exactly once after an empty model response", async () => {
+  let calls = 0;
+  const fetchImpl = async () => response(JSON.stringify([{
+    occurred_at: "2026-12-30T03:00:00.000Z",
+    event_type: "worker.completed",
+    module: "agent_operation_queue",
+    action: "scheduled",
+    status: "success",
+    error_code: null,
+    target_type: "worker",
+    duration_ms: 100
+  }]));
+  const aiEnv = {
+    ...env,
+    AI: {
+      run: async () => {
+        calls += 1;
+        if (calls === 1) return {};
+        return { response: JSON.stringify({
+          overall_status: "insufficient_evidence",
+          summary: "当前有限样本未发现明确失败事件。",
+          findings: [],
+          next_steps: []
+        }) };
+      }
+    }
+  };
+  const result = await handleQueueTask({
+    id: "task-ai-empty-response-retry",
+    action: "analyze_operations",
+    payload: { limit: 5, since_minutes: 30, module: "" }
+  }, aiEnv, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(calls, 2);
+  assert.equal(result.completed, true);
+  assert.equal(summary.analysis_engine, "cloudflare_ai");
+  assert.equal(summary.ai_status, "completed");
+  assert.equal(summary.ai_attempts, 2);
+});
+
+test("analyze_operations preserves deterministic fallback after two empty model responses", async () => {
+  let calls = 0;
+  const fetchImpl = async () => response(JSON.stringify([{
+    occurred_at: "2026-12-30T03:00:00.000Z",
+    event_type: "worker.failed",
+    module: "agent_operation_queue",
+    action: "scheduled",
+    status: "failed",
+    error_code: "worker_error",
+    target_type: "worker",
+    duration_ms: 100
+  }]));
+  const aiEnv = { ...env, AI: { run: async () => { calls += 1; return {}; } } };
+  const result = await handleQueueTask({
+    id: "task-ai-empty-response-fallback",
+    action: "analyze_operations",
+    payload: { limit: 5, since_minutes: 30, module: "" }
+  }, aiEnv, fetchImpl);
+  const summary = JSON.parse(result.summary);
+  assert.equal(calls, 2);
+  assert.equal(result.completed, true);
+  assert.equal(summary.analysis_engine, "deterministic_fallback");
+  assert.equal(summary.ai_status, "empty_model_response");
+  assert.equal(summary.ai_attempts, 2);
+  assert.equal(summary.failure_count, 1);
+});
