@@ -335,7 +335,7 @@ function parseOperationsAnalysisPayload(payload) {
 }
 
 export function inspectOperationsModelResponse(result) {
-  const recognizedFields = ["response", "result", "output", "choices", "content", "generated_text"];
+  const recognizedFields = ["response", "result", "output", "choices", "content", "generated_text", "message", "text"];
   const resultType = Array.isArray(result) ? "array" : result === null ? "null" : typeof result;
   const nestedResult = result && typeof result === "object" ? result.result : undefined;
   const fieldType = value => Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
