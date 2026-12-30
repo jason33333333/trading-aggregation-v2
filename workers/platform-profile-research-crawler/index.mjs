@@ -2166,6 +2166,10 @@ async function run(env, progress = async () => false){
     const finalStatus=summary.failed_pages||summary.partial_pages||results.some(x=>!x.ok)||aiError||regulatorSourcesFailed?"partial":"succeeded";
     let historyUpdated=false,historyUpdateError="";
     if(runId) {
+      // Separate progress boundaries identify which finalization write stalls.
+      // The run history row and AI metadata are independent concerns; keeping
+      // their writes distinct makes partial persistence diagnosable and retry-safe.
+      await progress("finalize_core_history","started");
       try {
         await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{status:finalStatus,finished_at:new Date().toISOString(),duration_ms:Date.now()-startedAt,platforms_scanned:summary.checked,platforms_total:allPlatforms.length,platforms_due:platformsDue,platforms_remaining_due:platformsRemainingDue,platforms_without_website:platformsWithoutWebsite,platform_scan_batch_limit:dailyBatchSize,platform_scan_capacity_per_day:MAX_PLATFORM_SCAN_BATCH*PLATFORM_RUNS_PER_DAY,scheduled_interval_minutes:DAILY_SCAN_INTERVAL_MINUTES,pages_scanned:summary.pages_seen,evidence_added:summary.evidence_added,duplicates:summary.duplicates,failed_pages:summary.failed_pages,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,regulator_sources_total:allRegulatorSources.length,regulator_sources_due:dueRegulatorSources.length,regulator_sources_remaining_due:regulatorSourcesRemainingDue,regulator_source_batch_limit:regulatorSourceBatchSize,regulator_source_capacity_per_day:MAX_REGULATOR_SOURCE_BATCH*PLATFORM_RUNS_PER_DAY,discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,coverage_status:platformsRemainingDue||regulatorSourcesRemainingDue?"in_progress":"complete",results}});
         historyUpdated=true;
@@ -2173,12 +2177,15 @@ async function run(env, progress = async () => false){
         historyUpdateError=String(e.message||e).slice(0,240);
         console.error("could not update core research run history",historyUpdateError);
       }
+      await progress("finalize_core_history",historyUpdateError?"partial":"success");
+      await progress("finalize_ai_metadata","started");
       try {
         await db(env,"platform_profile_research_runs?id=eq."+encodeURIComponent(runId),{method:"PATCH",prefer:"return=minimal",body:{regulatory_candidates_added:candidatesAdded,ai_extraction_status:aiExtractionStatus,ai_model:env.AI?AI_MODEL:""}});
       } catch(e) {
         if(!historyUpdateError)historyUpdateError=String(e.message||e).slice(0,240);
         console.error("could not update AI research run metadata",String(e.message||e).slice(0,160));
       }
+      await progress("finalize_ai_metadata",historyUpdateError?"partial":"success");
     }
     await progress("finalize_history",historyUpdateError?"partial":"success");
     return {...summary,regulatory_candidates_added:candidatesAdded,platforms_total:allPlatforms.length,platforms_due:platformsDue,platforms_remaining_due:platformsRemainingDue,platforms_without_website:platformsWithoutWebsite,platform_scan_batch_limit:dailyBatchSize,platform_scan_capacity_per_day:MAX_PLATFORM_SCAN_BATCH*PLATFORM_RUNS_PER_DAY,scheduled_interval_minutes:DAILY_SCAN_INTERVAL_MINUTES,regulator_sources_scanned:regulatorSourceResults.length,regulator_sources_failed:regulatorSourcesFailed,regulator_sources_total:allRegulatorSources.length,regulator_sources_due:dueRegulatorSources.length,regulator_sources_remaining_due:regulatorSourcesRemainingDue,regulator_source_batch_limit:regulatorSourceBatchSize,regulator_source_capacity_per_day:MAX_REGULATOR_SOURCE_BATCH*PLATFORM_RUNS_PER_DAY,coverage_status:platformsRemainingDue||regulatorSourcesRemainingDue?"in_progress":"complete",discovery_candidates_found:discoveryCandidatesFound,public_discovery_platforms_added:publicDiscoveryPlatformsAdded,regulator_source_results:regulatorSourceResults,ai_extraction_status:aiExtractionStatus,history_updated:historyUpdated,history_update_error:historyUpdateError,ai_model:env.AI?AI_MODEL:null,run_id:runId,batch_limit:dailyBatchSize,runs_per_day:PLATFORM_RUNS_PER_DAY,scan_concurrency:PLATFORM_SCAN_CONCURRENCY,rotation_enabled:stateAvailable};
