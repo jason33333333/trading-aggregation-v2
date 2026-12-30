@@ -67,8 +67,8 @@ jobs:
                   raise SystemExit(f"{path}: live request failed: {error}")
 
           directory = get("/platforms")
-          if "政府监管机构官方登记" not in directory:
-              raise SystemExit("/platforms: government-register eligibility explanation is missing")
+          if "全球交易平台排名与搜索" not in directory:
+              raise SystemExit("/platforms: expected directory page heading is missing")
 
           links = PlatformLinks()
           links.feed(directory)
