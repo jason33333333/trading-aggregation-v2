@@ -346,6 +346,12 @@ export function inspectOperationsModelResponse(result) {
   const response = typeof result === "string" ? result
     : typeof result?.response === "string" ? result.response
       : typeof result?.result?.response === "string" ? result.result.response : "";
+  const choiceContainer = [result, result?.result, result?.response]
+    .find(value => value && typeof value === "object" && Array.isArray(value.choices));
+  const firstChoice = choiceContainer?.choices?.[0];
+  const firstMessage = firstChoice?.message;
+  const choiceContent = typeof firstMessage?.content === "string" ? firstMessage.content
+    : typeof firstChoice?.text === "string" ? firstChoice.text : "";
   return {
     result_type: resultType,
     recognized_fields: recognized(result),
@@ -356,8 +362,34 @@ export function inspectOperationsModelResponse(result) {
           ? fieldType(nestedResult.response) : "missing",
     response_length: fieldLength(response),
     nested_result_type: nestedResult === undefined ? "missing" : fieldType(nestedResult),
-    nested_result_recognized_fields: recognized(nestedResult)
+    nested_result_recognized_fields: recognized(nestedResult),
+    choices_count: choiceContainer ? choiceContainer.choices.length : null,
+    first_choice_type: firstChoice === undefined ? "missing" : fieldType(firstChoice),
+    first_choice_recognized_fields: recognized(firstChoice),
+    first_choice_message_type: firstMessage === undefined ? "missing" : fieldType(firstMessage),
+    first_choice_message_recognized_fields: recognized(firstMessage),
+    choice_text_type: typeof firstMessage?.content === "string" ? "string"
+      : typeof firstChoice?.text === "string" ? "string" : "missing",
+    choice_text_length: choiceContent.length
   };
+}
+
+export function extractOperationsModelText(result) {
+  if (typeof result === "string") return result;
+  const firstChoiceText = value => {
+    const choice = Array.isArray(value?.choices) ? value.choices[0] : null;
+    if (typeof choice?.message?.content === "string") return choice.message.content;
+    if (typeof choice?.text === "string") return choice.text;
+    return "";
+  };
+  const candidates = [
+    result?.response,
+    result?.result?.response,
+    firstChoiceText(result),
+    firstChoiceText(result?.result),
+    firstChoiceText(result?.response)
+  ];
+  return candidates.find(value => typeof value === "string" && value.trim()) ?? "";
 }
 
 function parseModelJson(value) {
@@ -461,13 +493,7 @@ async function analyzeOperations(task, env, fetchImpl) {
       });
       aiAttempts = attempt + 1;
       modelResponseDiagnostics = inspectOperationsModelResponse(modelResult);
-      modelText = typeof modelResult === "string"
-        ? modelResult
-        : typeof modelResult?.response === "string"
-          ? modelResult.response
-          : typeof modelResult?.result?.response === "string"
-            ? modelResult.result.response
-            : "";
+      modelText = extractOperationsModelText(modelResult);
       if (modelText.trim()) break;
     }
     if (!modelText.trim()) {
