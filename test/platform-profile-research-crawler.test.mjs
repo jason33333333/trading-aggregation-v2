@@ -624,7 +624,7 @@ test("deterministic regulatory adapters are reported as not_run for AI extractio
  assert.equal(getAiExtractionStatus({aiAvailable:true,regulatorResults:[{adapter:"esma_mifid_solr_m2m",candidates_added:32}]}),"not_run");
  assert.equal(getAiExtractionStatus({aiAvailable:false,regulatorResults:[{adapter:"mas_fid_capital_markets_securities_html",candidates_added:14}]}),"not_run");
  assert.equal(getAiExtractionStatus({aiAvailable:true,regulatorResults:[{ai_status:"no_listed_firms_or_search_only",candidates_added:0}]}),"insufficient_source_context");
-};
+});
 test("AI extraction status reports missing binding and partial failures",async()=>{
  const {getAiExtractionStatus}=await import("../workers/platform-profile-research-crawler/index.mjs");
  assert.equal(getAiExtractionStatus({aiAvailable:false,platformResults:[{ai_extraction_status:"not_run"}]}),"ai_binding_unavailable");
