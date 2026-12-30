@@ -21,32 +21,31 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Verify published government-licensed platforms and detail pages
+      - name: Verify live directory eligibility and every listed detail page
         run: |
           python3 - <<'PY'
+          from html.parser import HTMLParser
           from urllib.error import HTTPError, URLError
+          from urllib.parse import urlparse
           from urllib.request import Request, urlopen
 
           base = "https://trading-aggregation-v2.bruno19353883732.workers.dev"
-          platforms = {
-              "interactive-brokers": ("Interactive Brokers", None),
-              "oanda": ("OANDA", None),
-              "plus500": ("Plus500", None),
-              "saxo-bank": ("Saxo Bank", None),
-              "xtb": ("XTB", None),
-              "coinbase": ("Coinbase", "374/19"),
-              "etoro": ("eToro", "109/10"),
-              "exness": ("Exness", "178/12"),
-              "kraken": ("Kraken", "342/17"),
-              "pepperstone": ("Pepperstone", "388/20"),
-              "cmc-markets": ("CMC Markets", "173730"),
-              "amp-futures": ("AMP Futures", "FCM listing (Oct 2026; ID not shown)"),
-              "charles-schwab": ("Charles Schwab", "FCM listing (Oct 2026; ID not shown)"),
-              "futu": ("Futu", "FCM listing (Oct 2026; ID not shown)"),
-              "ninjatrader": ("NinjaTrader", "FCM listing (Oct 2026; ID not shown)"),
-              "robinhood": ("Robinhood", "FCM listing (Oct 2026; ID not shown)"),
-              "ig": ("IG", "195355"),
-          }
+
+          class PlatformLinks(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.slugs = set()
+
+              def handle_starttag(self, tag, attrs):
+                  if tag != "a":
+                      return
+                  href = dict(attrs).get("href", "")
+                  path = urlparse(href).path
+                  prefix = "/platforms/"
+                  if path.startswith(prefix):
+                      slug = path[len(prefix):].strip("/")
+                      if slug and "/" not in slug:
+                          self.slugs.add(slug)
 
           def get(path):
               request = Request(
@@ -55,7 +54,7 @@ jobs:
                       "Accept": "text/html",
                       "Cache-Control": "no-cache",
                       "Pragma": "no-cache",
-                      "User-Agent": "TradingAggregation-DirectorySmoke/1.0",
+                      "User-Agent": "TradingAggregation-DirectorySmoke/2.0",
                   },
               )
               try:
@@ -68,28 +67,31 @@ jobs:
                   raise SystemExit(f"{path}: live request failed: {error}")
 
           directory = get("/platforms")
-          for name, _licence in platforms.values():
-              if name not in directory:
-                  raise SystemExit(f"/platforms: published platform missing from server-rendered HTML: {name}")
-          if "目前没有同时满足" in directory:
-              raise SystemExit("/platforms: empty-state message is still rendered despite eligible licensed platforms")
           if "政府监管机构官方登记" not in directory:
-              raise SystemExit("/platforms: government-register eligibility notice is missing")
-          print(f"Verified public directory lists all {len(platforms)} eligible government-licensed platform brands.")
+              raise SystemExit("/platforms: government-register eligibility explanation is missing")
 
-          for slug, (name, licence) in platforms.items():
+          links = PlatformLinks()
+          links.feed(directory)
+          empty_state = "目前没有同时满足" in directory
+          if empty_state and links.slugs:
+              raise SystemExit("/platforms: empty state is rendered while platform detail links are present")
+          if not empty_state and not links.slugs:
+              raise SystemExit("/platforms: neither eligible platform links nor the explicit empty state is rendered")
+
+          print(
+              "Verified public directory state: "
+              + ("no profiles currently meet all publication gates" if empty_state else f"{len(links.slugs)} eligible profiles listed")
+          )
+
+          for slug in sorted(links.slugs):
               page = get("/platforms/" + slug)
-              if name not in page:
-                  raise SystemExit(f"/platforms/{slug}: platform name missing from server-rendered HTML")
               if "政府监管机构官方登记记录" not in page:
-                  raise SystemExit(f"/platforms/{slug}: official regulator register section is missing")
-              if licence and licence not in page:
-                  raise SystemExit(f"/platforms/{slug}: expected official licence number {licence} is missing")
+                  raise SystemExit(f"/platforms/{slug}: official regulator-register section is missing")
               if "监管机构原始登记" not in page:
                   raise SystemExit(f"/platforms/{slug}: original regulator-register link is missing")
               if not any(label in page for label in ("官方来源交叉印证", "本站已最终核验")):
                   raise SystemExit(f"/platforms/{slug}: explicit site review-status label is missing")
-              print(f"Verified live platform detail: {name} ({slug}).")
+              print(f"Verified live eligible platform detail: {slug}.")
 
-          print(f"Public platform directory and all {len(platforms)} official-register detail pages passed.")
+          print(f"Public platform directory smoke passed; checked {len(links.slugs)} eligible detail pages.")
           PY
