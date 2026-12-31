@@ -825,9 +825,15 @@ test("analyze_operations uses Cloudflare AI only on a bounded allowlisted audit 
   assert.equal(summary.module_freshness[0].event_count, 1);
   assert.match(summary.summary, /样本范围/);
   assert.equal(summary.execution_policy, "recommendations_only_no_actions_taken");
-  assert.deepEqual(summary.next_steps, ["查看失败 Worker 的运行记录。", "核对相关模块的配置。"]);
-  assert.equal(summary.next_step_evidence_refs.length, 2);
-  assert.deepEqual(summary.next_step_evidence_refs[0].evidence_event_refs, [{
+  assert.deepEqual(summary.next_steps, [
+    "按错误码聚合失败事件并检查最近一次运行。",
+    "核对相关 Worker 的资源与运行日志。",
+    "涉及监管、投诉或用户权益的变更交由管理员审批。",
+    "查看失败 Worker 的运行记录。",
+    "核对相关模块的配置。"
+  ]);
+  assert.equal(summary.next_step_evidence_refs.length, 5);
+  assert.deepEqual(summary.next_step_evidence_refs[3].evidence_event_refs, [{
     event_ref: "event_1", event_type: "worker.failed", status: "failed", error_code: "upstream_503"
   }]);
   assert.doesNotMatch(JSON.stringify(summary.next_step_evidence_refs), /invented/);
