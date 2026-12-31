@@ -1,5 +1,5 @@
 import test from "node:test";
-import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray, parseAfmInvestmentFirmsXml, shouldScanRegulatorSourceInWorker } from "../workers/platform-profile-research-crawler/index.mjs";
+import { getAsicOfficialDownloadCandidates, parseAsicAfsLicenseeTsv, parseMasFidDirectoryListing, chunkArray, parseAfmInvestmentFirmsXml, shouldScanRegulatorSourceInWorker, runScheduledResearch } from "../workers/platform-profile-research-crawler/index.mjs";
 import assert from "node:assert/strict";
 import { runWithWorkerAudit } from "../lib/audit/worker.mjs";
 import { extractCandidatePages, isOfficialHost, classifyPage, normalizeRegulatoryLeads, isUsableGenericRegisterScan, shouldPublishDiscoveredPlatform, selectEvidenceValidatedRegulatoryCandidate, OFFICIAL_HTML_ACCEPT_HEADER, officialRequestHeaders, getOfficialPageTimeoutMs, isNonHtmlResponse, shouldRetryOfficialRegisterStatus, classifyPlatformScanError } from "../workers/platform-profile-research-crawler/index.mjs";
@@ -976,4 +976,37 @@ test("platform scan failures are classified and summaries are safely bounded",()
   assert.equal(safe.code,"network");
   assert.equal(safe.summary,"Fetch failed https://example.com/path");
   assert.ok(classifyPlatformScanError("x".repeat(400)).summary.length<=240);
+});
+
+
+test("scheduled research execution awaits the full audited task", async () => {
+  const originalFetch=globalThis.fetch;
+  const writes=[];
+  globalThis.fetch=async (_url,init)=>{
+    writes.push(JSON.parse(init.body));
+    return new Response(null,{status:201});
+  };
+  let completed=false;
+  try {
+    const result=await runScheduledResearch(
+      {SUPABASE_URL:"https://supabase.example",SUPABASE_SERVICE_ROLE_KEY:"test-only"},
+      async (_env,progress)=>{
+        await progress("long_work","started");
+        await new Promise(resolve=>setTimeout(resolve,40));
+        await progress("long_work","success");
+        completed=true;
+        return {ok:true};
+      }
+    );
+    assert.equal(completed,true);
+    assert.equal(result.ok,true);
+    assert.deepEqual(writes.map(item=>item.event_type),[
+      "task.platform_profile_research_crawler.started",
+      "task.platform_profile_research_crawler.phase_started",
+      "task.platform_profile_research_crawler.phase_success",
+      "task.platform_profile_research_crawler.success"
+    ]);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
 });
