@@ -12,3 +12,14 @@ test("AI quality audit preserves failing test output at the end of its issue log
   assert.match(workflow, /tail -c 6000 "\$TEST_LOG"/);
   assert.ok(workflow.indexOf("TEST FAILURE DETAILS") > workflow.indexOf("platform research Worker health"));
 });
+
+test("AI quality audit enqueues bounded module-specific analysis for critical services", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/ai-autonomous-quality-audit.yml", import.meta.url), "utf8");
+  assert.match(workflow, /name: Enqueue focused module analyses/);
+  assert.match(workflow, /for module in platform_profile_research_crawler public_directory_smoke agent_operation_queue/);
+  assert.match(workflow, /p_target_type:"audit_scope"/);
+  assert.match(workflow, /p_risk_level:"low"/);
+  assert.match(workflow, /p_payload:\{limit:50,since_minutes:360,module:\$module\}/);
+  assert.match(workflow, /requires_approval !== false/);
+  assert.match(workflow, /analyze-module:/);
+});
