@@ -259,10 +259,12 @@ function safeAnalysisText(value, maxLength = 500) {
 }
 
 function deterministicOperationsAnalysis(events, since, module, aiStatus = "unavailable") {
-  const failures = events.filter(event =>
-    ["failed", "error", "failure", "partial"].includes(String(event.status || "").toLowerCase())
-    || Boolean(event.error_code)
-  );
+  const failures = events.filter(event => {
+    const status = String(event.status || "").toLowerCase();
+    const explicitlySuccessful = ["success", "completed"].includes(status);
+    return ["failed", "error", "failure", "partial"].includes(status)
+      || (Boolean(event.error_code) && !explicitlySuccessful);
+  });
   const errorCounts = new Map();
   for (const event of failures) {
     const key = event.error_code || event.event_type || "unclassified_failure";
