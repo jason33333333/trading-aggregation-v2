@@ -260,6 +260,18 @@ test("analyze_operations prioritizes failure and partial events before recent su
   assert.ok(requests.some(item => item.method === "GET" && item.target.searchParams.has("or")));
   assert.ok(requests.some(item => item.method === "HEAD" && item.target.searchParams.has("or")));
   assert.match(summary.summary, /异常事件样本仍有截断/);
+  // Empty model arrays must not erase deterministic, evidence-backed findings.
+  assert.equal(summary.findings.length, 1);
+  assert.equal(summary.findings[0].severity, "medium");
+  assert.equal(summary.findings[0].evidence_event_refs.length, 3);
+  assert.ok(summary.findings[0].evidence_event_refs.every(reference =>
+    input.events.some(event => event.event_ref === reference.event_ref
+      && event.status === reference.status
+      && event.event_type === reference.event_type)
+  ));
+  assert.equal(summary.next_steps.length, 3);
+  assert.equal(summary.next_step_evidence_refs.length, 3);
+  assert.ok(summary.next_step_evidence_refs.every(item => item.evidence_event_refs.length > 0));
 });
 
 test("read_logs rejects unbounded, malformed, and extra payload fields before network access", async () => {
