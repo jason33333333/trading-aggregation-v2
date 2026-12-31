@@ -4,6 +4,9 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "ai": { "binding": "AI" },
+  "limits": {
+    "cpu_ms": 120000
+  },
   "triggers": {
     "crons": ["*/15 * * * *"]
   },
