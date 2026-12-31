@@ -261,7 +261,7 @@ function safeAnalysisText(value, maxLength = 500) {
 function deterministicOperationsAnalysis(events, since, module, aiStatus = "unavailable") {
   const failures = events.filter(event =>
     ["failed", "error", "failure", "partial"].includes(String(event.status || "").toLowerCase())
-    || /fail|error|exception|timeout|partial/i.test(String(event.event_type || ""))
+    || Boolean(event.error_code)
   );
   const errorCounts = new Map();
   for (const event of failures) {
@@ -521,7 +521,7 @@ async function analyzeOperations(task, env, fetchImpl) {
     const evidenceByRef = new Map(modelInputEvents.map(event => [event.event_ref, event]));
     const modelFindings = Array.isArray(parsed.findings) ? parsed.findings : [];
     const modelNextSteps = Array.isArray(parsed.next_steps) ? parsed.next_steps : [];
-    const findings = modelFindings.slice(0, 5).flatMap(item => {
+    const validatedModelFindings = modelFindings.slice(0, 5).flatMap(item => {
       if (!item || !validSeverities.has(item.severity) || typeof item.title !== "string"
         || typeof item.recommendation !== "string" || !Array.isArray(item.evidence_event_refs)) return [];
       const references = item.evidence_event_refs.flatMap(reference => {
@@ -563,6 +563,19 @@ async function analyzeOperations(task, env, fetchImpl) {
         recommendation: safeAnalysisText(item.recommendation, 400)
       }];
     });
+    // The model may omit findings even when the deterministic evidence scan found
+    // failed/partial events. Preserve those evidence-backed findings; AI may add
+    // validated detail but can never erase the deterministic baseline.
+    const seenFindingKeys = new Set();
+    const findings = [...(Array.isArray(fallback.findings) ? fallback.findings : []), ...validatedModelFindings]
+      .filter(item => {
+        const refs = Array.isArray(item.evidence_event_refs) ? item.evidence_event_refs : [];
+        const key = safeAnalysisText(item.title, 120) + ":" + refs.map(ref => ref.event_ref).join(",");
+        if (!refs.length || seenFindingKeys.has(key)) return false;
+        seenFindingKeys.add(key);
+        return true;
+      })
+      .slice(0, 5);
     const summaryText = safeAnalysisText(parsed.summary, 600);
     const summaryContradictsEvidence = fallback.failure_count > 0
       ? /(all tasks (are )?complete|no failures|system healthy|everything is normal|全部完成|没有失败|无异常|系统正常)/i.test(summaryText)
@@ -606,7 +619,19 @@ async function analyzeOperations(task, env, fetchImpl) {
       seenNextSteps.add(key);
       return [{ step: value, evidence_event_refs: references }];
     }).slice(0, 5);
-    const nextSteps = validatedNextSteps.map(item => item.step);
+    // Keep deterministic, evidence-linked follow-ups when the model returns
+    // no usable next steps. Model suggestions are appended, never substituted.
+    const seenNextStepKeys = new Set();
+    const finalNextStepEvidenceRefs = [
+      ...(Array.isArray(fallback.next_step_evidence_refs) ? fallback.next_step_evidence_refs : []),
+      ...validatedNextSteps
+    ].filter(item => {
+      const key = safeAnalysisText(item.step, 240).toLocaleLowerCase();
+      if (!key || !Array.isArray(item.evidence_event_refs) || !item.evidence_event_refs.length || seenNextStepKeys.has(key)) return false;
+      seenNextStepKeys.add(key);
+      return true;
+    }).slice(0, 5);
+    const nextSteps = finalNextStepEvidenceRefs.map(item => item.step);
     return {
       completed: true,
       summary: JSON.stringify({
@@ -625,7 +650,7 @@ async function analyzeOperations(task, env, fetchImpl) {
         findings,
         top_error_codes: fallback.top_error_codes,
         next_steps: nextSteps,
-        next_step_evidence_refs: validatedNextSteps,
+        next_step_evidence_refs: finalNextStepEvidenceRefs,
         execution_policy: "recommendations_only_no_actions_taken"
       })
     };
