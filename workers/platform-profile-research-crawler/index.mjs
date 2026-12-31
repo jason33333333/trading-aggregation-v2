@@ -2198,8 +2198,24 @@ async function run(env, progress = async () => false){
     throw e;
   }
 }
+export async function runScheduledResearch(env, execute = run) {
+  return await runWithWorkerAudit(
+    env,
+    {module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research",action:"scheduled"},
+    ({progress}) => execute(env,progress)
+  );
+}
+
 export default {
-  async scheduled(_event,env,ctx){ctx.waitUntil(runWithWorkerAudit(env,{module:"platform_profile_research_crawler",workerName:"trading-aggregation-platform-profile-research",action:"scheduled"},({progress})=>run(env,progress)).then(r=>console.log(JSON.stringify(r))).catch(e=>console.error("platform profile research failed",e)));},
+  async scheduled(_event,env){
+    try {
+      const result=await runScheduledResearch(env);
+      console.log(JSON.stringify(result));
+    } catch(e) {
+      console.error("platform profile research failed",e);
+      throw e;
+    }
+  },
   async fetch(request,env){
     const url=new URL(request.url);
     if(url.pathname==="/health")return Response.json({ok:true,worker:"platform-profile-research-crawler",triggerConfigured:Boolean(env.CRAWLER_TRIGGER_SECRET),aiEnabled:Boolean(env.AI&&typeof env.AI.run==="function"),databaseConfigured:Boolean(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)});
