@@ -30,6 +30,25 @@ jobs:
           from urllib.request import Request, urlopen
 
           base = "https://trading-aggregation-v2.bruno19353883732.workers.dev"
+          expected_platforms = {
+              "interactive-brokers": ("Interactive Brokers", None),
+              "oanda": ("OANDA", None),
+              "plus500": ("Plus500", None),
+              "saxo-bank": ("Saxo Bank", None),
+              "xtb": ("XTB", None),
+              "coinbase": ("Coinbase", "374/19"),
+              "etoro": ("eToro", "109/10"),
+              "exness": ("Exness", "178/12"),
+              "kraken": ("Kraken", "342/17"),
+              "pepperstone": ("Pepperstone", "388/20"),
+              "cmc-markets": ("CMC Markets", "173730"),
+              "amp-futures": ("AMP Futures", None),
+              "charles-schwab": ("Charles Schwab", None),
+              "futu": ("Futu", None),
+              "ninjatrader": ("NinjaTrader", None),
+              "robinhood": ("Robinhood", None),
+              "ig": ("IG", "195355"),
+          }
 
           class PlatformLinks(HTMLParser):
               def __init__(self):
@@ -72,26 +91,32 @@ jobs:
 
           links = PlatformLinks()
           links.feed(directory)
-          empty_state = "目前没有同时满足" in directory
-          if empty_state and links.slugs:
-              raise SystemExit("/platforms: empty state is rendered while platform detail links are present")
-          if not empty_state and not links.slugs:
-              raise SystemExit("/platforms: neither eligible platform links nor the explicit empty state is rendered")
+          expected_slugs = set(expected_platforms)
+          if links.slugs != expected_slugs:
+              missing = sorted(expected_slugs - links.slugs)
+              unexpected = sorted(links.slugs - expected_slugs)
+              raise SystemExit(
+                  "/platforms: expected all 17 published platform detail links; "
+                  + f"found {len(links.slugs)}/17. Missing: {missing}; unexpected: {unexpected}"
+              )
+          if "目前没有同时满足" in directory:
+              raise SystemExit("/platforms: empty state is rendered despite the 17-platform publication requirement")
 
-          print(
-              "Verified public directory state: "
-              + ("no profiles currently meet all publication gates" if empty_state else f"{len(links.slugs)} eligible profiles listed")
-          )
+          print(f"Verified all {len(expected_platforms)} required published platform links.")
 
-          for slug in sorted(links.slugs):
+          for slug, (name, licence) in expected_platforms.items():
               page = get("/platforms/" + slug)
+              if name not in page:
+                  raise SystemExit(f"/platforms/{slug}: platform name missing from server-rendered HTML")
+              if licence and licence not in page:
+                  raise SystemExit(f"/platforms/{slug}: expected official licence number {licence} is missing")
               if "政府监管机构官方登记记录" not in page:
                   raise SystemExit(f"/platforms/{slug}: official regulator-register section is missing")
               if "监管机构原始登记" not in page:
                   raise SystemExit(f"/platforms/{slug}: original regulator-register link is missing")
               if not any(label in page for label in ("官方来源交叉印证", "本站已最终核验")):
                   raise SystemExit(f"/platforms/{slug}: explicit site review-status label is missing")
-              print(f"Verified live eligible platform detail: {slug}.")
+              print(f"Verified live published platform detail: {name} ({slug}).")
 
-          print(f"Public platform directory smoke passed; checked {len(links.slugs)} eligible detail pages.")
+          print(f"Public platform directory smoke passed; checked all {len(expected_platforms)} required detail pages.")
           PY
